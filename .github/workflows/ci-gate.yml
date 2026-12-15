@@ -5,9 +5,8 @@ name: ci-gate
 # directly would block the PRs that do not touch their paths. This workflow always runs.
 #
 # The decision scripts come from the base branch, never from the PR: the logic that runs is the
-# one already on `main`. This workflow file itself comes from the PR and is reviewed like any CI
-# change. The "PR head" fallback only serves the PR that introduces scripts/ci, before it exists
-# on `main`. Ported from LiveChat.
+# one already on `main`. A base without them fails the gate. This workflow file itself comes from
+# the PR and is reviewed like any CI change. Ported from LiveChat.
 #
 # `edited` reruns the gate when the PR changes its base branch: the verdict must come from the
 # scripts of the new base. Any other edit reruns it too, and that costs nothing.
@@ -35,15 +34,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.sha }}
-          sparse-checkout: scripts/ci
-          persist-credentials: false
-
-      # Bootstrap: the base branch has no scripts/ci yet. Skipped once they are merged.
-      - name: Checkout gate scripts (PR head, bootstrap)
-        if: hashFiles('scripts/ci/gate.mjs') == ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
           sparse-checkout: scripts/ci
           persist-credentials: false
 

@@ -27,3 +27,10 @@ test('only the gate workflow runs a check named ci-gate', () => {
 test('only the repository workflow runs the sentinel check', () => {
   assert.deepEqual(filesNaming('repo checks'), ['repo.yml']);
 });
+
+test('the gate checks out its scripts from the base branch only', () => {
+  const text = readFileSync(`${WORKFLOWS}ci-gate.yml`, 'utf8');
+  const refs = [...text.matchAll(/^[ \t]+ref:[ \t]*(.+)$/gm)].map((match) => match[1].trim());
+
+  assert.deepEqual(refs, ['${{ github.event.pull_request.base.sha }}']);
+});
