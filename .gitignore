@@ -6,6 +6,8 @@
 
 # Tooling
 node_modules/
+.stryker-tmp/
+/reports/
 *.log
 .DS_Store
 Thumbs.db
