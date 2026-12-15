@@ -1,8 +1,9 @@
 # Vérification : le pipeline de LiveChat, appliqué à Schuss
 
-> **État : plan.** Rien de ce qui suit n'existe encore. `cargo xtask verify`, la CI et les
-> outils arrivent au jalon 0 ; ce document sera alors mis à jour avec les commandes réelles.
-> Avant cela, aucun changement ne peut être présenté comme vérifié.
+> **État : en place pour Rust et les scripts du dépôt.** `cargo xtask verify` et la CI existent
+> pour le cœur Rust (vide pour l'instant), les scripts du dépôt et les workflows. `--mutants`, le
+> fuzz, le web, Android, iOS et le contraste arrivent avec leurs couloirs au jalon 0 ; tant
+> qu'une étape n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
@@ -81,22 +82,52 @@ Ce sont les règles de l'`AGENTS.md` de LiveChat.
 Comme dans LiveChat :
 - Il rejoue la batterie de la CI étape par étape, avec une ligne `PASS <étape>` ou
   `FAIL <étape>` par étape. Son code de sortie est le nombre d'étapes en échec.
-- Les arguments de chaque étape sont copiés mot pour mot des workflows. Un test lit les
-  workflows et échoue si les deux divergent.
-- `--locked` partout ; `--offline` ; `--mutants` ajoute la mutation du diff.
+- Les arguments de chaque étape sont copiés mot pour mot des workflows. Un test
+  (`xtask/src/verify.rs`, module `tests`) lit les workflows et échoue si les deux divergent,
+  dans un sens comme dans l'autre.
+- `--locked` partout. `--offline` ajoute le drapeau hors-ligne de chaque outil
+  (`--offline`, ou `--no-fetch` pour `cargo audit`) ; la CI tourne en ligne.
 - Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS) ne tournent que dans GitHub
   Actions.
+- Les outils ont les mêmes versions dans Coder et dans la CI : le test `xtask/tests/ci_pins.rs`
+  compare `.devcontainer/Dockerfile`, `rust-toolchain.toml` et les workflows
+  ([décision 0004](decisions/0004-ci-sans-image-commune.md)).
 
-Les étapes prévues :
+Les commandes :
+
+```
+projet run --copy <id> "cargo xtask verify --offline"
+```
+
+```
+projet run --copy <id> "git add -N . && git diff --output=target/mutants.diff $(git merge-base HEAD origin/main) -- '*.rs' && cargo mutants --in-diff target/mutants.diff --test-tool nextest"
+```
+
+La seconde tient lieu de `--mutants` jusqu'à son arrivée.
+
+Les étapes en place :
+
+| Étape | Ce qu'elle lance | Workflow |
+|---|---|---|
+| fmt | `cargo fmt --all --check` | `rust.yml` |
+| clippy | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | `rust.yml` |
+| tests | `cargo nextest run --workspace --all-features --locked --no-fail-fast` | `rust.yml` |
+| doctests | `cargo test --workspace --doc --locked` | `rust.yml` |
+| deny | `cargo deny --locked check` | `rust.yml` |
+| audit | `cargo audit` | `rust.yml` |
+| npm | `npm ci --ignore-scripts` | `repo.yml` |
+| commits | `npx --no -- commitlint --from <merge-base avec origin/main> --to HEAD --verbose` | `repo.yml` |
+| repo-tests | `npm run test:repo` | `repo.yml` |
+| actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
+
+Stryker sur le gate (`npm run test:mutation`) tourne dans le workflow `gate mutation`, quand les
+scripts du gate changent ; il rejoindra `--mutants`.
+
+Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 
 | Étape | Ce qu'elle lance |
 |---|---|
-| fmt | `cargo fmt --all --check` |
-| clippy | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| tests | `cargo nextest run --workspace --locked --no-fail-fast` (sans `--no-tests=pass`) |
-| doctests | `cargo test --doc --workspace --locked` |
 | fuzz-seeds | les graines et les résultats dorés de chaque cible de fuzz |
-| deny | `cargo deny check` |
 | web | types, Vitest, build |
 | android | `./gradlew verify` : ktlint, Android Lint, tests unitaires, build debug |
 | schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
@@ -104,8 +135,7 @@ Les étapes prévues :
 | generated | les fichiers générés (liaisons, textes, jetons) sont à jour |
 | mutants (`--mutants`) | `cargo mutants --in-place --in-diff`, puis Pitest, Stryker, en tuer ou justifier |
 
-Les arguments exacts seront ceux des workflows du jalon 0 ; le test anti-divergence les garde
-identiques.
+Le test anti-divergence s'étendra à chaque nouveau workflow.
 
 ## La table : phase → technique → commande → contrôle
 

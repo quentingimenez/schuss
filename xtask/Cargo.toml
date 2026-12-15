@@ -1,0 +1,12 @@
+[package]
+name = "xtask"
+description = "Tooling of the Schuss workspace: `cargo xtask verify` replays the CI battery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
