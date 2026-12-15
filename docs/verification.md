@@ -161,5 +161,10 @@ devient un test.
 
 ## Mutants justifiés
 
-Aucun pour l'instant. Format d'une entrée : `fichier:ligne` — mutant — catégorie (équivalent,
-hors contrat…) — risque résiduel.
+Format d'une entrée : `fichier:ligne` — mutant — catégorie (équivalent, hors contrat…) — risque
+résiduel. En JavaScript, la ligne porte aussi un commentaire `// Stryker disable next-line
+<mutateur>: <raison>`, sans quoi Stryker compte le mutant comme manqué.
+
+- `scripts/ci/gate.mjs:100` (lecture du corps d'une réponse en erreur, `.catch(() => '')`) —
+  ArrowFunction `() => undefined` — équivalent : un corps `undefined` est faux comme `''`, et
+  `/rate limit/i` ne le reconnaît pas plus que `''` — aucun risque.

@@ -1,0 +1,72 @@
+name: ci-gate
+
+# The only check that the `main` ruleset requires. It passes once every check run created for
+# the PR head commit is completed and green. Lane workflows are path-filtered: requiring them
+# directly would block the PRs that do not touch their paths. This workflow always runs.
+#
+# The decision scripts come from the base branch, never from the PR: the logic that runs is the
+# one already on `main`. This workflow file itself comes from the PR and is reviewed like any CI
+# change. The "PR head" fallback only serves the PR that introduces scripts/ci, before it exists
+# on `main`. Ported from LiveChat.
+#
+# `edited` reruns the gate when the PR changes its base branch: the verdict must come from the
+# scripts of the new base. Any other edit reruns it too, and that costs nothing.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: ci-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # This name is the context the ruleset requires: renaming it blocks every PR.
+    name: ci-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout gate scripts (base)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      # Bootstrap: the base branch has no scripts/ci yet. Skipped once they are merged.
+      - name: Checkout gate scripts (PR head, bootstrap)
+        if: hashFiles('scripts/ci/gate.mjs') == ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: scripts/ci
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+
+      - name: Test the gate
+        run: node --test scripts/ci/tests/*.test.mjs
+
+      - name: Wait for all PR check runs
+        # GitHub creates check runs within a second of the event, and a queued job is already
+        # visible. The stability window only catches a check run created a little later
+        # (a job that `needs` another appears when that one ends): 30 s covers two polls.
+        # Every poll after the first sends the ETag: an unchanged answer costs no API quota.
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GATE_CHECK_NAME: "ci-gate"
+          GATE_SENTINEL: "repo checks"
+          GATE_TIMEOUT_SECONDS: "3300"
+          GATE_POLL_SECONDS: "15"
+          GATE_STABILITY_SECONDS: "30"
+        run: node scripts/ci/gate.mjs

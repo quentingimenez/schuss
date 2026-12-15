@@ -1,0 +1,42 @@
+name: gate mutation
+
+# Mutation testing of the ci-gate scripts with Stryker (stryker.config.mjs: every mutant killed,
+# or justified in docs/verification.md). Only when the scripts or their tooling change.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "scripts/ci/**"
+      - "stryker.config.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/gate-mutation.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-mutation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  mutation:
+    name: gate mutation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+
+      - name: Install tooling
+        run: npm ci --ignore-scripts
+
+      - name: Mutation testing
+        run: npm run test:mutation
