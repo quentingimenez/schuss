@@ -8,10 +8,13 @@ name: ci-gate
 # one already on `main`. This workflow file itself comes from the PR and is reviewed like any CI
 # change. The "PR head" fallback only serves the PR that introduces scripts/ci, before it exists
 # on `main`. Ported from LiveChat.
+#
+# `edited` reruns the gate when the PR changes its base branch: the verdict must come from the
+# scripts of the new base. Any other edit reruns it too, and that costs nothing.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 
 permissions:
   contents: read
@@ -55,7 +58,8 @@ jobs:
       - name: Wait for all PR check runs
         # GitHub creates check runs within a second of the event, and a queued job is already
         # visible. The stability window only catches a check run created a little later
-        # (a job that `needs` another appears when that one ends): 20 s covers two polls.
+        # (a job that `needs` another appears when that one ends): 30 s covers two polls.
+        # Every poll after the first sends the ETag: an unchanged answer costs no API quota.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -63,6 +67,6 @@ jobs:
           GATE_CHECK_NAME: "ci-gate"
           GATE_SENTINEL: "repo checks"
           GATE_TIMEOUT_SECONDS: "3300"
-          GATE_POLL_SECONDS: "10"
-          GATE_STABILITY_SECONDS: "20"
+          GATE_POLL_SECONDS: "15"
+          GATE_STABILITY_SECONDS: "30"
         run: node scripts/ci/gate.mjs

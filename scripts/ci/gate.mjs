@@ -73,6 +73,7 @@ async function requestJson(ctx, path) {
   let lastError;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     let response;
+    const cached = ctx.etags.get(path);
     try {
       response = await ctx.fetchImpl(`${API}${path}`, {
         headers: {
@@ -80,23 +81,57 @@ async function requestJson(ctx, path) {
           authorization: `Bearer ${ctx.config.token}`,
           'x-github-api-version': '2022-11-28',
           'user-agent': 'schuss-ci-gate',
+          ...(cached ? { 'if-none-match': cached.etag } : {}),
         },
       });
     } catch (error) {
       lastError = error;
     }
     if (response) {
-      if (response.ok) return await response.json();
+      // A 304 does not count against the rate limit: polling an unchanged list is free.
+      if (response.status === 304 && cached) return cached.data;
+      if (response.ok) {
+        const data = await response.json();
+        const etag = response.headers.get('etag');
+        if (etag) ctx.etags.set(path, { etag, data });
+        return data;
+      }
       // Stryker disable next-line ArrowFunction: equivalent, an undefined body is falsy like ''
       const body = await response.text().catch(() => '');
       lastError = new GateError(
         `GitHub API ${response.status} ${response.statusText} for ${path}${body ? `: ${body.slice(0, 300)}` : ''}`,
       );
+      const waitMs = rateLimitWaitMs(response, body, ctx.now());
+      if (waitMs !== null) {
+        if (ctx.now() + waitMs > ctx.deadline) {
+          const seconds = Math.round(waitMs / 1000);
+          throw new GateError(`${lastError.message} (rate limited for ${seconds} s, past the timeout of the gate)`);
+        }
+        if (attempt < ATTEMPTS) {
+          await ctx.sleep(waitMs);
+          continue;
+        }
+        throw lastError;
+      }
       if (response.status !== 429 && response.status < 500) throw lastError;
     }
     if (attempt < ATTEMPTS) await ctx.sleep(attempt * 1000);
   }
   throw lastError;
+}
+
+// The wait a rate-limited answer (403 or 429) asks for, as GitHub documents it: `retry-after`;
+// else the `x-ratelimit-reset` time when no request is left; else one minute when the body names
+// a rate limit (a secondary limit). Null when the answer is not a rate limit.
+function rateLimitWaitMs(response, body, nowMs) {
+  if (response.status !== 403 && response.status !== 429) return null;
+  const retryAfter = Number(response.headers.get('retry-after'));
+  if (retryAfter > 0) return retryAfter * 1000;
+  const reset = Number(response.headers.get('x-ratelimit-reset'));
+  if (response.headers.get('x-ratelimit-remaining') === '0' && reset > 0) {
+    return Math.max(0, reset * 1000 - nowMs) + 1000;
+  }
+  return /rate limit/i.test(body) ? 60_000 : null;
 }
 
 async function listCheckRuns(ctx) {
@@ -108,13 +143,23 @@ async function listCheckRuns(ctx) {
     );
     const batch = data.check_runs || [];
     runs.push(...batch);
-    if (batch.length === 0 || runs.length >= (data.total_count ?? runs.length)) break;
+    const total = data.total_count ?? runs.length;
+    if (batch.length === 0 || runs.length >= total) break;
+    if (page === MAX_PAGES) {
+      throw new GateError(`ci-gate: ${total} check runs, more than the ${runs.length} the gate can read`);
+    }
   }
   return runs;
 }
 
+// The gate's own check, left out by name: scripts/tests/workflows.test.mjs keeps that name to the
+// gate's job alone.
 function isOwnCheck(run, config) {
   return run.name === config.checkName && run.app?.slug === config.checkApp;
+}
+
+function isSentinel(run, config) {
+  return run.name === config.sentinel && run.app?.slug === config.checkApp;
 }
 
 // Any change in the set of check runs (a new run, a re-run, a new status) changes the key.
@@ -134,7 +179,7 @@ async function timeoutReason(ctx) {
     return `could not list the check runs (${error.message})`;
   }
   const included = runs.filter((run) => !isOwnCheck(run, ctx.config));
-  if (!included.some((run) => run.name === ctx.config.sentinel)) {
+  if (!included.some((run) => isSentinel(run, ctx.config))) {
     return `sentinel ${JSON.stringify(ctx.config.sentinel)} missing`;
   }
   const pending = included.filter((run) => run.status !== 'completed');
@@ -154,10 +199,10 @@ export async function runGate({
 } = {}) {
   const config = readConfig(env);
   if (typeof fetchImpl !== 'function') {
-    throw new GateError('fetch is unavailable: Node.js 20 or later is required');
+    throw new GateError('fetch is unavailable');
   }
-  const ctx = { config, fetchImpl, sleep };
   const startedAt = now();
+  const ctx = { config, fetchImpl, sleep, now, deadline: startedAt + config.timeoutMs, etags: new Map() };
   let lastKey = null;
   let stableSince = null;
   let lastProgressAt = Number.NEGATIVE_INFINITY;
@@ -177,9 +222,8 @@ export async function runGate({
 
     const runs = await listCheckRuns(ctx);
     const included = runs.filter((run) => !isOwnCheck(run, config));
-    const names = included.map((run) => run.name);
 
-    if (!names.includes(config.sentinel)) {
+    if (!included.some((run) => isSentinel(run, config))) {
       progress(`ci-gate: waiting for the sentinel ${JSON.stringify(config.sentinel)} (${included.length} check(s))`);
       await sleep(config.pollMs);
       continue;

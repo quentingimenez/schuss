@@ -338,20 +338,37 @@ test('lists every failing check, one per line', async () => {
   });
 });
 
-test('reads up to ten pages of check runs, and not one more', async () => {
-  // A failure on page 10 must be seen; total_count announces more pages than the gate reads.
-  const requested = [];
-  const fetchImpl = async (input) => {
+function pagedFetch(total, requested) {
+  return async (input) => {
     const page = Number(new URL(input).searchParams.get('page'));
     requested.push(page);
     const runs = Array.from({ length: 100 }, (_, i) => run(`job ${page}-${i}`));
     if (page === 1) runs[0] = run(SENTINEL);
     if (page === 10) runs[99] = run('last job', 'completed', 'failure');
-    return json({ total_count: 5000, check_runs: runs });
+    return json({ total_count: total, check_runs: runs });
   };
+}
+
+test('reads all ten pages of 1000 check runs', async () => {
+  // The failure sits on page 10: the gate must read that far to see it.
+  const requested = [];
   const { now, sleep } = clock();
 
-  await assert.rejects(runGate({ env: ENV, fetchImpl, now, sleep, log: () => {} }), /- last job \(failure\)/);
+  await assert.rejects(
+    runGate({ env: ENV, fetchImpl: pagedFetch(1000, requested), now, sleep, log: () => {} }),
+    /- last job \(failure\)/,
+  );
+  assert.deepEqual(requested, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+test('fails rather than skip the check runs beyond the tenth page', async () => {
+  const requested = [];
+  const { now, sleep } = clock();
+
+  await assert.rejects(runGate({ env: ENV, fetchImpl: pagedFetch(1001, requested), now, sleep, log: () => {} }), {
+    name: 'GateError',
+    message: 'ci-gate: 1001 check runs, more than the 1000 the gate can read',
+  });
   assert.deepEqual(requested, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
@@ -605,4 +622,242 @@ test('the command line runs the gate and exits with 1 on an error', () => {
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, 'missing environment variables: REPO, PR_HEAD_SHA, GITHUB_TOKEN\n');
+});
+
+test('does not take a repo checks run from another app for the sentinel', async () => {
+  const pages = [{ total_count: 1, check_runs: [run(SENTINEL, 'completed', 'success', 'other-app')] }];
+
+  await assert.rejects(gate(pages, { ...ENV, GATE_TIMEOUT_SECONDS: '3' }), {
+    message: 'ci-gate timeout after 3 s: sentinel "repo checks" missing',
+  });
+});
+
+function limited(status, headers, body = '{"message":"API rate limit exceeded"}') {
+  return new Response(body, { status, statusText: 'Limited', headers });
+}
+
+test('waits until the rate limit resets, then goes on', async () => {
+  const c = clock();
+  let call = 0;
+  const sentinel = run(SENTINEL);
+  const fetchImpl = async () => {
+    call += 1;
+    if (call === 1) {
+      const reset = String((c.now() + 60_000) / 1000);
+      return limited(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset });
+    }
+    return json({ total_count: 1, check_runs: [sentinel] });
+  };
+
+  const env = { ...ENV, GATE_TIMEOUT_SECONDS: '600' };
+  const result = await runGate({ env, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} });
+
+  assert.deepEqual(names(result), [SENTINEL]);
+  assert.equal(c.sleeps[0], 61_000);
+});
+
+test('waits for the retry-after of a 429 or a 403', async () => {
+  for (const status of [429, 403]) {
+    const c = clock();
+    let call = 0;
+    const sentinel = run(SENTINEL);
+    const fetchImpl = async () => {
+      call += 1;
+      if (call === 1) return limited(status, { 'retry-after': '5' });
+      return json({ total_count: 1, check_runs: [sentinel] });
+    };
+
+    await runGate({ env: ENV, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} });
+
+    assert.equal(c.sleeps[0], 5000, `after a ${status}`);
+  }
+});
+
+test('fails at once when the rate limit resets after the timeout', async () => {
+  const c = clock();
+  let call = 0;
+  const fetchImpl = async () => {
+    call += 1;
+    return limited(403, { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String((c.now() + 3_600_000) / 1000) });
+  };
+
+  await assert.rejects(runGate({ env: ENV, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} }), {
+    name: 'GateError',
+    message:
+      `GitHub API 403 Limited for ${CHECK_RUNS_PATH}?per_page=100&filter=latest&page=1: ` +
+      '{"message":"API rate limit exceeded"} (rate limited for 3601 s, past the timeout of the gate)',
+  });
+  assert.equal(call, 1);
+  assert.deepEqual(c.sleeps, []);
+});
+
+test('waits one minute after a secondary rate limit that gives no time', async () => {
+  const c = clock();
+  let call = 0;
+  const sentinel = run(SENTINEL);
+  const fetchImpl = async () => {
+    call += 1;
+    if (call === 1) {
+      return limited(403, { 'x-ratelimit-remaining': '12' }, '{"message":"You have exceeded a secondary rate limit."}');
+    }
+    return json({ total_count: 1, check_runs: [sentinel] });
+  };
+
+  const env = { ...ENV, GATE_TIMEOUT_SECONDS: '600' };
+  await runGate({ env, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} });
+
+  assert.equal(c.sleeps[0], 60_000);
+});
+
+test('does not retry a 403 that is not a rate limit', async () => {
+  const c = clock();
+  let call = 0;
+  const fetchImpl = async () => {
+    call += 1;
+    return limited(
+      403,
+      { 'x-ratelimit-remaining': '12', 'x-ratelimit-reset': String(c.now() / 1000 + 60) },
+      '{"message":"Resource not accessible by integration"}',
+    );
+  };
+
+  await assert.rejects(runGate({ env: ENV, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} }), {
+    name: 'GateError',
+    message:
+      `GitHub API 403 Limited for ${CHECK_RUNS_PATH}?per_page=100&filter=latest&page=1: ` +
+      '{"message":"Resource not accessible by integration"}',
+  });
+  assert.equal(call, 1);
+});
+
+test('waits one minute when no request is left but the reset time is missing', async () => {
+  const c = clock();
+  let call = 0;
+  const sentinel = run(SENTINEL);
+  const fetchImpl = async () => {
+    call += 1;
+    if (call === 1) return limited(403, { 'x-ratelimit-remaining': '0' });
+    return json({ total_count: 1, check_runs: [sentinel] });
+  };
+
+  const env = { ...ENV, GATE_TIMEOUT_SECONDS: '600' };
+  await runGate({ env, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} });
+
+  assert.equal(c.sleeps[0], 60_000);
+});
+
+test('waits for a rate limit that ends exactly at the timeout', async () => {
+  const c = clock();
+  let call = 0;
+  const sentinel = run(SENTINEL);
+  const fetchImpl = async () => {
+    call += 1;
+    if (call === 1) return limited(429, { 'retry-after': '600' });
+    return json({ total_count: 1, check_runs: [sentinel] });
+  };
+
+  const env = { ...ENV, GATE_TIMEOUT_SECONDS: '600' };
+  await assert.rejects(runGate({ env, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} }), /^GateError: ci-gate timeout after 601 s/);
+  assert.equal(c.sleeps[0], 600_000);
+});
+
+test('gives up after three rate-limited attempts, without a fourth wait', async () => {
+  const c = clock();
+  let call = 0;
+  const fetchImpl = async () => {
+    call += 1;
+    return limited(429, { 'retry-after': '1' });
+  };
+
+  await assert.rejects(runGate({ env: ENV, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} }), /GitHub API 429/);
+  assert.equal(call, 3);
+  assert.deepEqual(c.sleeps, [1000, 1000]);
+});
+
+test('does not take a repo checks run without an app for the sentinel', async () => {
+  const appless = { ...run(SENTINEL), app: null };
+
+  await assert.rejects(gate([{ total_count: 1, check_runs: [appless] }], { ...ENV, GATE_TIMEOUT_SECONDS: '3' }), {
+    message: 'ci-gate timeout after 3 s: sentinel "repo checks" missing',
+  });
+});
+
+function tagged(body, etag) {
+  return new Response(JSON.stringify(body), { status: 200, headers: { etag } });
+}
+
+test('asks again with the ETag and reuses the runs on a 304', async () => {
+  const c = clock();
+  const sentinel = run(SENTINEL);
+  const sent = [];
+  const fetchImpl = async (input, init) => {
+    sent.push(init.headers['if-none-match']);
+    if (sent.length === 1) return tagged({ total_count: 1, check_runs: [sentinel] }, 'W/"abc"');
+    if (init.headers['if-none-match'] === 'W/"abc"') return new Response(null, { status: 304 });
+    throw new Error('expected a conditional request');
+  };
+
+  const result = await runGate({ env: ENV, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} });
+
+  assert.deepEqual(names(result), [SENTINEL]);
+  assert.equal(sent[0], undefined);
+  assert.ok(sent.length >= 3, `${sent.length} request(s)`);
+  assert.deepEqual(new Set(sent.slice(1)), new Set(['W/"abc"']));
+});
+
+test('keeps one ETag per page', async () => {
+  const c = clock();
+  const first = Array.from({ length: 100 }, (_, i) => run(i === 0 ? SENTINEL : `job ${i}`));
+  const second = [run('last')];
+  const sent = [];
+  const fetchImpl = async (input, init) => {
+    const page = new URL(input).searchParams.get('page');
+    const tag = init.headers['if-none-match'];
+    sent.push(`${page}:${tag}`);
+    if (tag === `"p${page}"`) return new Response(null, { status: 304 });
+    return tagged({ total_count: 101, check_runs: page === '1' ? first : second }, `"p${page}"`);
+  };
+
+  const result = await runGate({ env: ENV, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} });
+
+  assert.equal(result.runs.length, 101);
+  assert.deepEqual(sent.slice(0, 4), ['1:undefined', '2:undefined', '1:"p1"', '2:"p2"']);
+});
+
+test('fails on a 304 it did not ask for', async () => {
+  const c = clock();
+  const fetchImpl = async () => new Response(null, { status: 304, statusText: 'Not Modified' });
+
+  await assert.rejects(runGate({ env: ENV, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} }), {
+    name: 'GateError',
+    message: `GitHub API 304 Not Modified for ${CHECK_RUNS_PATH}?per_page=100&filter=latest&page=1`,
+  });
+});
+
+test('uses a fresh answer rather than the cached one', async () => {
+  const c = clock();
+  const running = run(SENTINEL, 'in_progress', null);
+  const done = { ...running, status: 'completed', conclusion: 'success' };
+  let call = 0;
+  const fetchImpl = async () => {
+    call += 1;
+    return call === 1
+      ? tagged({ total_count: 1, check_runs: [running] }, '"v1"')
+      : tagged({ total_count: 1, check_runs: [done] }, '"v2"');
+  };
+
+  const result = await runGate({ env: ENV, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} });
+
+  assert.deepEqual(result.runs, [done]);
+});
+
+test('sends no ETag when the answer had none', async () => {
+  const calls = [];
+  const { now, sleep } = clock();
+  const fetchImpl = makeFetch([{ total_count: 1, check_runs: [run(SENTINEL)] }], calls);
+
+  await runGate({ env: ENV, fetchImpl, now, sleep, log: () => {} });
+
+  assert.ok(calls.length >= 3, `${calls.length} request(s)`);
+  for (const { init } of calls) assert.equal('if-none-match' in init.headers, false);
 });
