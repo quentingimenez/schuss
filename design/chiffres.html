@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schuss, chiffres : quels 0, 3 et 4 ?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=B612+Mono:wght@700&family=Atkinson+Hyperlegible+Mono:wght@600&display=swap">
+<style>
+/* Treatment B: digits 0, 3, 4 from Atkinson Hyperlegible Mono Bold (700), everything else from B612 Mono.
+   700 is the closest visual match to B612 Mono 700: 800 matched the stems, but its 0, 3, 4 looked darker.
+   Embedded fonts are subsets of Atkinson Hyperlegible Mono,
+   Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors
+   (https://github.com/googlefonts/atkinson-hyperlegible-next-mono), SIL Open Font License 1.1.
+   "Schuss Digits B" (Adjusted face) is a modified sketch: 0, 3, 4 scaled x1.1377 vertically only,
+   advance set to 0.65 em, so the glyphs share B612 Mono's digit height (0.76 em) and advance. */
+@font-face {
+  font-family: 'Schuss 034 Adjusted';
+  src: url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMsM9G6AAAACsAAAAYGNtYXAARAC+AAABDAAAAERnbHlmn1rT1AAAAVAAAAKkaGVhZCdW9ewAAAP0AAAANmhoZWEGZAVmAAAELAAAACRobXR4DLIBDQAABFAAAAAUbG9jYQAABvwAAARkAAAAGG1heHAAEwCeAAAEfAAAACBuYW1lVrxs+QAABJwAAAOEcG9zdP+1ADcAAAggAAAAIAAEAooCvAAFAAACigJYAAAASwKKAlgAAAFeADYBAgAAAgAACQAAAAAAAKAAAG8AAGAKAAAAAAAAAABOT05FAKAAIAA0A9j+xAAAA+QBmyAAABMAAAAAAfACnAAAACAAAwAAAAIAAAADAAAAFAADAAEAAAAUAAQAMAAAAAgACAACAAAAIAAwADT//wAAACAAMAAz////4f/S/9AAAQAAAAAAAAAAAAUAbwAAAhsDHAADAAYACQAMAA8AAAEBAQEBAQEBAQEBAQEBAQEAbwAAAawAAP5xAXP/Rv8/ALT/TAGDAAD/Sv/zALv+jAAAAxwAAPzkABgAAAFe/sIBVgFW/VECsf6oABgBYAAAAAAAAwAr//ICXwMHAA8AGgAmAAABAAAAAQAAAAEAAAABAAAAAQAAAQEAAAEAAAABAQAAAQAAAAABAAABRf+m/4H/vwAAAAAAQQB/AFoAWwB+AEEAAAAA/7//gv+lABwALQAS/yb/+f/5AAAAAAAkAED/0QDYAAYABwAAAAD/8v/f/8r/2P/l/9T/8gAAAGAAsQB6AHsAsABfAAAAAP+h/1D/hf+G/0//oAB3AAAAFgAYAWb/4//A/97/nv+G/8cB+v6cABoAPwAmADEAYgBQAC8AAAAA/+oAAAAAAQBG//ICRgMGADEAAAEAAAABAQAAAQAAAAEAAAABAQEBAAAAAQAAAAEAAAEBAAAAAQAAAAABAAABAAABAAAAAUT/xf+b/7b/7ACAAA0ARwAuACEAMgAcAAAAAP/Y/7f/zv/nAAAAGQAwAEQAJQAAAAD/4f/P/+T/2P+9//b/ggATAEsAZAA4AC4AVgBFACkAAAAA/8L/zwA9AD4AAAAA/7f/i//yAAAAJwBPADoAM//I/80AAAAAABsAMgAiACoANQAaAAAAAABuAAAAAAAcADIAIgAgACoAFAAAAAD/0v/LADMAOQBKACUAAAAA/+j/z/+1/8v/vv+p/+r/7P+d/8X/sv+Z/8sAAgAtAAACXgL4AAoADgAAAQEBAQEBAQEBAQEBAQEBAXQAAP65AAABQgCSAAAAXQAA/6MAAP7EAK8AAP/8AAAApQAAAHcB3AAA/joAAP9zAAD/WwEyAAAA9gAAAAABAAAAAgBCvf29z18PPPUAAwPoAAAAAOJQGGMAAAAA42OZVQAr//ICXwMcAAEABgACAAEAAAAAAAEAAAPY/sQAAAKKACsAKwJfA+gAAAAAAAAAAAAAAAAAAAAFAooAbwKKAAACigArAooARgKKAC0AAAAAAAAAaAAAAGgAAAFAAAACSAAAAqQAAQAAAAUAWAAHAEQABAABAAAAAAAAAAAAAAAAAAIAAQAAAAkAcgADAAEECQAAAY4AAAADAAEECQABAB4BjgADAAEECQACAA4BrAADAAEECQADACwBugADAAEECQAEAB4B5gADAAEECQAFABYCBAADAAEECQAGACoCGgADAAEECQANAJgCRAADAAEECQAOADYC3ABDAG8AcAB5AHIAaQBnAGgAdAAgADIAMAAyADAALQAyADAAMgA0ACAAVABoAGUAIABBAHQAawBpAG4AcwBvAG4AIABIAHkAcABlAHIAbABlAGcAaQBiAGwAZQAgAE0AbwBuAG8AIABQAHIAbwBqAGUAYwB0ACAAQQB1AHQAaABvAHIAcwAgACgAaAB0AHQAcABzADoALwAvAGcAaQB0AGgAdQBiAC4AYwBvAG0ALwBnAG8AbwBnAGwAZQBmAG8AbgB0AHMALwBhAHQAawBpAG4AcwBvAG4ALQBoAHkAcABlAHIAbABlAGcAaQBiAGwAZQAtAG4AZQB4AHQALQBtAG8AbgBvACkALgAgAE0AbwBkAGkAZgBpAGUAZAAgAGYAbwByACAAUwBjAGgAdQBzAHMAOgAgAGQAaQBnAGkAdABzACAAMAAsACAAMwAsACAANAAgAHIAZQBzAGMAYQBsAGUAZAAgAHQAbwAgAEIANgAxADIAIABNAG8AbgBvACAAbQBlAHQAcgBpAGMAcwAuAFMAYwBoAHUAcwBzACAARABpAGcAaQB0AHMAIABCAFIAZQBnAHUAbABhAHIAUwBjAGgAdQBzAHMAIABEAGkAZwBpAHQAcwAgAEIAIABzAGsAZQB0AGMAaABTAGMAaAB1AHMAcwAgAEQAaQBnAGkAdABzACAAQgBWAGUAcgBzAGkAbwBuACAAMAAuADEAUwBjAGgAdQBzAHMARABpAGcAaQB0AHMAQgAtAFIAZQBnAHUAbABhAHIAVABoAGkAcwAgAEYAbwBuAHQAIABTAG8AZgB0AHcAYQByAGUAIABpAHMAIABsAGkAYwBlAG4AcwBlAGQAIAB1AG4AZABlAHIAIAB0AGgAZQAgAFMASQBMACAATwBwAGUAbgAgAEYAbwBuAHQAIABMAGkAYwBlAG4AcwBlACwAIABWAGUAcgBzAGkAbwBuACAAMQAuADEALgBoAHQAdABwAHMAOgAvAC8AbwBwAGUAbgBmAG8AbgB0AGwAaQBjAGUAbgBzAGUALgBvAHIAZwADAAAAAAAA/7IANgAAAAEAAAAAAAAAAAAAAAAAAAAA) format('truetype');
+  font-weight: 100 900;
+  unicode-range: U+0030, U+0033-0034;
+}
+/* Unmodified subset, scaled with size-adjust only: keeps B612's advance (632 * 1.028481 = 650). */
+@font-face {
+  font-family: 'Schuss 034 Advance';
+  src: url(data:font/ttf;base64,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) format('truetype');
+  font-weight: 100 900;
+  size-adjust: 102.8481%;
+  unicode-range: U+0030, U+0033-0034;
+}
+/* Unmodified subset, scaled with size-adjust only: keeps B612's digit height (668 * 1.137725 = 760). */
+@font-face {
+  font-family: 'Schuss 034 Height';
+  src: url(data:font/ttf;base64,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) format('truetype');
+  font-weight: 100 900;
+  size-adjust: 113.7725%;
+  unicode-range: U+0030, U+0033-0034;
+}
+
+/* Givre palette, from directions.html. */
+:root, [data-theme="light"] {
+  --page: #E2E8EC; --bg: #EDF1F4; --card: #FFFFFF; --text: #0A1620; --text2: #46566A; --line: #D3DCE3;
+  --accent: #00D2BA; --on-accent: #0A1620; --stripe: rgba(0, 150, 133, .14);
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --page: #070B0E; --bg: #000000; --card: #0F171D; --text: #EAF2F7; --text2: #9CADBA; --line: #22303A;
+  --accent: #4DF5E2; --on-accent: #00201C; --stripe: rgba(77, 245, 226, .13);
+  color-scheme: dark;
+}
+:root {
+  --text-font: 'Archivo', 'Arial Narrow', system-ui, sans-serif;
+  --mono-fallback: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--page); }
+body { margin: 0; background: var(--page); color: var(--text); font-family: var(--text-font); font-weight: 400; font-stretch: 100%; line-height: 1.4; }
+.head { font-family: var(--text-font); font-weight: 800; font-stretch: 75%; letter-spacing: -.005em; }
+
+/* Number treatments. */
+.t-ref { --num-font: 'B612 Mono', var(--mono-fallback); --num-weight: 700; --speed-size: 110px; --cell: .65em; }
+.t-a { --num-font: 'Atkinson Hyperlegible Mono', var(--mono-fallback); --num-weight: 600; --speed-size: 112px; --cell: .632em; }
+.t-b { --num-font: 'Schuss 034 Adjusted', 'B612 Mono', var(--mono-fallback); --num-weight: 700; --speed-size: 110px; --cell: .65em; }
+.t-b[data-bmode="advance"] { --num-font: 'Schuss 034 Advance', 'B612 Mono', var(--mono-fallback); }
+.t-b[data-bmode="height"] { --num-font: 'Schuss 034 Height', 'B612 Mono', var(--mono-fallback); }
+.num { font-family: var(--num-font); font-weight: var(--num-weight); font-stretch: 100%; font-synthesis: none; font-variant-numeric: tabular-nums slashed-zero; }
+
+.wrap { max-width: 1340px; margin: 0 auto; padding: 36px 24px 56px; }
+.top { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: flex-end; justify-content: space-between; }
+.kicker { margin: 0; font-size: 14px; font-weight: 600; color: var(--text2); letter-spacing: .02em; }
+h1 { margin: 6px 0 12px; font-size: clamp(42px, 6vw, 76px); line-height: .92; }
+.lede { margin: 0; max-width: 66ch; font-size: 16px; color: var(--text2); }
+.lede strong { color: var(--text); font-weight: 650; }
+
+.seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); }
+.seg button { font: inherit; font-size: 14px; font-weight: 600; border: 0; background: transparent; color: var(--text2); padding: 8px 16px; border-radius: 999px; cursor: pointer; min-height: 40px; }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.seg button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.seg.small button { font-size: 13px; padding: 6px 11px; min-height: 36px; }
+
+.cols { display: grid; grid-template-columns: repeat(auto-fit, 390px); justify-content: center; column-gap: 32px; row-gap: 16px; margin-top: 36px; }
+.col { display: grid; grid-template-rows: subgrid; grid-row: span 4; margin-bottom: 28px; min-width: 0; }
+.col-h .badge { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 34px; padding: 0 12px; border-radius: 17px; background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 15px; }
+.col-h h2 { margin: 12px 0 6px; font-size: 31px; line-height: 1; }
+.col-h p { margin: 0; font-size: 14.5px; color: var(--text2); }
+.col-h .seg { margin: 10px 0 8px; }
+
+/* Tracking screen at 1 CSS px = 1 pt, sizes from directions.html. */
+.screen { width: 390px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 44px; padding: 26px 20px 22px; line-height: 1.3; }
+.scr-top { display: flex; justify-content: space-between; align-items: baseline; }
+.scr-title { font-size: 34px; line-height: 1; }
+.live { font-size: 14px; font-weight: 600; color: var(--text2); display: inline-flex; align-items: center; gap: 6px; }
+.live::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1.5px var(--text); }
+.speed { margin-top: 24px; }
+.speed .l { font-size: 16px; color: var(--text2); font-weight: 600; }
+.speed .v { font-size: var(--speed-size); line-height: .95; letter-spacing: -.02em; margin-top: 2px; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
+.speed .v small, .stat .v small { font-family: var(--text-font); font-weight: 650; font-stretch: 100%; letter-spacing: 0; color: var(--text2); }
+.speed .v small { font-size: 24px; }
+.speed .s { font-size: 15px; color: var(--text2); margin-top: 8px; }
+.speed .s .num, .pos-card .a .num { color: var(--text); }
+.stats { margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stat { background: var(--card); border-radius: 22px; padding: 14px 16px; border: 1px solid var(--line); height: 98px; }
+.stat .l { font-size: 14px; color: var(--text2); font-weight: 600; }
+.stat .v { font-size: 28px; margin-top: 6px; line-height: 1; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.stat .v small { font-size: 16px; }
+.pos-card { margin-top: 10px; border-radius: 24px; background: var(--card); border: 1px solid var(--line); padding: 16px 18px; }
+.pos-card .l { font-size: 13.5px; color: var(--text2); font-weight: 600; }
+.pos-card .c { font-size: 20px; margin-top: 6px; line-height: 1.25; white-space: nowrap; }
+.pos-card .a { font-size: 14.5px; color: var(--text2); margin-top: 8px; }
+
+/* Tabular proof: stripes are one digit cell wide, anchored to the right edge of each column. */
+.stack { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 16px 18px 18px; align-self: start; }
+.stack h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text2); }
+.stack table { border-collapse: separate; border-spacing: 0; margin-top: 10px; }
+.stack th { font-size: 13px; font-weight: 600; color: var(--text2); text-align: right; padding: 0 0 6px; }
+.stack td { font-size: 28px; line-height: 1.18; text-align: right; padding: 0; white-space: nowrap;
+  background-image: repeating-linear-gradient(to left, var(--stripe) 0 var(--cell), transparent var(--cell) calc(2 * var(--cell))); }
+.stack th + th, .stack td + td { border-left: 32px solid transparent; background-clip: padding-box; }
+.stack td + td { background-origin: padding-box; }
+
+.notes { font-size: 14px; color: var(--text2); align-self: start; }
+.check { margin: 0; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.check .ok, .check .ko { font-weight: 700; }
+.check .ko { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.facts { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.facts li { padding-left: 14px; border-left: 3px solid var(--accent); }
+.facts b { color: var(--text); font-weight: 700; }
+
+.rows { margin-top: 24px; padding-top: 36px; border-top: 1px solid var(--line); }
+.rows h2 { margin: 0 0 6px; font-size: 40px; line-height: 1; }
+.rows > p { margin: 0 0 20px; color: var(--text2); max-width: 70ch; }
+.row-box { overflow-x: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 28px; padding: 18px 24px; }
+.row { display: grid; grid-template-columns: 120px auto; align-items: baseline; column-gap: 20px; padding: 6px 0; }
+.row + .row { border-top: 1px solid var(--line); }
+.row .rl { font-size: 15px; font-weight: 650; color: var(--text2); }
+.row .big { font-size: var(--speed-size); line-height: 1; white-space: nowrap; }
+.row .mid { font-size: 28px; line-height: 1.2; white-space: nowrap; }
+
+.aside { margin-top: 28px; font-size: 14px; color: var(--text2); max-width: 90ch; }
+footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--text2); display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+footer .sketch { font-weight: 650; color: var(--text); }
+.warn { display: none; margin-top: 20px; padding: 12px 16px; border-radius: 14px; border: 2px solid var(--text); font-weight: 600; }
+.warn.on { display: block; }
+
+@media (max-width: 860px) {
+  .cols { grid-template-columns: minmax(0, 390px); overflow-x: auto; }
+}
+@media (max-width: 440px) {
+  .wrap { padding: 24px 12px 40px; }
+  .col { overflow-x: auto; }
+}
+</style>
+<style>
+/* Section "A retenu : quel 8 ?". Candidate 8s, each a one-glyph font (unicode-range U+0038) in
+   Atkinson Hyperlegible Mono metrics (upem 1000, advance 632); every other digit falls back to
+   Atkinson Hyperlegible Mono 600 from Google Fonts.
+   A2: Atkinson Hyperlegible Mono 8, Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors,
+       modified (equal loops). SIL Open Font License 1.1.
+   A3: Intel One Mono 8, Copyright 2023-2024 The Intel One Mono Project Authors, with Reserved Font Name
+       'Intel', scaled to Atkinson metrics. SIL Open Font License 1.1.
+   A4: Azeret Mono 8, Copyright 2021 The Azeret Project Authors, scaled to Atkinson metrics.
+       SIL Open Font License 1.1. */
+@font-face {
+  font-family: 'Schuss Eight A2';
+  src: url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMsLZG7EAAACsAAAAYGNtYXAAYgBlAAABDAAAADxnbHlmDccZIgAAAUgAAAGoaGVhZCdD9Y4AAALwAAAANmhoZWEGUgVcAAADKAAAACRobXR4B2gAmwAAA0wAAAAMbG9jYQAAAngAAANYAAAAEG1heHAAEQCeAAADaAAAACBuYW1lUoZsqwAAA4gAAANscG9zdP+1ADYAAAb0AAAAIAAEAngCWAAFAAACigJYAAAASwKKAlgAAAFeADUBAgAAAgAACQAAAAAAAKAAAG8AAGAKAAAAAAAAAABOT05FAMAAIAA4A9j+xAAAA+QBmyAAABMAAAAAAfACnAAAACAAAwAAAAIAAAADAAAAFAADAAEAAAAUAAQAKAAAAAYABAABAAIAIAA4//8AAAAgADj////h/8oAAQAAAAAAAAAFAGYAAAISArwAAwAGAAkADAAPAAABAQEBAQEBAQEBAQEBAQEBAGYAAAGsAAD+cQFz/0b/PwC0/0wBgwAA/0r/8wC7/owAAAK8AAD9RAAVAAABNP7oAS0BLP2lAl3+0gAVATUAAAAAAAMANf/0AkMCqQAbACsAOwAAAQAAAAEAAAEAAAEAAAABAAAAAQAAAQAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAATz/tP+J/7wAAAAAAEIAN/+//+IAAAAAADoAZwBMAEwAZwA5AAAAAP/j/78ANwBCAAAAAP+8/4n/tAAoAD0AIgAAAAD/3v/D/9j/2P/C/94AAAAAACIAPgAoACQALwAcAAAAAP/k/9H/3P/c/9D/5AAAAAAAHAAw//QAAAA0AFsAOwA2AFUAGQAXAEMAJwA7AFgAMwAAAAD/zf+o/8X/2f+9/+n/5/+q/8r/xv+l/8wAaAAAABoAKwAcAB0AKwAXAAAAAP/p/9X/4//k/9T/5wElAAAAGgAsABsAHAAqABoAAAAA/+b/1v/k/+X/1P/mAAAAAQAAAAIAQvT/R71fDzz1AAMD6AAAAADiUBhjAAAAAONjmVUANf/0AkMCvAAAAAYAAgABAAAAAAABAAAD2P7EAAACeAA1ADUCQwPoAAAAAAAAAAAAAAAAAAAAAwJ4AGYCeAAAAngANQAAAAAAAABoAAAAaAAAAagAAQAAAAMAWAAHAEQABAABAAAAAAAAAAAAAAAAAAIAAQAAAAkAcgADAAEECQAAAXYAAAADAAEECQABAB4BdgADAAEECQACAA4BlAADAAEECQADACwBogADAAEECQAEAB4BzgADAAEECQAFABYB7AADAAEECQAGACoCAgADAAEECQANAJgCLAADAAEECQAOADYCxABDAG8AcAB5AHIAaQBnAGgAdAAgADIAMAAyADAALQAyADAAMgA0ACAAVABoAGUAIABBAHQAawBpAG4AcwBvAG4AIABIAHkAcABlAHIAbABlAGcAaQBiAGwAZQAgAE0AbwBuAG8AIABQAHIAbwBqAGUAYwB0ACAAQQB1AHQAaABvAHIAcwAgACgAaAB0AHQAcABzADoALwAvAGcAaQB0AGgAdQBiAC4AYwBvAG0ALwBnAG8AbwBnAGwAZQBmAG8AbgB0AHMALwBhAHQAawBpAG4AcwBvAG4ALQBoAHkAcABlAHIAbABlAGcAaQBiAGwAZQAtAG4AZQB4AHQALQBtAG8AbgBvACkALgAgAE0AbwBkAGkAZgBpAGUAZAAgAGYAbwByACAAUwBjAGgAdQBzAHMAOgAgAGQAaQBnAGkAdAAgADgAIAByAGUAYgBhAGwAYQBuAGMAZQBkACAAKABlAHEAdQBhAGwAIABsAG8AbwBwAHMAKQAuAFMAYwBoAHUAcwBzACAARQBpAGcAaAB0ACAAQQAyAFIAZQBnAHUAbABhAHIAUwBjAGgAdQBzAHMAIABFAGkAZwBoAHQAIABBADIAIABzAGsAZQB0AGMAaABTAGMAaAB1AHMAcwAgAEUAaQBnAGgAdAAgAEEAMgBWAGUAcgBzAGkAbwBuACAAMAAuADEAUwBjAGgAdQBzAHMARQBpAGcAaAB0AEEAMgAtAFIAZQBnAHUAbABhAHIAVABoAGkAcwAgAEYAbwBuAHQAIABTAG8AZgB0AHcAYQByAGUAIABpAHMAIABsAGkAYwBlAG4AcwBlAGQAIAB1AG4AZABlAHIAIAB0AGgAZQAgAFMASQBMACAATwBwAGUAbgAgAEYAbwBuAHQAIABMAGkAYwBlAG4AcwBlACwAIABWAGUAcgBzAGkAbwBuACAAMQAuADEALgBoAHQAdABwAHMAOgAvAC8AbwBwAGUAbgBmAG8AbgB0AGwAaQBjAGUAbgBzAGUALgBvAHIAZwADAAAAAAAA/7IANQAAAAEAAAAAAAAAAAAAAAAAAAAA) format('truetype');
+  font-weight: 100 900;
+  unicode-range: U+0038;
+}
+@font-face {
+  font-family: 'Schuss Eight A3';
+  src: url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMsLZG7EAAACsAAAAYGNtYXAAYgBlAAABDAAAADxnbHlmEF0QUgAAAUgAAAGIaGVhZCdD9Y4AAALQAAAANmhoZWEGUgVtAAADCAAAACRobXR4B2gArAAAAywAAAAMbG9jYQAAAlgAAAM4AAAAEG1heHAAEQCeAAADSAAAACBuYW1ldMqDYgAAA2gAAAR+cG9zdP+1ADYAAAfoAAAAIAAEAngCWAAFAAACigJYAAAASwKKAlgAAAFeADUBAgAAAgAACQAAAAAAAKAAAG8AAGAKAAAAAAAAAABOT05FAMAAIAA4A9j+xAAAA+QBmyAAABMAAAAAAfACnAAAACAAAwAAAAIAAAADAAAAFAADAAEAAAAUAAQAKAAAAAYABAABAAIAIAA4//8AAAAgADj////h/8oAAQAAAAAAAAAFAGYAAAISArwAAwAGAAkADAAPAAABAQEBAQEBAQEBAQEBAQEBAGYAAAGsAAD+cQFz/0b/PwC0/0wBgwAA/0r/8wC7/owAAAK8AAD9RAAVAAABNP7oAS0BLP2lAl3+0gAVATUAAAAAAAMARv/0AjICqQAdACkANQAAAQAAAAEAAAEBAAABAAAAAQAAAAEAAAEBAAABAAAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAAQAAATv/u/+R/78AAAAAAE4AQgAA/8b/vAAAAAAAPABoAEIAQgBlADsAAAAA/7v/xwAAAEEATwAAAAD/v/+R/7oAKwA6AAAAAP/I/9T/1P/GAAAAAAA7ACoAMwBDAAAAAP++/8z/zP++AAAAAABC//QAAAAuAFUAOgA6AFcAFAAFABIATQA3ADkAUgAtAAAAAP/V/67/x//I/7P/7f/7/+3/q//F/8b/qv/RAY0AAAA0AC4ALgAxAAAAAP/N/9H/0//O/tkAAAA4ADEAMQA2AAAAAP/I/8//0P/JAAEAAAACAEKrSyrFXw889QADA+gAAAAA4lAYYwAAAADjY5lVAEb/9AIyArwAAAAGAAIAAQAAAAAAAQAAA9j+xAAAAngARgBGAjID6AAAAAAAAAAAAAAAAAAAAAMCeABmAngAAAJ4AEYAAAAAAAAAaAAAAGgAAAGIAAEAAAADAFgABwBEAAQAAQAAAAAAAAAAAAAAAAACAAEAAAAJAHIAAwABBAkAAAKIAAAAAwABBAkAAQAeAogAAwABBAkAAgAOAqYAAwABBAkAAwAsArQAAwABBAkABAAeAuAAAwABBAkABQAWAv4AAwABBAkABgAqAxQAAwABBAkADQCYAz4AAwABBAkADgA2A9YAQwBvAHAAeQByAGkAZwBoAHQAIAAyADAAMgAwAC0AMgAwADIANAAgAFQAaABlACAAQQB0AGsAaQBuAHMAbwBuACAASAB5AHAAZQByAGwAZQBnAGkAYgBsAGUAIABNAG8AbgBvACAAUAByAG8AagBlAGMAdAAgAEEAdQB0AGgAbwByAHMAIAAoAGgAdAB0AHAAcwA6AC8ALwBnAGkAdABoAHUAYgAuAGMAbwBtAC8AZwBvAG8AZwBsAGUAZgBvAG4AdABzAC8AYQB0AGsAaQBuAHMAbwBuAC0AaAB5AHAAZQByAGwAZQBnAGkAYgBsAGUALQBuAGUAeAB0AC0AbQBvAG4AbwApAC4AIABEAGkAZwBpAHQAIAA4ACAAZgByAG8AbQAgAEkAbgB0AGUAbAAgAE8AbgBlACAATQBvAG4AbwAsACAAQwBvAHAAeQByAGkAZwBoAHQAIAAyADAAMgAzAC0AMgAwADIANAAgAFQAaABlACAASQBuAHQAZQBsACAATwBuAGUAIABNAG8AbgBvACAAUAByAG8AagBlAGMAdAAgAEEAdQB0AGgAbwByAHMAIAAoAGgAdAB0AHAAcwA6AC8ALwBnAGkAdABoAHUAYgAuAGMAbwBtAC8AZwBvAG8AZwBsAGUAZgBvAG4AdABzAC8AaQBuAHQAZQBsAC0AbwBuAGUALQBtAG8AbgBvACkALAAgAHcAaQB0AGgAIABSAGUAcwBlAHIAdgBlAGQAIABGAG8AbgB0ACAATgBhAG0AZQAgAEkAbgB0AGUAbAA7ACAAcwBjAGEAbABlAGQAIAB0AG8AIABBAHQAawBpAG4AcwBvAG4AIABtAGUAdAByAGkAYwBzAC4AUwBjAGgAdQBzAHMAIABFAGkAZwBoAHQAIABBADMAUgBlAGcAdQBsAGEAcgBTAGMAaAB1AHMAcwAgAEUAaQBnAGgAdAAgAEEAMwAgAHMAawBlAHQAYwBoAFMAYwBoAHUAcwBzACAARQBpAGcAaAB0ACAAQQAzAFYAZQByAHMAaQBvAG4AIAAwAC4AMQBTAGMAaAB1AHMAcwBFAGkAZwBoAHQAQQAzAC0AUgBlAGcAdQBsAGEAcgBUAGgAaQBzACAARgBvAG4AdAAgAFMAbwBmAHQAdwBhAHIAZQAgAGkAcwAgAGwAaQBjAGUAbgBzAGUAZAAgAHUAbgBkAGUAcgAgAHQAaABlACAAUwBJAEwAIABPAHAAZQBuACAARgBvAG4AdAAgAEwAaQBjAGUAbgBzAGUALAAgAFYAZQByAHMAaQBvAG4AIAAxAC4AMQAuAGgAdAB0AHAAcwA6AC8ALwBvAHAAZQBuAGYAbwBuAHQAbABpAGMAZQBuAHMAZQAuAG8AcgBnAAAAAwAAAAAAAP+yADUAAAABAAAAAAAAAAAAAAAAAAAAAA==) format('truetype');
+  font-weight: 100 900;
+  unicode-range: U+0038;
+}
+@font-face {
+  font-family: 'Schuss Eight A4';
+  src: url(data:font/ttf;base64,AAEAAAAKAIAAAwAgT1MvMsLZG7EAAACsAAAAYGNtYXAAYgBlAAABDAAAADxnbHlmEEYNKgAAAUgAAAG8aGVhZCdD9Y4AAAMEAAAANmhoZWEGUgVvAAADPAAAACRobXR4B2gArgAAA2AAAAAMbG9jYQAAAowAAANsAAAAEG1heHAAEQCeAAADfAAAACBuYW1laAJ4sgAAA5wAAAQKcG9zdP+1ADYAAAeoAAAAIAAEAngCWAAFAAACigJYAAAASwKKAlgAAAFeADUBAgAAAgAACQAAAAAAAKAAAG8AAGAKAAAAAAAAAABOT05FAMAAIAA4A9j+xAAAA+QBmyAAABMAAAAAAfACnAAAACAAAwAAAAIAAAADAAAAFAADAAEAAAAUAAQAKAAAAAYABAABAAIAIAA4//8AAAAgADj////h/8oAAQAAAAAAAAAFAGYAAAISArwAAwAGAAkADAAPAAABAQEBAQEBAQEBAQEBAQEBAGYAAAGsAAD+cQFz/0b/PwC0/0wBgwAA/0r/8wC7/owAAAK8AAD9RAAVAAABNP7oAS0BLP2lAl3+0gAVATUAAAAAAAQASP/0AjACqQAQACAALgA/AAABAAAAAQAAAAEBAAAAAQAAAAEAAAABAAAAAQAAAAEAAAABAAAAAQAAAQAAAQAAAAEAAAABAAAAAQAAAAEAAAABATv/uP+S/8MAAAAAACAAOwAnAOMAKAA6ACEAAAAA/8L/kv+3ACEANQAfAAAAAP/j/8v/3f/f/8v/4gAAAAAAHwA1ACAAIAAxABwAAAAA/8L/0f/T/8EAAAAAAB0AMf+z/9v/yP/hAAAAAAA6AGkARABFAGgAPAAAAAD/4f/H/9v/9AAAADMAWAA6ACkAQwAyAA0AAP/y/8//vv/Y/8X/pv/OAGcAAAAZAC4AHQAcAC0AGwAD//3/5f/T/+P/4//T/+cBKQACABkAKQAdACsANQAAAAD/y//V/+T/1v/n/8gADgAsAD4AJwA3AFUAMAAAAAD/0P+q/8j/2f/E/9T/8gABAAAAAgBCxQlFTV8PPPUAAwPoAAAAAOJQGGMAAAAA42OZVQBI//QCMAK8AAAABgACAAEAAAAAAAEAAAPY/sQAAAJ4AEgASAIwA+gAAAAAAAAAAAAAAAAAAAADAngAZgJ4AAACeABIAAAAAAAAAGgAAABoAAABvAABAAAAAwBYAAcARAAEAAEAAAAAAAAAAAAAAAAAAgABAAAACQByAAMAAQQJAAACFAAAAAMAAQQJAAEAHgIUAAMAAQQJAAIADgIyAAMAAQQJAAMALAJAAAMAAQQJAAQAHgJsAAMAAQQJAAUAFgKKAAMAAQQJAAYAKgKgAAMAAQQJAA0AmALKAAMAAQQJAA4ANgNiAEMAbwBwAHkAcgBpAGcAaAB0ACAAMgAwADIAMAAtADIAMAAyADQAIABUAGgAZQAgAEEAdABrAGkAbgBzAG8AbgAgAEgAeQBwAGUAcgBsAGUAZwBpAGIAbABlACAATQBvAG4AbwAgAFAAcgBvAGoAZQBjAHQAIABBAHUAdABoAG8AcgBzACAAKABoAHQAdABwAHMAOgAvAC8AZwBpAHQAaAB1AGIALgBjAG8AbQAvAGcAbwBvAGcAbABlAGYAbwBuAHQAcwAvAGEAdABrAGkAbgBzAG8AbgAtAGgAeQBwAGUAcgBsAGUAZwBpAGIAbABlAC0AbgBlAHgAdAAtAG0AbwBuAG8AKQAuACAARABpAGcAaQB0ACAAOAAgAGYAcgBvAG0AIABBAHoAZQByAGUAdAAgAE0AbwBuAG8ALAAgAEMAbwBwAHkAcgBpAGcAaAB0ACAAMgAwADIAMQAgAFQAaABlACAAQQB6AGUAcgBlAHQAIABQAHIAbwBqAGUAYwB0ACAAQQB1AHQAaABvAHIAcwAgACgAaAB0AHQAcABzADoALwAvAGcAaQB0AGgAdQBiAC4AYwBvAG0ALwBkAGkAcwBwAGwAYQBhAHkALwBhAHoAZQByAGUAdAApADsAIABzAGMAYQBsAGUAZAAgAHQAbwAgAEEAdABrAGkAbgBzAG8AbgAgAG0AZQB0AHIAaQBjAHMALgBTAGMAaAB1AHMAcwAgAEUAaQBnAGgAdAAgAEEANABSAGUAZwB1AGwAYQByAFMAYwBoAHUAcwBzACAARQBpAGcAaAB0ACAAQQA0ACAAcwBrAGUAdABjAGgAUwBjAGgAdQBzAHMAIABFAGkAZwBoAHQAIABBADQAVgBlAHIAcwBpAG8AbgAgADAALgAxAFMAYwBoAHUAcwBzAEUAaQBnAGgAdABBADQALQBSAGUAZwB1AGwAYQByAFQAaABpAHMAIABGAG8AbgB0ACAAUwBvAGYAdAB3AGEAcgBlACAAaQBzACAAbABpAGMAZQBuAHMAZQBkACAAdQBuAGQAZQByACAAdABoAGUAIABTAEkATAAgAE8AcABlAG4AIABGAG8AbgB0ACAATABpAGMAZQBuAHMAZQAsACAAVgBlAHIAcwBpAG8AbgAgADEALgAxAC4AaAB0AHQAcABzADoALwAvAG8AcABlAG4AZgBvAG4AdABsAGkAYwBlAG4AcwBlAC4AbwByAGcAAAADAAAAAAAA/7IANQAAAAEAAAAAAAAAAAAAAAAAAAAA) format('truetype');
+  font-weight: 100 900;
+  unicode-range: U+0038;
+}
+.e8 { --num-font: 'Atkinson Hyperlegible Mono', var(--mono-fallback); --num-weight: 600; --speed-size: 112px; --cell: .632em; }
+.e8-A2 { --num-font: 'Schuss Eight A2', 'Atkinson Hyperlegible Mono', var(--mono-fallback); }
+.e8-A3 { --num-font: 'Schuss Eight A3', 'Atkinson Hyperlegible Mono', var(--mono-fallback); }
+.e8-A4 { --num-font: 'Schuss Eight A4', 'Atkinson Hyperlegible Mono', var(--mono-fallback); }
+
+.eight { padding-bottom: 48px; margin-bottom: 44px; border-bottom: 2px solid var(--line); }
+.eight-title { margin: 6px 0 12px; font-size: clamp(42px, 6vw, 76px); line-height: .92; }
+.eight .badge { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 34px; padding: 0 12px; border-radius: 17px; background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 15px; }
+
+.lineup { display: grid; grid-template-columns: repeat(auto-fit, minmax(286px, 1fr)); gap: 16px; margin-top: 32px; }
+.spec { margin: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 28px; padding: 14px 14px 16px; display: flex; flex-direction: column; align-items: center; }
+.spec .badge { align-self: flex-start; }
+.spec canvas { display: block; width: 270px; height: 270px; }
+.spec figcaption { width: 100%; text-align: center; font-size: 14px; color: var(--text2); }
+.spec figcaption b { display: block; color: var(--text); font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+.spec .loops { display: block; color: var(--text); }
+.spec .counters { display: block; margin-top: 2px; }
+
+.cand { margin-top: 20px; background: var(--bg); border: 1px solid var(--line); border-radius: 32px; padding: 22px 24px 24px; }
+.cand-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.cand-h h3 { margin: 0; font-size: 30px; line-height: 1; }
+.cand-h p { margin: 0; flex-basis: 100%; font-size: 14.5px; color: var(--text2); }
+.cand-grid { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 28px; margin-top: 16px; align-items: start; }
+.cand-rows { overflow-x: auto; }
+.cand-rows .big { font-size: var(--speed-size); line-height: 1; white-space: nowrap; }
+.cand-rows .mid { font-size: 28px; line-height: 1.3; white-space: nowrap; margin-top: 6px; }
+.cand-samples { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 18px 28px; margin-top: 18px; }
+.cand-samples .speed { margin-top: 0; }
+.cand-stats { display: grid; grid-template-columns: repeat(3, 170px); gap: 10px; }
+.cand .stack { align-self: start; }
+.cand .check { margin-top: 12px; font-size: 14px; }
+.eight .aside { margin-top: 24px; }
+.eight-next { margin: 18px 0 0; font-size: 14px; color: var(--text2); }
+
+@media (max-width: 1100px) {
+  .cand-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 620px) {
+  .cand-stats { grid-template-columns: repeat(2, minmax(0, 170px)); }
+  .cand { padding: 18px 14px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="eight" id="quel-8" aria-labelledby="h-eight">
+    <header class="top">
+      <div>
+        <p class="kicker">Schuss · chiffres d’Atkinson Hyperlegible Mono · thème Givre</p>
+        <h2 class="head eight-title" id="h-eight">A retenu : quel&#8239;8&#8239;?</h2>
+        <p class="lede">Tous les chiffres sont ceux d’Atkinson Hyperlegible Mono en graisse 600, aux tailles de l’écran de suivi (112 et 28&#8239;pt). <strong>Seul le 8 change</strong>, et chaque 8 garde la chasse d’Atkinson (0,632&#8239;em) : l’alignement tient. Hauteurs des boucles mesurées dans la page, sur la verticale qui passe au milieu du 8, de l’extrémité jusqu’au milieu du trait central.</p>
+      </div>
+      <div class="seg" role="group" aria-label="Thème">
+        <button type="button" data-theme-choice="light">Clair</button>
+        <button type="button" data-theme-choice="dark">Sombre</button>
+      </div>
+    </header>
+    <p class="warn" id="eight-font-warning" role="alert">Polices non chargées : les 8 et les mesures ci-dessous sont faux. Ouvre la page avec un accès à Google Fonts.</p>
+
+    <div class="lineup" id="eight-lineup"></div>
+    <div id="eight-cands"></div>
+
+    <p class="aside">Pas de candidat tiré de B612 Mono : ses boucles sont encore moins égales que celles d’Atkinson (haute 0,342&#8239;em, basse 0,425&#8239;em, soit 80&#8239;%, en graisse 700 ; 0,340 et 0,427&#8239;em en 400). A3 et A4 sont deux des 8 les plus équilibrés (rapport 0,96 à 0,97) parmi les 39 polices monospace de Google Fonts mesurées, retenus aussi pour leur dessin proche d’Atkinson. Écartés : Ubuntu Sans Mono (licence Ubuntu, pas OFL), Cutive Mono (machine à écrire, traits très fins) et Martian Mono (carré, très large).</p>
+    <p class="eight-next">Plus bas : la comparaison précédente des 0, 3 et 4, inchangée.</p>
+  </section>
+
+  <header class="top">
+    <div>
+      <p class="kicker">Schuss · thème Givre · chiffres</p>
+      <h1 class="head">Quels 0, 3 et&#8239;4&#8239;?</h1>
+      <p class="lede">Le même écran de suivi, les mêmes nombres, trois façons de dessiner les chiffres. <strong>Tailles réelles</strong> : 1&#8239;px = 1&#8239;pt d’un iPhone de 390&#8239;pt de large. Titres et libellés en Archivo, comme dans l’app.</p>
+    </div>
+    <div class="seg" role="group" aria-label="Thème">
+      <button type="button" data-theme-choice="light">Clair</button>
+      <button type="button" data-theme-choice="dark">Sombre</button>
+    </div>
+  </header>
+  <p class="warn" id="font-warning" role="alert">Polices non chargées : la comparaison et les mesures ci-dessous sont fausses. Ouvre la page avec un accès à Google Fonts.</p>
+
+  <main class="cols">
+    <section class="col t-ref" aria-labelledby="h-ref">
+      <header class="col-h">
+        <span class="badge">Réf.</span>
+        <h2 class="head" id="h-ref">B612 Mono seule</h2>
+        <p>Givre actuel, graisse 700. Vitesse 110&#8239;pt, cartes 28&#8239;pt, coordonnées 20&#8239;pt.</p>
+      </header>
+      <div class="screen" data-screen></div>
+      <div class="stack" data-stack></div>
+      <div class="notes"><p class="check" data-check="ref">Mesure en cours…</p></div>
+    </section>
+
+    <section class="col t-a" aria-labelledby="h-a">
+      <header class="col-h">
+        <span class="badge">A</span>
+        <h2 class="head" id="h-a">Atkinson Hyperlegible Mono partout</h2>
+        <p>Les chiffres de Poudreuse, graisse 600, à ses tailles : 112, 28 et 20&#8239;pt. À corps égal, ils sont plus bas que ceux de B612 (0,668&#8239;em contre 0,76).</p>
+      </header>
+      <div class="screen" data-screen></div>
+      <div class="stack" data-stack></div>
+      <div class="notes"><p class="check" data-check="a">Mesure en cours…</p></div>
+    </section>
+
+    <section class="col t-b" data-bmode="adjusted" aria-labelledby="h-b">
+      <header class="col-h">
+        <span class="badge">B</span>
+        <h2 class="head" id="h-b">B612 Mono, sauf 0, 3 et 4 d’Atkinson</h2>
+        <div class="seg small" role="group" aria-label="Réglage de B">
+          <button type="button" data-bmode-choice="adjusted">Fonte ajustée</button>
+          <button type="button" data-bmode-choice="advance">CSS, chasse</button>
+          <button type="button" data-bmode-choice="height">CSS, hauteur</button>
+        </div>
+        <p id="bmode-desc"></p>
+      </header>
+      <div class="screen" data-screen></div>
+      <div class="stack" data-stack></div>
+      <div class="notes">
+        <p class="check" data-check="b">Mesure en cours…</p>
+        <ul class="facts">
+          <li><b>Faisabilité.</b> Oui sur iOS et Android, mais pas par unicode-range : leurs fontes de secours ne servent qu’aux caractères absents, et B612 Mono a ses 0, 3, 4. Il faut livrer une fonte fusionnée (fontTools), la même pour iOS, Android et le web ; «&#8239;Fonte ajustée&#8239;» en est une ébauche.</li>
+          <li><b>Licence.</b> OFL&#8239;1.1 pour les deux, sans Reserved Font Name (OFL.txt et METADATA.pb de google/fonts, ofl/b612mono et ofl/atkinsonhyperlegiblemono) : renommer la fonte fusionnée n’est pas imposé, mais conseillé ; elle reste sous OFL&#8239;1.1 avec les deux copyrights.</li>
+          <li><b>Métrique.</b> Chiffres d’Atkinson plus bas (0,668&#8239;em contre 0,76) et plus étroits (chasse 0,632&#8239;em contre 0,65) : en CSS seul, c’est la chasse ou la hauteur. La fonte ajustée étire 0, 3, 4 de 13,8&#8239;% en hauteur seulement, en graisse 700 (la 800 noircissait). Lignes de base identiques.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <section class="rows" aria-labelledby="h-rows">
+    <h2 class="head" id="h-rows">Rangée complète</h2>
+    <p>Les dix chiffres à la taille de la vitesse, puis à celle d’une carte. La ligne B suit le réglage choisi plus haut.</p>
+    <div class="row-box">
+      <div class="row t-ref"><span class="rl">Référence</span><span class="num big">0123456789</span></div>
+      <div class="row t-a"><span class="rl">A</span><span class="num big">0123456789</span></div>
+      <div class="row t-b" data-bmode="adjusted"><span class="rl">B</span><span class="num big">0123456789</span></div>
+      <div class="row t-ref"><span class="rl">Référence</span><span class="num mid">0123456789 · 47,8 · 2&#8239;860 · 3:42:15</span></div>
+      <div class="row t-a"><span class="rl">A</span><span class="num mid">0123456789 · 47,8 · 2&#8239;860 · 3:42:15</span></div>
+      <div class="row t-b" data-bmode="adjusted"><span class="rl">B</span><span class="num mid">0123456789 · 47,8 · 2&#8239;860 · 3:42:15</span></div>
+    </div>
+  </section>
+
+  <p class="aside">À savoir : ni B612 Mono ni Atkinson Hyperlegible Mono (fichiers servis par Google Fonts) n’ont l’espace fine insécable U+202F que met le format français dans «&#8239;2&#8239;860&#8239;», et Atkinson n’a pas le prime U+2032 des coordonnées. Ici, le navigateur les prend dans une autre police ; dans l’app, la fonte des chiffres devra les contenir.</p>
+
+  <footer>
+    <span class="sketch">Esquisses, rien de définitif.</span>
+    <span>Archivo, B612 Mono, Atkinson Hyperlegible Mono : SIL Open Font License 1.1. Les 0, 3, 4 de B sont des sous-ensembles d’Atkinson Hyperlegible Mono (© 2020-2024 The Atkinson Hyperlegible Mono Project Authors), modifiés pour «&#8239;Fonte ajustée&#8239;», sous OFL 1.1.</span>
+  </footer>
+</div>
+
+<script>
+'use strict';
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const NNBSP = ' ';
+
+// Same content in every column; only the treatment class differs.
+const SCREEN_HTML = `
+  <div class="scr-top"><span class="scr-title head">Aujourd’hui</span><span class="live">En direct</span></div>
+  <div class="speed">
+    <div class="l">Vitesse</div>
+    <div class="v num">47,8<small>km/h</small></div>
+    <div class="s">max <span class="num">72,4${NNBSP}km/h</span> aujourd’hui</div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="l">Distance</div><div class="v num">18,4<small>km</small></div></div>
+    <div class="stat"><div class="l">Dénivelé descendu</div><div class="v num">2${NNBSP}860<small>m</small></div></div>
+    <div class="stat"><div class="l">Descentes</div><div class="v num">11</div></div>
+    <div class="stat"><div class="l">Temps de ski</div><div class="v num">3:42:15</div></div>
+    <div class="stat"><div class="l">Altitude</div><div class="v num">2${NNBSP}340<small>m</small></div></div>
+    <div class="stat"><div class="l">Vitesse moyenne</div><div class="v num">34,0<small>km/h</small></div></div>
+  </div>
+  <div class="pos-card">
+    <div class="l">Ta position</div>
+    <div class="c num">N 45°12,408′<br>E 006°31,775′</div>
+    <div class="a">Altitude <span class="num">2${NNBSP}340${NNBSP}m</span> · précision ±5${NNBSP}m</div>
+  </div>`;
+
+// Rows mix zero to three of the digits 0, 3, 4 so a width change would show.
+const STACK_ROWS = [['47,8', '3:42'], ['63,0', '1:11'], ['38,4', '4:03'], ['71,6', '2:58'], ['40,3', '0:47'], ['55,9', '1:29'], ['34,0', '3:34']];
+const STACK_HTML = `
+  <h3>Alignement : descentes du jour, à 28${NNBSP}pt</h3>
+  <table>
+    <thead><tr><th scope="col">V. max (km/h)</th><th scope="col">Durée</th></tr></thead>
+    <tbody>${STACK_ROWS.map(([v, t]) => `<tr><td class="num"><span>${v}</span></td><td class="num"><span>${t}</span></td></tr>`).join('')}</tbody>
+  </table>`;
+
+for (const el of $$('[data-screen]')) el.innerHTML = SCREEN_HTML;
+for (const el of $$('[data-stack]')) el.innerHTML = STACK_HTML;
+
+const B_MODES = {
+  adjusted: {
+    family: "'Schuss 034 Adjusted', 'B612 Mono'",
+    desc: 'Fonte retouchée : 0, 3, 4 d’Atkinson (graisse 700) mis à la hauteur et dans la chasse de B612 Mono. C’est ce qu’on livrerait dans l’app.',
+  },
+  advance: {
+    family: "'Schuss 034 Advance', 'B612 Mono'",
+    desc: 'CSS seul, size-adjust 102,85 % : même chasse que B612, l’alignement tient, mais 0, 3 et 4 sont 10 % plus bas que les autres chiffres.',
+  },
+  height: {
+    family: "'Schuss 034 Height', 'B612 Mono'",
+    desc: 'CSS seul, size-adjust 113,8 % : même hauteur que B612, mais chaque 0, 3 ou 4 est 0,069 em plus large. L’alignement casse.',
+  },
+};
+const TREATMENTS = {
+  ref: { family: "'B612 Mono'", weight: 700 },
+  a: { family: "'Atkinson Hyperlegible Mono'", weight: 600 },
+  b_adjusted: { family: B_MODES.adjusted.family, weight: 700 },
+  b_advance: { family: B_MODES.advance.family, weight: 700 },
+  b_height: { family: B_MODES.height.family, weight: 700 },
+};
+const STAT_SIZE = 28;
+const DIGITS = '0123456789';
+let bMode = 'adjusted';
+
+const fmt = (x, d = 2) => x.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = (x) => `${Math.round(x * 100)}${NNBSP}%`;
+
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  for (const b of $$('[data-theme-choice]')) b.setAttribute('aria-pressed', String(b.dataset.themeChoice === theme));
+}
+
+function setBMode(mode) {
+  bMode = mode;
+  for (const el of $$('.t-b')) el.dataset.bmode = mode;
+  for (const b of $$('[data-bmode-choice]')) b.setAttribute('aria-pressed', String(b.dataset.bmodeChoice === mode));
+  $('#bmode-desc').textContent = B_MODES[mode].desc;
+  if (window.schussDigitChecks) renderChecks();
+}
+
+// Advance of each digit, measured from the DOM on a 20-glyph run.
+function advances(t, size) {
+  const probe = document.createElement('div');
+  probe.style.cssText = `position:absolute;left:-9999px;top:0;white-space:pre;letter-spacing:0;font-synthesis:none;font:${t.weight} ${size}px ${t.family}`;
+  document.body.append(probe);
+  const out = {};
+  for (const d of DIGITS) {
+    const s = document.createElement('span');
+    s.textContent = d.repeat(20);
+    probe.append(s);
+    out[d] = s.getBoundingClientRect().width / 20;
+  }
+  probe.remove();
+  return out;
+}
+
+// Ink height of 0, 3, 4 relative to the flat-topped 1, from canvas text metrics.
+function inkRatios(t) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `${t.weight} 200px ${t.family}`;
+  const asc = (ch) => ctx.measureText(ch).actualBoundingBoxAscent;
+  const one = asc('1');
+  return { '0': asc('0') / one, '3': asc('3') / one, '4': asc('4') / one };
+}
+
+// Ink area of 0, 3, 4 relative to B612 Mono 700's own 0, 3, 4 (1 = same grey on screen).
+function inkVsB612(t) {
+  const area = (font, ch) => {
+    const cv = document.createElement('canvas'); cv.width = 300; cv.height = 300;
+    const ctx = cv.getContext('2d'); ctx.font = font; ctx.fillText(ch, 50, 240);
+    const d = ctx.getImageData(0, 0, 300, 300).data; let sum = 0;
+    for (let i = 3; i < d.length; i += 4) sum += d[i];
+    return sum;
+  };
+  return Object.fromEntries([...'034'].map((ch) => [ch, area(`${t.weight} 200px ${t.family}`, ch) / area("700 200px 'B612 Mono'", ch)]));
+}
+
+function measureTreatment(t) {
+  const adv = advances(t, STAT_SIZE);
+  const values = Object.values(adv);
+  const spreadPx = Math.max(...values) - Math.min(...values);
+  return { advancePx: adv, spreadPx, tabular: spreadPx < 0.01, inkVs1: inkRatios(t), inkVsB612: inkVsB612(t) };
+}
+
+function stackWidths(col) {
+  const rows = $$('tbody tr', col).map((tr) => $$('td span', tr).map((s) => s.getBoundingClientRect().width));
+  const cols = [0, 1].map((i) => rows.map((r) => r[i]));
+  return cols.map((w) => ({ widthsPx: w, spreadPx: Math.max(...w) - Math.min(...w) }));
+}
+
+function loadedFamilies() {
+  const fams = new Set();
+  for (const f of document.fonts) if (f.status === 'loaded') fams.add(f.family.replace(/['"]/g, ''));
+  return [...fams].sort();
+}
+
+function describe(m) {
+  const adv = m.advancePx;
+  if (m.tabular) {
+    return `Chasse mesurée à 28${NNBSP}pt : ${fmt(adv['1'])}${NNBSP}px pour chacun des dix chiffres. <span class="ok">Alignement tabulaire tenu.</span>`;
+  }
+  const odd = [...DIGITS].filter((d) => Math.abs(adv[d] - adv['1']) >= 0.01);
+  return `Chasse mesurée à 28${NNBSP}pt : ${odd.join(', ')} = ${fmt(adv[odd[0]])}${NNBSP}px, les autres = ${fmt(adv['1'])}${NNBSP}px. <span class="ko">Alignement tabulaire cassé</span> (+${fmt(adv[odd[0]] - adv['1'])}${NNBSP}px par chiffre).`;
+}
+
+function renderChecks() {
+  const c = window.schussDigitChecks;
+  const h = (m) => ` Hauteur du 4 : ${pct(m.inkVs1['4'])} de celle du 1.`;
+  $('[data-check="ref"]').innerHTML = describe(c.treatments.ref) + h(c.treatments.ref);
+  $('[data-check="a"]').innerHTML = describe(c.treatments.a) + h(c.treatments.a);
+  const mb = c.treatments[`b_${bMode}`];
+  $('[data-check="b"]').innerHTML = describe(mb) + h(mb);
+  c.bMode = bMode;
+  c.stacks.b = stackWidths($('.col.t-b'));
+}
+
+async function runChecks() {
+  const specs = ['700 28px "B612 Mono"', '600 28px "Atkinson Hyperlegible Mono"', '800 28px Archivo', '650 28px Archivo',
+    '700 28px "Schuss 034 Adjusted"', '700 28px "Schuss 034 Advance"', '700 28px "Schuss 034 Height"'];
+  await Promise.all(specs.map((s) => document.fonts.load(s, '0347').catch(() => [])));
+  // Load the embedded faces explicitly: two of them share one data URL and may report late.
+  await Promise.all([...document.fonts].filter((f) => f.family.includes('Schuss 034')).map((f) => f.load().catch(() => null)));
+  await document.fonts.ready;
+  const families = loadedFamilies();
+  const needed = ['Archivo', 'B612 Mono', 'Atkinson Hyperlegible Mono', 'Schuss 034 Adjusted', 'Schuss 034 Advance', 'Schuss 034 Height'];
+  const missing = needed.filter((f) => !families.includes(f));
+  $('#font-warning').classList.toggle('on', missing.length > 0);
+  const treatments = Object.fromEntries(Object.entries(TREATMENTS).map(([k, t]) => [k, measureTreatment(t)]));
+  window.schussDigitChecks = {
+    fontsLoaded: families,
+    fontsMissing: missing,
+    statSizePx: STAT_SIZE,
+    treatments,
+    stacks: { ref: stackWidths($('.col.t-ref')), a: stackWidths($('.col.t-a')), b: null },
+    expected: 'ref, a, b_adjusted and b_advance tabular; b_height not tabular by construction',
+    pass: missing.length === 0 && treatments.ref.tabular && treatments.a.tabular && treatments.b_adjusted.tabular
+      && treatments.b_advance.tabular && !treatments.b_height.tabular
+      && Math.abs(treatments.b_adjusted.inkVs1['4'] - 1) < 0.02 && Math.abs(treatments.b_height.inkVs1['4'] - 1) < 0.02,
+  };
+  renderChecks();
+}
+
+for (const b of $$('[data-theme-choice]')) b.addEventListener('click', () => setTheme(b.dataset.themeChoice));
+for (const b of $$('[data-bmode-choice]')) b.addEventListener('click', () => setBMode(b.dataset.bmodeChoice));
+setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+setBMode('adjusted');
+runChecks();
+</script>
+<script>
+'use strict';
+// Section "A retenu : quel 8 ?": builds the candidates, measures every 8 from pixels and checks alignment.
+(() => {
+  const q = (sel, root = document) => root.querySelector(sel);
+  const qa = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const NB = ' ';
+  const ATK = "'Atkinson Hyperlegible Mono'";
+
+  // expected: loop heights from the outlines (Python, flattened TrueType curves), to cross-check the pixels.
+  const CANDIDATES = [
+    { id: 'A1', family: ATK, title: '8 d’origine', heading: '8 d’origine d’Atkinson',
+      desc: 'La référence : la boucle du haut est plus basse que celle du bas, et nettement plus étroite (71 % de sa largeur).',
+      expected: { top: 0.3255, bottom: 0.3675 } },
+    { id: 'A2', family: `'Schuss Eight A2', ${ATK}`, title: '8 d’Atkinson rééquilibré', heading: '8 d’Atkinson rééquilibré',
+      desc: 'Contours retouchés par script : le trait du milieu descend de 0,021 em et les deux contre-formes s’allongent ou se tassent d’autant ; tout ce qui est au-dessus de la taille est élargi ×1,21 autour de l’axe, puis de 0,009 em par côté (largeur : 90 % de la boucle du bas). Les flancs du haut prennent ainsi l’épaisseur des autres chiffres (0,125 em au lieu de 0,103) ; traits horizontaux inchangés.',
+      expected: { top: 0.3465, bottom: 0.3465 } },
+    { id: 'A3', family: `'Schuss Eight A3', ${ATK}`, title: '8 d’Intel One Mono', heading: '8 d’Intel One Mono',
+      desc: 'Intel One Mono (Intel, Frere-Jones Type), SIL OFL 1.1 avec Reserved Font Name « Intel » : la fonte dérivée ne pourra pas porter ce nom. Graisse interpolée à 62 % entre 500 et 600 pour égaler les fûts d’Atkinson 600, mise à la hauteur du 8 d’Atkinson (×1,012) et centrée dans sa chasse.',
+      expected: { top: 0.3393, bottom: 0.3537 } },
+    { id: 'A4', family: `'Schuss Eight A4', ${ATK}`, title: '8 d’Azeret Mono', heading: '8 d’Azeret Mono',
+      desc: 'Azeret Mono (Displaay, Martin Vácha), SIL OFL 1.1 sans Reserved Font Name. Graisse interpolée à 12 % entre 500 et 600 pour égaler les fûts d’Atkinson 600, mise à la hauteur du 8 d’Atkinson (×0,960) et centrée dans sa chasse.',
+      expected: { top: 0.3400, bottom: 0.3530 } },
+  ];
+  const STACK_ROWS = [['47,8', '3:48:18'], ['38,0', '0:08:41'], ['18,4', '1:18:08'], ['58,8', '2:38:50'], ['8,6', '0:28:03'], ['60,3', '4:00:18']];
+  const fmt = (x, d = 3) => x.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  const stat = (label, value, unit) => `<div class="stat"><div class="l">${label}</div><div class="v num">${value}${unit ? `<small>${unit}</small>` : ''}</div></div>`;
+
+  function candHTML(c) {
+    return `<article class="cand e8 e8-${c.id}" data-cand="${c.id}" aria-labelledby="h-${c.id}">
+      <header class="cand-h"><span class="badge">${c.id}</span><h3 class="head" id="h-${c.id}">${c.heading}</h3><p>${c.desc}</p></header>
+      <div class="cand-grid">
+        <div>
+          <div class="cand-rows"><div class="num big">0123456789</div><div class="num mid">0123456789</div></div>
+          <div class="cand-samples">
+            <div class="speed"><div class="l">Vitesse</div><div class="v num">47,8<small>km/h</small></div></div>
+            <div class="cand-stats">
+              ${stat('Distance', '18,4', 'km')}${stat('Dénivelé descendu', `2${NB}860`, 'm')}${stat('Temps de ski', '3:48:18', '')}
+              ${stat('Prochain télésiège', '0,8', 'km')}${stat('Vitesse moyenne', '38', 'km/h')}${stat('Descentes', '18', '')}
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="stack">
+            <h3>Alignement à 28${NB}pt</h3>
+            <table>
+              <thead><tr><th scope="col">V. max (km/h)</th><th scope="col">Durée</th></tr></thead>
+              <tbody>${STACK_ROWS.map(([v, t]) => `<tr><td class="num"><span>${v}</span></td><td class="num"><span>${t}</span></td></tr>`).join('')}</tbody>
+            </table>
+          </div>
+          <p class="check" data-eight-check="${c.id}">Mesure en cours…</p>
+        </div>
+      </div>
+    </article>`;
+  }
+
+  q('#eight-lineup').innerHTML = CANDIDATES.map((c) => `<figure class="spec" data-cand="${c.id}">
+      <span class="badge">${c.id}</span>
+      <canvas width="270" height="270" data-spec="${c.id}" role="img" aria-label="Le 8 de ${c.id}, avec ses deux boucles mesurées"></canvas>
+      <figcaption><b>${c.title}</b><span class="loops" data-loops="${c.id}">Mesure en cours…</span><span class="counters" data-counters="${c.id}"></span></figcaption>
+    </figure>`).join('');
+  q('#eight-cands').innerHTML = CANDIDATES.map(candHTML).join('');
+
+  // Loops of the 8 from pixels: render at 1000 px, follow the vertical line through the middle of the ink.
+  function measureEight(family) {
+    const S = 1000, W = 900, H = 1100, BASE = 900;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.font = `600 ${S}px ${family}`;
+    ctx.fillText('8', 100, BASE);
+    const d = ctx.getImageData(0, 0, W, H).data;
+    const ink = (x, y) => d[(y * W + x) * 4 + 3] > 127;
+    let x0 = W, x1 = -1, y0 = H, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (ink(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const runs = (get, n) => { const out = []; let s = -1; for (let i = 0; i <= n; i++) { const on = i < n && get(i); if (on && s < 0) s = i; if (!on && s >= 0) { out.push([s, i]); s = -1; } } return out; };
+    const cx = Math.round((x0 + x1) / 2);
+    const v = runs((y) => ink(cx, y), H);
+    if (v.length !== 3) return { error: `${v.length} traits sur la verticale` };
+    const [top, waist, bottom] = v;                       // y grows downwards
+    const waistMid = (waist[0] + waist[1]) / 2;
+    const across = (y) => runs((x) => ink(x, Math.round(y)), W);
+    const ht = across((top[1] + waist[0]) / 2), hb = across((waist[1] + bottom[0]) / 2);
+    const em = (px) => px / S;
+    return {
+      top: em(waistMid - top[0]), bottom: em(bottom[1] - waistMid),
+      counterTop: em(waist[0] - top[1]), counterBottom: em(bottom[0] - waist[1]),
+      counterWidthTop: ht.length >= 2 ? em(ht[1][0] - ht[0][1]) : null,
+      counterWidthBottom: hb.length >= 2 ? em(hb[1][0] - hb[0][1]) : null,
+      widthTop: em(ht[ht.length - 1][1] - ht[0][0]), widthBottom: em(hb[hb.length - 1][1] - hb[0][0]),
+      inkTop: em(BASE - top[0]), inkBottom: em(BASE - bottom[1]), waistMid: em(BASE - waistMid),
+    };
+  }
+
+  function advances(family, size) {
+    const probe = document.createElement('div');
+    probe.style.cssText = `position:absolute;left:-9999px;top:0;white-space:pre;letter-spacing:0;font-synthesis:none;font:600 ${size}px ${family}`;
+    document.body.append(probe);
+    const out = {};
+    for (const dgt of '0123456789') { const s = document.createElement('span'); s.textContent = dgt.repeat(20); probe.append(s); out[dgt] = s.getBoundingClientRect().width / 20; }
+    probe.remove();
+    return out;
+  }
+
+  function stackSpread(article) {
+    const rows = qa('tbody tr', article).map((tr) => qa('td span', tr).map((s) => s.getBoundingClientRect().width));
+    // Rows hold 4- or 3-character speeds: compare widths per character count.
+    const perChar = rows.map((r, i) => [r[0] / STACK_ROWS[i][0].length, r[1] / STACK_ROWS[i][1].length]);
+    const spread = (a) => Math.max(...a) - Math.min(...a);
+    return Math.max(spread(perChar.map((r) => r[0])), spread(perChar.map((r) => r[1])));
+  }
+
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  function drawSpec(c, m) {
+    const cv = q(`[data-spec="${c.id}"]`);
+    const dpr = window.devicePixelRatio || 1;
+    const W = 270, H = 270, SIZE = 300, BASE = 236, X = 18;
+    cv.width = W * dpr; cv.height = H * dpr;
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = cssVar('--text');
+    ctx.font = `600 ${SIZE}px ${c.family}`;
+    ctx.fillText('8', X, BASE);
+    if (!m || m.error) return;
+    const y = (e) => BASE - e * SIZE;
+    const right = X + 0.632 * SIZE + 8;
+    ctx.strokeStyle = cssVar('--text2'); ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+    for (const e of [m.inkTop, m.waistMid, m.inkBottom]) { ctx.beginPath(); ctx.moveTo(6, Math.round(y(e)) + .5); ctx.lineTo(right + 4, Math.round(y(e)) + .5); ctx.stroke(); }
+    ctx.setLineDash([]);
+    ctx.fillStyle = cssVar('--text2');
+    ctx.font = "600 13px 'Archivo', system-ui, sans-serif";
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fmt(m.top), right + 8, (y(m.inkTop) + y(m.waistMid)) / 2);
+    ctx.fillText(fmt(m.bottom), right + 8, (y(m.waistMid) + y(m.inkBottom)) / 2);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  function render() {
+    const checks = window.schussEightChecks;
+    if (!checks) return;
+    for (const c of CANDIDATES) drawSpec(c, checks.candidates[c.id].loops);
+  }
+
+  async function run() {
+    await Promise.all(['600 28px "Atkinson Hyperlegible Mono"', '700 16px Archivo', '600 13px Archivo'].map((s) => document.fonts.load(s, '0123456789').catch(() => [])));
+    await Promise.all([...document.fonts].filter((f) => f.family.includes('Schuss Eight')).map((f) => f.load().catch(() => null)));
+    await document.fonts.ready;
+    const loaded = new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/['"]/g, '')));
+    const missing = ['Atkinson Hyperlegible Mono', 'Schuss Eight A2', 'Schuss Eight A3', 'Schuss Eight A4'].filter((f) => !loaded.has(f));
+    q('#eight-font-warning').classList.toggle('on', missing.length > 0);
+    const candidates = {};
+    for (const c of CANDIDATES) {
+      const adv = advances(c.family, 28);
+      const vals = Object.values(adv);
+      const spreadPx = Math.max(...vals) - Math.min(...vals);
+      const loops = measureEight(c.family);
+      const stackPx = stackSpread(q(`.cand[data-cand="${c.id}"]`));
+      const matchesOutline = !loops.error && Math.abs(loops.top - c.expected.top) < 0.004 && Math.abs(loops.bottom - c.expected.bottom) < 0.004;
+      candidates[c.id] = { advancePx28: adv, spreadPx, tabular: spreadPx < 0.01, stackSpreadPx: stackPx, loops, expectedFromOutline: c.expected, matchesOutline };
+      const capt = q(`[data-loops="${c.id}"]`), cnt = q(`[data-counters="${c.id}"]`);
+      if (loops.error) { capt.textContent = `Mesure impossible : ${loops.error}.`; continue; }
+      capt.textContent = `Boucle haute ${fmt(loops.top)} em · basse ${fmt(loops.bottom)} em (${Math.round(100 * loops.top / loops.bottom)} %)`;
+      cnt.textContent = `Largeur des boucles : haute ${fmt(loops.widthTop)} em, basse ${fmt(loops.widthBottom)} em (${Math.round(100 * loops.widthTop / loops.widthBottom)} %)`;
+      q(`[data-eight-check="${c.id}"]`).innerHTML = spreadPx < 0.01 && stackPx < 0.02
+        ? `Chasse mesurée à 28${NB}pt : ${fmt(adv['8'], 2)}${NB}px pour chacun des dix chiffres, 8 compris. <span class="ok">Alignement tabulaire tenu.</span>`
+        : `Chasse du 8 à 28${NB}pt : ${fmt(adv['8'], 2)}${NB}px, autres chiffres ${fmt(adv['1'], 2)}${NB}px. <span class="ko">Alignement cassé.</span>`;
+    }
+    const all = Object.values(candidates);
+    window.schussEightChecks = {
+      fontsMissing: missing,
+      candidates,
+      pass: missing.length === 0 && all.every((c) => c.tabular && c.stackSpreadPx < 0.02 && c.matchesOutline)
+        && Math.abs(candidates.A2.loops.top / candidates.A2.loops.bottom - 1) < 0.02,
+    };
+    render();
+  }
+
+  // Redraw the canvases when either theme switch changes the palette.
+  new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  run();
+})();
+</script>
+</body>
+</html>

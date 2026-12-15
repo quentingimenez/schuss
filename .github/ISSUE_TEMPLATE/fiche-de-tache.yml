@@ -1,0 +1,54 @@
+name: Fiche de tâche
+description: Une tâche d'une vague, confiée à un agent ou à un humain
+title: "<type>(<scope>): <subject>"
+body:
+  - type: textarea
+    id: but
+    attributes:
+      label: But
+      description: Ce que la tâche apporte, en une ou deux phrases.
+    validations:
+      required: true
+  - type: dropdown
+    id: couloir
+    attributes:
+      label: Couloir
+      options: [core, ffi, pipeline, ios, android, web, design, backend, orchestrateur]
+    validations:
+      required: true
+  - type: textarea
+    id: fichiers
+    attributes:
+      label: Fichiers permis et interdits
+      description: Les dossiers où la tâche écrit, et ceux qu'elle lit sans y toucher.
+    validations:
+      required: true
+  - type: textarea
+    id: contrats
+    attributes:
+      label: Contrats et spec
+      description: Les contrats lus et leur version, la spec (`docs/specs/…`).
+    validations:
+      required: true
+  - type: textarea
+    id: acceptation
+    attributes:
+      label: Critères d'acceptation et tests à écrire d'abord
+      description: Le cas nominal, au moins un cas limite, et le cas où rien ne doit changer.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Vérification
+      description: Les commandes à lancer dans Coder.
+      value: |
+        projet run --copy <id> "cargo xtask verify --offline"
+        projet run --copy <id> "cargo xtask verify --offline --mutants"
+    validations:
+      required: true
+  - type: input
+    id: taille
+    attributes:
+      label: Taille visée
+      value: 400 lignes de diff au plus

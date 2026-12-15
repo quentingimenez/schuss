@@ -1,0 +1,219 @@
+# Organisation : agents et collaboration GitHub
+
+Tout le projet est réalisé par des agents : un orchestrateur et des sous-agents. On parallélise
+au maximum, et trois choses tiennent le fil :
+- des **contrats écrits d'abord** ;
+- des **dossiers qui n'ont qu'un seul propriétaire** ;
+- un **tableau de bord unique** sur GitHub.
+
+Les règles que chaque agent applique au quotidien sont résumées dans [CLAUDE.md](../CLAUDE.md).
+La rigueur de test est dans [vérification](verification.md).
+
+## Les rôles
+
+- **L'orchestrateur** (la session principale) :
+  - il tient le plan, écrit les contrats, les specs et les fiches de tâche ;
+  - il lance les vagues, relit, intègre et merge ;
+  - il ne code pas les fonctionnalités, et il est le seul à écrire dans les fichiers partagés.
+- **Un agent testeur par tâche** : avant l'implémentation, il écrit les tests rouges à partir
+  de la spec, sur la branche de la tâche.
+- **Un agent d'implémentation par tâche** : il travaille dans son propre worktree, sur la
+  branche de la tâche, et n'écrit que dans les dossiers de son couloir.
+- **Un agent de revue par PR**, en contexte neuf : il reçoit le diff, la spec et les contrats,
+  mais pas le raisonnement de l'auteur, et fait un `/code-review`.
+- **WardenPro**, le collaborateur humain, suit les mêmes règles que les agents : tickets,
+  couloirs, PR, CI.
+  - Un ticket assigné à un humain n'est jamais confié à un agent.
+  - L'orchestrateur ne touche jamais une branche qu'il n'a pas créée.
+  - Les PR de WardenPro passent aussi par la revue d'agent, et c'est lui qui les merge.
+- **L'utilisateur**, pour les portes humaines :
+  - le choix de l'identité visuelle ;
+  - les essais sur son iPhone : installation par SideStore, écran verrouillé, sur les pistes ;
+  - la validation de chaque jalon ;
+  - les décisions qui changent le périmètre.
+
+## Les couloirs
+
+Deux agents n'écrivent jamais dans les mêmes fichiers. La table des couloirs, avec les dossiers
+que chacun possède et ceux qu'il lit sans y toucher, est dans [CLAUDE.md](../CLAUDE.md#couloirs--un-dossier-un-seul-propriétaire).
+
+## Les contrats d'abord
+
+Ce sont eux qui permettent de travailler en parallèle.
+- `contracts/bundle.schema.json` : le format du paquet d'une station, du pipeline vers les apps.
+- `contracts/schuss.udl` : ce que le cœur Rust expose à Swift, Kotlin et au web.
+- `contracts/api.openapi.yaml` : l'API du serveur (J5).
+- `strings/fr.json` : tous les textes, avec le même ton partout. Ils sont générés vers les
+  formats d'iOS, d'Android et du web.
+- `design/dist/` : les jetons d'identité générés (CSS, Swift, Kotlin).
+- `fixtures/` : la station de référence (un petit paquet), des traces GPX avec leurs stats
+  attendues et des itinéraires attendus. Tous les couloirs se testent contre elles.
+- `docs/specs/<fonction>.md` : pour chaque fonctionnalité, les écrans (maquettes), les clés de
+  texte, les états et des critères d'acceptation identiques sur les trois plateformes.
+
+Un changement de contrat passe uniquement par l'orchestrateur : il écrit une note dans
+`docs/decisions/` et monte la version du contrat. Un agent qui a besoin d'un changement le
+demande dans son rapport ; il ne le fait pas lui-même.
+
+## Une tâche, une fiche
+
+Chaque tâche est un ticket GitHub écrit avec le modèle « fiche de tâche », repris dans le brief
+de l'agent. La fiche donne :
+- le but et le couloir ;
+- les fichiers permis et interdits ;
+- les contrats et leur version, et la spec ;
+- les critères d'acceptation et les tests à écrire en premier ;
+- la commande de vérification : `projet run --copy <id> "…"`. Chaque agent a sa propre copie
+  dans Coder, qui n'accepte qu'une commande à la fois par copie ;
+- la taille visée : une PR de 400 lignes de diff au plus.
+
+Le rapport de fin va dans la description de la PR (modèle de PR). Il est court et suit un format
+fixe :
+- les fichiers changés ;
+- les tests ajoutés et le sabotage fait ;
+- le résultat de `verify` et de la mutation ;
+- ce qui n'est pas vérifié ;
+- les demandes de changement de contrat.
+
+Le rapport ne recopie jamais de fichier, pour que l'orchestrateur garde un contexte léger.
+
+## Le cycle d'une vague
+
+1. L'orchestrateur met à jour les contrats, les specs, les fixtures et les scénarios sur `main`,
+   puis écrit les fiches.
+2. Les tâches avancent en parallèle avec l'outil Workflow. Dans chaque tâche, l'agent testeur
+   pousse d'abord les tests rouges, puis l'agent d'implémentation les fait passer sur la même
+   branche. On compte environ 4 à 5 tâches par vague, avec leurs revues. La limite par défaut
+   est d'une dizaine d'agents par workflow ; l'utilisateur peut la relever dans les réglages de
+   l'app.
+3. Chaque PR est revue par un agent indépendant ; l'auteur corrige.
+4. L'orchestrateur intègre :
+   - il relance lui-même `cargo xtask verify` dans Coder et relit les diffs ;
+   - il merge une PR à la fois, comme décrit dans [Merger sans file d'attente](#merger-sans-file-dattente).
+5. Point d'étape : le tableau de bord GitHub est à jour, et l'utilisateur fait les essais et
+   validations prévus.
+
+## Ne pas perdre le fil
+
+- Le seul tableau de bord est sur GitHub : les tickets, les jalons, les étiquettes de couloir et
+  un Project en vue tableau, visibles par l'utilisateur et par WardenPro. L'orchestrateur le
+  relit avec `gh` au début de chaque vague et après chaque résumé de sa conversation.
+- Un `CLAUDE.md` à la racine porte les règles communes à tous les agents. Chaque couloir a aussi
+  le sien (`ios/CLAUDE.md`…).
+- `docs/decisions/` : une note par décision (contexte, choix, raison).
+- Les branches sont courtes : une vague se termine toujours mergée.
+- Pour l'iPhone : on ne peut compiler iOS ni sur le PC ni dans Coder. L'agent pousse donc sa
+  branche ; la CI macOS compile, teste et produit l'`.ipa` et les captures ; l'agent lit les
+  journaux de la CI.
+
+## Les portes de qualité
+
+De la tâche jusqu'à `main` :
+1. L'agent : tests d'abord, sabotage, `verify` et mutation du diff dans Coder.
+2. La revue indépendante.
+3. L'orchestrateur relance `verify` lui-même, relit le diff et contrôle le respect des contrats.
+   Le « tout est vert » d'un agent ne suffit jamais.
+4. La CI GitHub, obligatoire pour merger sur `main` (protection de branche).
+5. L'utilisateur : essais sur appareil et validation de l'expérience, à chaque point d'étape.
+
+## GitHub : le dépôt et la collaboration
+
+- Dépôt public `quentingimenez/schuss`, où WardenPro est invité comme collaborateur. Sur un
+  dépôt personnel, GitHub n'a qu'un seul rôle de collaborateur : c'est le plus proche de
+  Maintain. Il peut pousser, gérer les tickets et les PR, et merger par PR, mais pas toucher aux
+  réglages ni aux règles.
+- Sur GitHub, il faut :
+  - un modèle de ticket « fiche de tâche » et un modèle de PR avec le rapport de fin ;
+  - les étiquettes de couloir, les jalons J0 à J5 et un Project.
+
+  Une PR ferme son ticket (`Closes #12`).
+- Les merges se font par **commit de merge, comme dans LiveChat**. Ainsi le commit de tests
+  rouges, celui qui les fait passer et les preuves de sabotage écrites dans les commits restent
+  dans l'historique de `main`.
+- Tous les commits suivent Conventional Commits : un hook commitlint en local, vérifié aussi en
+  CI. Les branches sont supprimées après merge.
+
+## La protection de `main`
+
+Un ensemble de règles GitHub, sans exception pour personne, même pas pour le propriétaire.
+- Les changements passent uniquement par PR. Aucune approbation humaine n'est exigée, mais
+  toutes les conversations de revue doivent être résolues.
+- Le contrôle `ci-gate` doit être vert, sur une branche à jour avec `main` (mode strict, comme
+  LiveChat).
+- Pas de push forcé ni de suppression de `main`.
+- La sécurité du dépôt :
+  - les secrets sont détectés et bloqués au push ;
+  - les alertes Dependabot sont actives ;
+  - les Actions ont des droits en lecture seule par défaut ;
+  - la CI d'une PR venue d'un fork demande une approbation.
+
+## Une CI stricte et rapide
+
+- **Le parallélisme** : un workflow par couloir, filtré par chemins, et tous les jobs partent en
+  même temps. Un changement dans `contracts/` ou `fixtures/` relance tous les couloirs.
+- **Un seul contrôle exigé, `ci-gate`**, repris tel quel de LiveChat :
+  - il attend tous les contrôles réellement créés pour le dernier commit de la PR, et ne passe
+    que s'ils sont tous terminés et verts ;
+  - un couloir non lancé ne bloque donc pas le merge ;
+  - ses scripts de décision viennent de la branche de base, jamais de la PR ;
+  - ils sont eux-mêmes testés par `node --test`.
+- **Les jobs** :
+  - Rust : fmt, clippy `-D warnings`, nextest, doctests, graines du fuzz, `cargo deny` et
+    `cargo audit` bloquants (avec des exceptions identiques dans les deux), un job MSRV, et la
+    mutation du diff ;
+  - web : types, Vitest, Stryker sur le diff, build, Playwright ; Bombadil en avertissement ;
+  - Android : `./gradlew verify`, puis :
+    - Pitest sur `android/core`, avec tuer ou justifier ;
+    - l'émulateur sur la version la plus ancienne prise en charge et une récente ;
+    - le contrôle par empreinte du wrapper Gradle et de toutes les dépendances ;
+    - OSV-Scanner (épinglé par SHA-256) sur le lockfile ;
+  - iOS, sur macOS, seulement si `ios/`, `ffi/`, `core/` ou les contrats changent :
+    - build, XCTest, captures, Muter ;
+    - l'`.ipa` en artefact ;
+  - contrats : schémas valides, fixtures dorées intactes, fichiers générés à jour ;
+  - design : le test de contraste ;
+  - commitlint et `actionlint`.
+- **La vitesse** :
+  - une seule image de conteneur sert à la CI Linux et à l'espace Coder, avec tous les outils
+    préinstallés. Rien ne s'installe à chaque run, et `verify` rejoue exactement la CI ;
+  - des caches pour Rust (sccache), Gradle, npm et SPM ;
+  - un nouveau push annule le run précédent de la même PR ;
+  - durées visées : moins de 8 minutes pour un couloir Linux, moins de 20 minutes pour iOS.
+    Chaque job a un délai maximal.
+- **La rigueur** : des versions figées partout (`--locked`, toolchains, actions épinglées par
+  SHA), des permissions minimales, et Dependabot une fois par semaine avec ses mises à jour
+  groupées.
+- **La nuit** (jamais un contrôle de merge, comme dans LiveChat) :
+  - le fuzz, 45 s par cible ;
+  - la mutation par zone, mesurée contre la baseline ;
+  - les tests ignorés inventoriés ;
+  - les budgets chiffrés ;
+  - les builds complets iOS et Android.
+- **Les limites de l'offre gratuite** : 20 jobs en même temps, dont 5 sur macOS. Ce sont elles
+  qui fixent la taille des vagues.
+
+## Merger sans file d'attente
+
+La file d'attente de merge de GitHub n'existe que pour les dépôts d'une organisation.
+- La règle « branche à jour » oblige à merger une PR à la fois. Pour une vague, l'orchestrateur
+  suit l'ordre contrats → core → ffi → apps, les couloirs rapides d'abord et iOS en dernier.
+  Pour chaque PR, il rebase la branche sur `main`, attend `ci-gate`, puis merge par commit de
+  merge.
+- Les couloirs ne partagent aucun fichier, donc ces mises à jour se font sans conflit. Avec les
+  caches et le filtrage par couloir, chaque relance ne prend que quelques minutes.
+- Si cette file manuelle devient le goulot, on pourra déplacer le dépôt dans une organisation
+  gratuite pour avoir la file d'attente de merge.
+
+## Les accords donnés par l'utilisateur (pour Schuss seulement)
+
+Sans eux, les agents ne peuvent pas travailler : l'iPhone ne se compile que dans la CI. En
+acceptant le cadrage, l'utilisateur a autorisé l'orchestrateur à :
+- créer le dépôt public `quentingimenez/schuss`, envoyer l'invitation de collaborateur à
+  WardenPro, et poser les règles et réglages décrits ci-dessus ;
+- créer les tickets, étiquettes, jalons et le Project ;
+- committer et pousser les branches de travail des agents, et ouvrir leurs PR ;
+- mettre ces PR à jour, corriger leur CI, puis les merger (commit de merge) une fois les portes
+  1 à 4 passées. Ses validations restent aux points d'étape.
+
+Ailleurs, ses règles restent les mêmes. Pas de ligne `Co-Authored-By` ni de mention d'agent dans
+les commits et les PR, et jamais d'Auto-fix.

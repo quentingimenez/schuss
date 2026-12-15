@@ -1,0 +1,165 @@
+# Vérification : le pipeline de LiveChat, appliqué à Schuss
+
+> **État : plan.** Rien de ce qui suit n'existe encore. `cargo xtask verify`, la CI et les
+> outils arrivent au jalon 0 ; ce document sera alors mis à jour avec les commandes réelles.
+> Avant cela, aucun changement ne peut être présenté comme vérifié.
+
+Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
+le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
+et la carte. Au jalon 0, ce document a un compagnon : `.claude/skills/verify/SKILL.md`, le skill
+que suivent tous les agents.
+
+## Le principe d'architecture
+
+La logique vit dans le cœur Rust, où les tests sont rapides, tournent dans Coder et se prêtent
+bien à la mutation. Chaque app garde à part sa logique propre, dans un module sans interface,
+comme le `android/core` de LiveChat :
+- `android/core` en Kotlin pur ;
+- `ios/SchussKit`, un package Swift sans UIKit ni SwiftUI, que `swift test` peut aussi lancer
+  sous Linux dans Coder (à confirmer au jalon 0) ;
+- `web/src/lib`.
+
+Les vues ne contiennent aucune logique.
+
+## Le flux obligatoire de tout changement écrit par un agent
+
+1. **La spec d'abord** : le comportement attendu est écrit avant le code.
+2. **Les tests rouges d'abord** : le test qui prouve la règle existe et échoue avant
+   l'implémentation. Un agent testeur les écrit sur la branche de la tâche, puis l'agent
+   d'implémentation reprend la même branche.
+3. **L'implémentation**, puis `cargo xtask verify --offline`, qui doit sortir en 0.
+4. **La mutation, en tuer ou justifier** : `cargo xtask verify --offline --mutants`.
+   - L'étape échoue tant qu'il reste un mutant manqué.
+   - Chaque mutant manqué est tué par un test, ou justifié dans la section
+     [Mutants justifiés](#mutants-justifiés) (`fichier:ligne`, catégorie, risque résiduel).
+   - Règle : zéro manqué non justifié.
+5. **Le sabotage** : casser l'invariant du produit, jamais le harnais de test.
+   - Le test nommé doit échouer avec un message exploitable.
+   - On revient ensuite au fichier exact, octet pour octet (hash vérifié).
+   - La preuve va dans le corps du commit.
+6. **La revue adversariale** par un second agent indépendant, avant le merge. Il cherche :
+   - les tests invincibles ou recopiés de l'implémentation ;
+   - les sabotages qui cassent le harnais au lieu du produit ;
+   - le réseau, le DNS ou les sous-processus hors contrat ;
+   - les fichiers hors périmètre ;
+   - les générateurs qui évitent les entrées intéressantes.
+
+   Chaque constat donne un `fichier:ligne` et un test correctif. Chaque jalon a aussi deux
+   revues d'ensemble : A à mi-parcours, B à la fin.
+7. **Un canary avant tout déploiement** (au jalon 5), jamais sans le go explicite de
+   l'utilisateur.
+
+Toutes les commandes de compilation et de test tournent dans Coder, jamais sur le PC :
+`projet run --copy <id> "<commande>"`.
+
+## Ce que chaque test doit prouver
+
+Ce sont les règles de l'`AGENTS.md` de LiveChat.
+- Un correctif s'accompagne d'un test qui reproduit le bug tel qu'il se produisait. Une
+  fonctionnalité s'accompagne de trois tests au moins : le cas nominal, un cas limite, et le cas
+  où la nouveauté ne doit rien changer.
+- Le test fait partie du même diff et de la même PR, jamais « plus tard ».
+- **Interdits** :
+  - affaiblir, ignorer ou supprimer un test pour faire passer le code (un test désactivé exige
+    sa justification `fichier:ligne` dans la PR) ;
+  - des assertions recopiées de l'implémentation ;
+  - un test qui ne peut pas échouer ;
+  - tester le harnais à la place du produit ;
+  - ajouter un test que la CI ne lance pas, sans le dire.
+- **Un kill probabiliste n'est pas un kill** : dans les tests de propriétés, on épingle les
+  valeurs frontières exactes, une par bras de mutant.
+- La section `## Tests` de la PR liste les tests ajoutés (fichier et nom) et les commandes
+  lancées avec leur résultat. Elle n'est jamais vide ; sinon elle dit « Non applicable : … ».
+- **Une limite connue se corrige, elle ne s'accepte pas** : dans la même tâche, ou par un agent
+  dédié lancé tout de suite. Une nightly rouge « par conception » ou un score non mesuré sont
+  des défauts.
+- Une suite se lance une seule fois, avec la sortie redirigée dans un log, et on lit le vrai
+  code de sortie. Un run vert ne se relance pas « pour vérifier ».
+
+## `cargo xtask verify`
+
+Comme dans LiveChat :
+- Il rejoue la batterie de la CI étape par étape, avec une ligne `PASS <étape>` ou
+  `FAIL <étape>` par étape. Son code de sortie est le nombre d'étapes en échec.
+- Les arguments de chaque étape sont copiés mot pour mot des workflows. Un test lit les
+  workflows et échoue si les deux divergent.
+- `--locked` partout ; `--offline` ; `--mutants` ajoute la mutation du diff.
+- Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS) ne tournent que dans GitHub
+  Actions.
+
+Les étapes prévues :
+
+| Étape | Ce qu'elle lance |
+|---|---|
+| fmt | `cargo fmt --all --check` |
+| clippy | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| tests | `cargo nextest run --workspace --locked --no-fail-fast` (sans `--no-tests=pass`) |
+| doctests | `cargo test --doc --workspace --locked` |
+| fuzz-seeds | les graines et les résultats dorés de chaque cible de fuzz |
+| deny | `cargo deny check` |
+| web | types, Vitest, build |
+| android | `./gradlew verify` : ktlint, Android Lint, tests unitaires, build debug |
+| schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
+| contrast | le test de contraste des jetons d'identité et l'écart entre l'accent et les pistes (CIEDE2000, en daltonisme simulé), sur les quatre palettes : Givre et Poudreuse, en clair et en sombre |
+| generated | les fichiers générés (liaisons, textes, jetons) sont à jour |
+| mutants (`--mutants`) | `cargo mutants --in-place --in-diff`, puis Pitest, Stryker, en tuer ou justifier |
+
+Les arguments exacts seront ceux des workflows du jalon 0 ; le test anti-divergence les garde
+identiques.
+
+## La table : phase → technique → commande → contrôle
+
+| Phase | Technique | Commande (prévue) | Contrôle |
+|---|---|---|---|
+| Avant prod | Unité, intégration, doctests | `cargo xtask verify --offline` | bloquant |
+| Avant prod | Propriétés : proptest dans `core/tests/properties.rs`, kotest-property dans `android/core`, fast-check sur le web | dans `verify` | bloquant |
+| Avant prod | **Contrats gelés** : le format de paquet et l'API du cœur ont des fixtures dorées versionnées (`fixtures/golden-v1/`), intouchables, comme le protocole v2 de LiveChat. **Parité** : les mêmes scénarios tournent en Rust, Swift, Kotlin et sur le web | dans `verify` et la CI iOS | bloquant |
+| Avant prod | Fuzz des parseurs (GPX, paquet, GeoJSON) | graines et résultats dorés à chaque PR ; `cargo fuzz run` pendant 45 s par cible chaque nuit | graines bloquantes ; la nuit, un signal |
+| Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` avec son rapport, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --offline --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
+| Avant prod | Mutation par zone, la nuit, mesurée contre `scripts/mutants-baseline.json` (`caught_pct`, `min_mutants` comme plancher, zone « provisoire » avant sa première mesure) | nightly | score ≥ baseline |
+| Avant prod | Interface : Playwright de bout en bout (web) ; émulateur Android à chaque PR, sur la version la plus ancienne prise en charge et une récente ; XCUITest sur simulateur ; captures (Paparazzi, swift-snapshot-testing) en clair et en sombre | CI | bloquant |
+| Avant prod | Exploration au hasard du web avec Bombadil, comme LiveChat | CI | avertissement |
+| Avant prod | Accessibilité : axe sur le web, Accessibility Test Framework sur Android, audit XCUITest sur iOS ; zones tactiles d'au moins 56 pt sur les écrans de suivi et de SOS | CI | bloquant |
+| Test | Budgets chiffrés : itinéraire sur Les 3 Vallées < 50 ms, découpage d'une journée < 200 ms, paquet < 30 Mo. Au jalon 5, la charge du serveur et ses p95 | `cargo xtask bench` ; au J5 `cargo xtask loadtest` | lignes PASS/FAIL, jamais de PASS sans échantillon |
+| Test | **Arrêt brutal**, comme le `kill_recover` de LiveChat : on tue l'enregistrement d'une trace en plein vol, puis on le relance. Chaque point confirmé doit être retrouvé dans le journal du cœur. Au jalon 5, la même chose pour le serveur | dans `verify` | bloquant |
+| Déploiement | Canary (jalon 5) | — | go explicite de l'utilisateur |
+| Transverse | Revue adversariale | agent indépendant | chaque PR, plus les revues A et B de chaque jalon |
+
+## La nuit
+
+Comme dans LiveChat, la nightly ne bloque **jamais** un merge. Un rouge se documente, se
+justifie ou se corrige.
+- Le fuzz, 45 s par cible.
+- La mutation par zone, contre la baseline.
+- Les tests ignorés sont inventoriés dans un manifeste, et un test de garde le confronte aux
+  `#[ignore]` réels.
+- Un autre test de garde vérifie que la matrice de mutation et la baseline restent cohérentes.
+- Les budgets chiffrés et les builds complets iOS et Android.
+
+## Spécifique à Schuss
+
+**Les invariants à tester par propriétés**
+- Itinéraires :
+  - jamais au-dessus du niveau maximal ;
+  - on ne monte que par une remontée ;
+  - le chemin est continu ;
+  - sur de petits graphes au hasard, même résultat qu'une recherche exhaustive ;
+  - une destination inatteignable donne « pas d'itinéraire », jamais un plantage.
+- Traces :
+  - chaque point appartient à un seul segment ;
+  - la distance totale est la somme des segments ;
+  - le dénivelé négatif est positif ou nul ;
+  - la vitesse max est au moins égale à la vitesse moyenne ;
+  - lire un GPX qu'on vient d'écrire redonne la même trace.
+- Géométrie : distances positives et symétriques, inégalité triangulaire.
+- Paquets : décoder ce qu'on a encodé redonne l'original, et chaque extrémité de piste est
+  reliée à un nœud.
+
+**Le terrain** : chaque jalon a sa liste d'essais sur appareil. Les traces de l'utilisateur,
+anonymisées et avec son accord, deviennent des fixtures, et chaque bug trouvé sur les pistes
+devient un test.
+
+## Mutants justifiés
+
+Aucun pour l'instant. Format d'une entrée : `fichier:ligne` — mutant — catégorie (équivalent,
+hors contrat…) — risque résiduel.

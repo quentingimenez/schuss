@@ -1,0 +1,10 @@
+* text=auto eol=lf
+# Contracts and fixtures are compared byte for byte (golden files): never rewrite their endings
+contracts/** text eol=lf
+fixtures/** -text
+*.png binary
+*.jpg binary
+*.webp binary
+*.woff2 binary
+*.ttf binary
+*.otf binary

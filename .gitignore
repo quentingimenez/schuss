@@ -1,0 +1,19 @@
+# Secrets and local settings never go in the repository
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Tooling
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+
+# Rust
+/target/
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/corpus/
+/fuzz/coverage/
+/mutants.out*/
