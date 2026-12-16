@@ -1,9 +1,10 @@
 # Schuss development and CI image: the Coder workspace and the Linux CI jobs use it.
 # Versions are pinned: Rust matches rust-toolchain.toml, Node matches the CI workflows,
-# cargo tools match the commands of `cargo xtask verify`.
-FROM node:24.24.0-bookworm-slim AS node
+# cargo tools match the commands of `cargo xtask verify`. Images are pinned by the digest of
+# their multi-platform index (checked by xtask/tests/ci_pins.rs).
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS node
 
-FROM rust:1.100.1-bookworm
+FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -35,5 +36,6 @@ RUN curl -sSfL -o /tmp/actionlint.tgz \
         "shellcheck-v${SHELLCHECK_VERSION}/shellcheck" \
     && rm /tmp/actionlint.tgz /tmp/shellcheck.txz
 
-# The workspace runs as the unprivileged `coder` user: let it use the shared cargo home
+# The workspace runs as the unprivileged `coder` user, and its copies share one cargo home:
+# let it write the registry cache and the toolchains there. The image holds no secret.
 RUN chmod -R a+rwX /usr/local/cargo /usr/local/rustup

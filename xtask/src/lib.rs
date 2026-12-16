@@ -1,16 +1,17 @@
 //! Tooling of the Schuss workspace, run as `cargo xtask <task>`.
 //!
-//! - `cargo xtask verify [--offline]`: replays the CI battery (see [`verify`]).
+//! - `cargo xtask verify [--offline] [--mutants]`: replays the CI battery (see [`verify`]).
 //!
 //! Exit codes: the number of failed stages for `verify`, [`USAGE_EXIT`] for a usage error.
 
 pub mod verify;
+pub mod workflow;
 
 /// Exit code of a usage error, above any realistic number of failed stages.
 pub const USAGE_EXIT: u8 = 64;
 
 /// The usage line printed after a usage error.
-pub const USAGE: &str = "usage: cargo xtask verify [--offline]";
+pub const USAGE: &str = "usage: cargo xtask verify [--offline] [--mutants]";
 
 /// A task of the command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +36,7 @@ pub fn parse(args: &[String]) -> Result<Task, String> {
     for flag in flags {
         match flag.as_str() {
             "--offline" => options.offline = true,
+            "--mutants" => options.mutants = true,
             other => return Err(format!("unknown flag for verify: {other}")),
         }
     }
@@ -62,14 +64,14 @@ mod tests {
     }
 
     #[test]
-    fn verify_runs_online_unless_asked() {
+    fn verify_runs_online_and_without_mutants_unless_asked() {
+        let options = |offline, mutants| Ok(Task::Verify(Options { offline, mutants }));
+        assert_eq!(parse(&args(&["verify"])), options(false, false));
+        assert_eq!(parse(&args(&["verify", "--offline"])), options(true, false));
+        assert_eq!(parse(&args(&["verify", "--mutants"])), options(false, true));
         assert_eq!(
-            parse(&args(&["verify"])),
-            Ok(Task::Verify(Options { offline: false }))
-        );
-        assert_eq!(
-            parse(&args(&["verify", "--offline"])),
-            Ok(Task::Verify(Options { offline: true }))
+            parse(&args(&["verify", "--mutants", "--offline"])),
+            options(true, true)
         );
     }
 

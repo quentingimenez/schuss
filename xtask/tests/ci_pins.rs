@@ -1,11 +1,19 @@
 //! The CI and the Coder workspace pin the same tool versions: `cargo xtask verify` in Coder only
 //! replays the CI if its tools are the ones the CI installs.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "the helpers of these tests: a failed unwrap fails the test"
+)]
+
+use std::path::Path;
+
 const DOCKERFILE: &str = include_str!("../../.devcontainer/Dockerfile");
 const TOOLCHAIN: &str = include_str!("../../rust-toolchain.toml");
 const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
 const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
 const CI_GATE_YML: &str = include_str!("../../.github/workflows/ci-gate.yml");
+const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
 
 /// The text after `prefix`, up to the first character that cannot be part of a version or a
 /// checksum. Panics when `prefix` is absent: a pin that disappears is a failure.
@@ -45,9 +53,22 @@ fn rust_is_the_toolchain_version_everywhere() {
 
 #[test]
 fn cargo_tools_have_the_same_versions_in_ci_and_in_the_workspace() {
-    for tool in ["cargo-nextest@", "cargo-deny@", "cargo-audit@"] {
-        let image = after(DOCKERFILE, tool);
-        assert_eq!(after(RUST_YML, tool), image, "{tool}");
+    for tool in ["cargo-nextest", "cargo-deny", "cargo-audit"] {
+        let pinned = format!("{tool}@");
+        let image = after(DOCKERFILE, &pinned);
+        for (name, text) in [("Dockerfile", DOCKERFILE), ("rust.yml", RUST_YML)] {
+            // Every mention of the tool carries a version, and the same one.
+            assert_eq!(
+                text.matches(tool).count(),
+                text.matches(&pinned).count(),
+                "{name}: {tool} without a version"
+            );
+            let pins = all_after(text, &pinned);
+            assert!(!pins.is_empty(), "{name} does not install {tool}");
+            for pin in pins {
+                assert_eq!(pin, image, "{name}: {tool}");
+            }
+        }
     }
 }
 
@@ -55,7 +76,11 @@ fn cargo_tools_have_the_same_versions_in_ci_and_in_the_workspace() {
 fn node_has_the_same_version_in_every_workflow_and_in_the_workspace() {
     let image = after(DOCKERFILE, "FROM node:");
     let version = image.strip_suffix("-bookworm-slim").unwrap();
-    for (name, workflow) in [("repo.yml", REPO_YML), ("ci-gate.yml", CI_GATE_YML)] {
+    for (name, workflow) in [
+        ("repo.yml", REPO_YML),
+        ("ci-gate.yml", CI_GATE_YML),
+        ("gate-mutation.yml", GATE_MUTATION_YML),
+    ] {
         let pins = all_after(workflow, "node-version: ");
         assert!(!pins.is_empty(), "{name} sets no node-version");
         for pin in pins {
@@ -74,6 +99,87 @@ fn actionlint_and_shellcheck_have_the_same_versions_and_checksums() {
     ] {
         let image = after(DOCKERFILE, &format!("ARG {name}="));
         assert_eq!(after(REPO_YML, &format!("{name}: \"")), image, "{name}");
+    }
+}
+
+/// The files that the sources of xtask embed with `include_str!`, from the root of the
+/// repository.
+fn embedded_files() -> Vec<String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut found = Vec::new();
+    for dir in ["src", "tests"] {
+        for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            for rest in text.split("include_str!(\"").skip(1) {
+                let relative = rest.split('"').next().unwrap();
+                found.push(normalize(&format!("xtask/{dir}/{relative}")));
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// `a/b/../c` → `a/c`.
+fn normalize(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        if part == ".." {
+            parts.pop();
+        } else {
+            parts.push(part);
+        }
+    }
+    parts.join("/")
+}
+
+#[test]
+fn the_rust_ci_runs_when_a_file_the_tests_read_changes() {
+    let patterns = xtask::workflow::paths(RUST_YML);
+    let mut read = embedded_files();
+    assert!(
+        read.contains(&".devcontainer/Dockerfile".to_owned()),
+        "{read:?}"
+    );
+    // The verify tests also list the workflows directory.
+    read.push(".github/workflows/a-new-workflow.yml".to_owned());
+    for file in read {
+        assert!(
+            patterns
+                .iter()
+                .any(|pattern| xtask::workflow::path_matches(pattern, &file)),
+            "rust.yml does not run when {file} changes: {patterns:?}"
+        );
+    }
+}
+
+#[test]
+fn normalize_resolves_parent_directories() {
+    assert_eq!(normalize("xtask/tests/../../a/b"), "a/b");
+    assert_eq!(normalize("xtask/src/x.rs"), "xtask/src/x.rs");
+}
+
+#[test]
+fn the_workspace_images_are_pinned_by_digest() {
+    let froms: Vec<&str> = DOCKERFILE
+        .lines()
+        .filter(|line| line.starts_with("FROM "))
+        .collect();
+    assert_eq!(froms.len(), 2, "{froms:?}");
+    for from in froms {
+        let digest = from
+            .split_whitespace()
+            .nth(1)
+            .and_then(|image| image.split_once("@sha256:"))
+            .map(|(_, digest)| digest);
+        assert!(
+            digest.is_some_and(
+                |digest| digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit())
+            ),
+            "{from}"
+        );
     }
 }
 

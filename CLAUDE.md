@@ -11,9 +11,10 @@ l'utilisateur dans la demande en cours l'emporte.
 
 ## État du projet
 
-**Cadrage terminé, aucun code.** Le jalon 0 n'a pas commencé. `cargo xtask verify`, la CI, le
-devcontainer et les contrats arrivent à sa vague 0. Tant qu'ils n'existent pas, ne présente rien
-comme compilé, testé ou vérifié.
+**Jalon 0, vague 0 en cours.** En place : `ci-gate`, commitlint, `cargo xtask verify` (Rust,
+scripts du dépôt, workflows, `--mutants`), la CI Rust et le devcontainer. Pas encore : les
+contrats, les couloirs et le code de l'app. Ne présente rien comme compilé, testé ou vérifié
+qu'une étape existante n'a pas lancé.
 
 ## Où trouver quoi
 
@@ -69,9 +70,9 @@ Chaque tâche part d'un ticket GitHub (« fiche de tâche ») ; le détail est d
 2. L'agent testeur écrit d'abord les tests rouges, à partir de la spec, sur cette branche.
 3. L'agent d'implémentation reprend la même branche et fait passer les tests.
 4. Vérification dans Coder, jamais sur le PC :
-   `projet run --copy <id> "cargo xtask verify --offline"`, puis
-   `projet run --copy <id> "cargo xtask verify --offline --mutants"`. Chaque agent a sa propre
-   copie : Coder n'accepte qu'une commande à la fois par copie.
+   `projet run --copy <id> 'cargo xtask verify'`, puis
+   `projet run --copy <id> 'git add -N . && cargo xtask verify --mutants'`. Chaque agent a sa
+   propre copie : Coder n'accepte qu'une commande à la fois par copie.
 5. Sabotage de l'invariant du produit (jamais du harnais) : le test nommé doit échouer. Restaure
    ensuite le fichier octet pour octet. La preuve va dans le corps du commit.
 6. Une PR vers `main` avec le rapport de fin (modèle de PR) et `Closes #<ticket>`.

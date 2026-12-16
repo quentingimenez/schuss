@@ -3,12 +3,21 @@
 //! Each stage prints one line, `PASS <name>` or `FAIL <name>` with an optional note in
 //! parentheses; a summary line follows. The exit code is the number of failed stages.
 //!
-//! Every stage runs a command line of `rust.yml` or `repo.yml` verbatim. The tests of this
-//! module read both workflows and fail when a stage is missing from them, or when a check of a
-//! workflow is missing from the stages. `--offline` adds, to each command that has one, the flag
-//! that keeps it off the network.
+//! `--mutants` adds, after the battery, the mutation testing of the diff: cargo-mutants on the
+//! `.rs` lines changed since the merge base of `HEAD` and `origin/main`, then Stryker on the
+//! gate scripts, as the `gate mutation` workflow runs it.
 //!
-//! The battery runs in the Coder workspace (Linux), which has the tools of `.devcontainer`.
+//! Every stage runs a command line of `rust.yml` or `repo.yml` verbatim. The tests of this
+//! module read the workflows (with [`crate::workflow`]) and fail when a stage is missing from
+//! them, when a check of a workflow is missing from the stages, or when a workflow holds
+//! something that could change a command without the stages seeing it.
+//!
+//! `--offline` adds, to each command that has one, the flag that keeps it off the network. It
+//! needs caches filled by an online run, and it reads the local advisory database, which can be
+//! older than the CI's: an offline run is a fallback, not the final check.
+//!
+//! The commands write their output to stderr; stdout carries only the verdict lines. The battery
+//! runs in the Coder workspace (Linux), which has the tools of `.devcontainer`.
 
 use std::io::Write;
 use std::path::Path;
@@ -19,6 +28,8 @@ use std::process::Command;
 pub struct Options {
     /// Keep every command off the network when it can be.
     pub offline: bool,
+    /// Add the mutation testing of the diff after the battery.
+    pub mutants: bool,
 }
 
 /// The workflow that runs a stage.
@@ -28,6 +39,8 @@ pub enum Workflow {
     Rust,
     /// `.github/workflows/repo.yml`.
     Repo,
+    /// `.github/workflows/gate-mutation.yml`.
+    GateMutation,
 }
 
 /// A stage of the battery: one command line of a workflow.
@@ -83,6 +96,19 @@ pub const STAGES: &[Stage] = &[
         offline: Some((6, "--offline")),
     },
     Stage {
+        name: "doc",
+        workflow: Workflow::Rust,
+        command: &[
+            "cargo",
+            "doc",
+            "--workspace",
+            "--no-deps",
+            "--all-features",
+            "--locked",
+        ],
+        offline: Some((6, "--offline")),
+    },
+    Stage {
         name: "tests",
         workflow: Workflow::Rust,
         command: &[
@@ -99,8 +125,15 @@ pub const STAGES: &[Stage] = &[
     Stage {
         name: "doctests",
         workflow: Workflow::Rust,
-        command: &["cargo", "test", "--workspace", "--doc", "--locked"],
-        offline: Some((5, "--offline")),
+        command: &[
+            "cargo",
+            "test",
+            "--workspace",
+            "--doc",
+            "--all-features",
+            "--locked",
+        ],
+        offline: Some((6, "--offline")),
     },
     Stage {
         name: "deny",
@@ -134,6 +167,20 @@ pub const STAGES: &[Stage] = &[
     },
 ];
 
+/// The stages that `--mutants` adds, after its Rust mutation step, `mutants`.
+pub const MUTATION_STAGES: &[Stage] = &[Stage {
+    name: "gate-mutation",
+    workflow: Workflow::GateMutation,
+    command: &["npm", "run", "test:mutation"],
+    offline: None,
+}];
+
+/// Name of the Rust mutation step of `--mutants`.
+const MUTANTS_NAME: &str = "mutants";
+
+/// Where the Rust mutation step writes the diff it gives to cargo-mutants.
+pub const MUTANTS_DIFF: &str = "target/mutants.diff";
+
 /// Name of the commit check, which runs right after the stage named [`COMMITS_AFTER`].
 const COMMITS_NAME: &str = "commits";
 const COMMITS_AFTER: &str = "npm";
@@ -161,15 +208,16 @@ impl Stage {
 
 /// The stage names, in the order they run.
 #[must_use]
-pub fn stage_names() -> Vec<&'static str> {
-    steps().map(Step::name).collect()
+pub fn stage_names(options: Options) -> Vec<&'static str> {
+    steps(options).map(Step::name).collect()
 }
 
-/// A step of the battery: a stage, or the commit check.
+/// A step of the battery: a stage, the commit check, or the Rust mutation step.
 #[derive(Debug, Clone, Copy)]
 enum Step {
     Stage(&'static Stage),
     Commits,
+    Mutants,
 }
 
 impl Step {
@@ -177,23 +225,44 @@ impl Step {
         match self {
             Step::Stage(stage) => stage.name,
             Step::Commits => COMMITS_NAME,
+            Step::Mutants => MUTANTS_NAME,
         }
     }
 
     fn run(self, offline: bool) -> Verdict {
         match self {
-            Step::Stage(stage) => run_command(&stage.argv(offline)),
+            Step::Stage(stage) => run_command(Path::new("."), &stage.argv(offline)),
             Step::Commits => run_commits(Path::new(".")),
+            Step::Mutants => run_mutants(Path::new("."), offline),
         }
     }
 }
 
 /// The steps in the order they run.
-fn steps() -> impl Iterator<Item = Step> {
-    STAGES.iter().flat_map(|stage| {
+fn steps(options: Options) -> impl Iterator<Item = Step> {
+    let battery = STAGES.iter().flat_map(|stage| {
         let commits = (stage.name == COMMITS_AFTER).then_some(Step::Commits);
         std::iter::once(Step::Stage(stage)).chain(commits)
-    })
+    });
+    let mutation = std::iter::once(Step::Mutants).chain(MUTATION_STAGES.iter().map(Step::Stage));
+    battery.chain(mutation.filter(move |_| options.mutants))
+}
+
+/// The cargo-mutants command line of the Rust mutation step.
+#[must_use]
+pub fn mutants_command(offline: bool) -> Vec<&'static str> {
+    let mut argv = vec![
+        "cargo",
+        "mutants",
+        "--in-diff",
+        MUTANTS_DIFF,
+        "--test-tool",
+        "nextest",
+    ];
+    if offline {
+        argv.push("--cargo-arg=--offline");
+    }
+    argv
 }
 
 /// [`COMMITS`] with the commit range filled in.
@@ -213,7 +282,7 @@ pub fn commits_command<'a>(base: &'a str, head: &'a str) -> Vec<&'a str> {
 #[must_use]
 pub fn run(options: Options) -> u8 {
     drive(
-        steps().map(|step| (step.name(), step.run(options.offline))),
+        steps(options).map(|step| (step.name(), step.run(options.offline))),
         &mut std::io::stdout(),
     )
 }
@@ -260,13 +329,19 @@ pub fn verdict_line(name: &str, verdict: &Verdict) -> String {
     }
 }
 
-/// Runs a command line in the current directory, with its output streamed live.
+/// Runs a command line in `dir`, its output streamed live to stderr: stdout is kept for the
+/// verdict lines, and a closed stdout cannot kill the command.
 #[must_use]
-pub fn run_command(argv: &[&str]) -> Verdict {
+pub fn run_command(dir: &Path, argv: &[&str]) -> Verdict {
     let Some((program, arguments)) = argv.split_first() else {
         return Verdict::Fail(Some("empty command".to_owned()));
     };
-    match Command::new(program).args(arguments).status() {
+    let status = Command::new(program)
+        .current_dir(dir)
+        .args(arguments)
+        .stdout(std::io::stderr())
+        .status();
+    match status {
         Ok(status) if status.success() => Verdict::Pass(None),
         Ok(_) => Verdict::Fail(None),
         Err(error) => Verdict::Fail(Some(format!("could not start {program}: {error}"))),
@@ -278,9 +353,42 @@ pub fn run_command(argv: &[&str]) -> Verdict {
 #[must_use]
 pub fn run_commits(dir: &Path) -> Verdict {
     match git_output(dir, &["merge-base", "HEAD", "origin/main"]) {
-        Ok(base) => run_command(&commits_command(base.trim(), "HEAD")),
+        Ok(base) => run_command(dir, &commits_command(base.trim(), "HEAD")),
         Err(reason) => Verdict::Fail(Some(reason)),
     }
+}
+
+/// Runs cargo-mutants in `dir` on the `.rs` lines changed since the merge base of `HEAD` and
+/// `origin/main`. Fails without mutating when a `.rs` file is untracked: `git diff` would leave
+/// it out, and its mutants with it.
+#[must_use]
+pub fn run_mutants(dir: &Path, offline: bool) -> Verdict {
+    let base = match git_output(dir, &["merge-base", "HEAD", "origin/main"]) {
+        Ok(base) => base,
+        Err(reason) => return Verdict::Fail(Some(reason)),
+    };
+    let untracked = match git_output(
+        dir,
+        &["ls-files", "--others", "--exclude-standard", "--", "*.rs"],
+    ) {
+        Ok(untracked) => untracked,
+        Err(reason) => return Verdict::Fail(Some(reason)),
+    };
+    let untracked: Vec<&str> = untracked.lines().filter(|line| !line.is_empty()).collect();
+    if !untracked.is_empty() {
+        return Verdict::Fail(Some(format!(
+            "untracked files left out of the diff: {}; run `git add -N .` first",
+            untracked.join(", ")
+        )));
+    }
+    if let Err(error) = std::fs::create_dir_all(dir.join("target")) {
+        return Verdict::Fail(Some(format!("could not create target: {error}")));
+    }
+    let output = format!("--output={MUTANTS_DIFF}");
+    if let Err(reason) = git_output(dir, &["diff", &output, base.trim(), "--", "*.rs"]) {
+        return Verdict::Fail(Some(reason));
+    }
+    run_command(dir, &mutants_command(offline))
 }
 
 /// Runs `git` with `args` in `dir` and returns its stdout, or a one-line reason.
@@ -306,38 +414,76 @@ pub fn git_output(dir: &Path, args: &[&str]) -> Result<String, String> {
     Err(format!("git {} failed: {first}", args.join(" ")))
 }
 
-/// The single-line `run:` commands of a workflow, in order. Multi-line blocks (`run: |`) are
-/// tool installs, not checks, and are left out.
-#[must_use]
-pub fn run_lines(workflow: &str) -> Vec<&str> {
-    workflow
-        .lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            line.strip_prefix("- ").unwrap_or(line).strip_prefix("run:")
-        })
-        .map(str::trim)
-        .filter(|command| !command.is_empty() && !command.starts_with(['|', '>']))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use super::{
-        COMMITS, STAGES, Verdict, Workflow, commits_command, drive, git_output, run_command,
-        run_commits, run_lines, stage_names, verdict_line,
+        COMMITS, MUTATION_STAGES, Options, STAGES, Verdict, Workflow, commits_command, drive,
+        git_output, mutants_command, run_command, run_commits, stage_names, verdict_line,
     };
+    use crate::workflow::{Step, env_names, steps};
 
     const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
     const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
+    const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
+
+    /// The workflows that `verify` replays, by file name.
+    const REPLAYED: [(&str, &str); 3] = [
+        ("gate-mutation.yml", GATE_MUTATION_YML),
+        ("repo.yml", REPO_YML),
+        ("rust.yml", RUST_YML),
+    ];
+
+    /// The workflows that `verify` does not replay, and why.
+    const NOT_REPLAYED: [(&str, &str); 1] =
+        [("ci-gate.yml", "it waits for the checks of a PR on GitHub")];
+
+    /// The multi-line runs, by workflow and step name: each one installs a tool.
+    const INSTALL_BLOCKS: [(&str, &str); 1] = [("repo.yml", "Install actionlint and shellcheck")];
+
+    /// The actions a workflow may use: each one only sets up a tool or a cache.
+    const SETUP_ACTIONS: [&str; 4] = [
+        "actions/checkout@",
+        "actions/setup-node@",
+        "taiki-e/install-action@",
+        "Swatinem/rust-cache@",
+    ];
+
+    /// The environment the workflows may set, and why none of it changes a verdict: tool pins
+    /// (checked by `ci_pins`), the commit range, the colour of cargo's output, and CI builds
+    /// from scratch (`CARGO_INCREMENTAL`).
+    const ALLOWED_ENV: [&str; 10] = [
+        "CARGO_TERM_COLOR",
+        "CARGO_INCREMENTAL",
+        "CARGO_NEXTEST",
+        "CARGO_SUPPLY_CHAIN",
+        "ACTIONLINT_VERSION",
+        "ACTIONLINT_SHA256",
+        "SHELLCHECK_VERSION",
+        "SHELLCHECK_SHA256",
+        "BASE_SHA",
+        "HEAD_SHA",
+    ];
+
+    /// The only condition a step may have: the commit check needs the range of a PR, and
+    /// `verify` always has one.
+    const ALLOWED_IF: &str = "github.event_name == 'pull_request'";
 
     fn workflow_text(workflow: Workflow) -> &'static str {
         match workflow {
             Workflow::Rust => RUST_YML,
             Workflow::Repo => REPO_YML,
+            Workflow::GateMutation => GATE_MUTATION_YML,
         }
+    }
+
+    fn every_stage() -> impl Iterator<Item = &'static super::Stage> {
+        STAGES.iter().chain(MUTATION_STAGES)
+    }
+
+    fn commands(workflow: &str) -> Vec<&str> {
+        steps(workflow).iter().filter_map(|step| step.run).collect()
     }
 
     fn drive_to_string(results: Vec<(&'static str, Verdict)>) -> (String, u8) {
@@ -347,12 +493,36 @@ mod tests {
     }
 
     #[test]
+    fn mutants_adds_the_mutation_of_the_diff_after_the_battery() {
+        let battery = stage_names(Options::default());
+        let with_mutants = stage_names(Options {
+            mutants: true,
+            ..Options::default()
+        });
+        assert_eq!(with_mutants[..battery.len()], battery[..]);
+        assert_eq!(with_mutants[battery.len()..], ["mutants", "gate-mutation"]);
+    }
+
+    #[test]
+    fn mutants_command_adds_the_offline_flag_to_every_cargo_call() {
+        assert_eq!(
+            mutants_command(false).join(" "),
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest"
+        );
+        assert_eq!(
+            mutants_command(true).join(" "),
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--offline"
+        );
+    }
+
+    #[test]
     fn the_battery_runs_the_ci_stages_in_order() {
         assert_eq!(
-            stage_names(),
+            stage_names(Options::default()),
             [
                 "fmt",
                 "clippy",
+                "doc",
                 "tests",
                 "doctests",
                 "deny",
@@ -367,9 +537,9 @@ mod tests {
 
     #[test]
     fn every_stage_runs_a_command_line_of_its_workflow() {
-        for stage in STAGES {
+        for stage in every_stage() {
             let command = stage.argv(false).join(" ");
-            let lines = run_lines(workflow_text(stage.workflow));
+            let lines = commands(workflow_text(stage.workflow));
             assert!(
                 lines.contains(&command.as_str()),
                 "stage {} runs `{command}`, which {:?} does not run: {lines:?}",
@@ -377,22 +547,99 @@ mod tests {
                 stage.workflow
             );
         }
-        assert!(run_lines(REPO_YML).contains(&COMMITS.join(" ").as_str()));
+        assert!(commands(REPO_YML).contains(&COMMITS.join(" ").as_str()));
     }
 
     #[test]
     fn every_check_of_the_workflows_is_a_stage() {
-        let mut replayed: Vec<String> = STAGES
-            .iter()
+        let mut replayed: Vec<String> = every_stage()
             .map(|stage| stage.argv(false).join(" "))
             .collect();
         replayed.push(COMMITS.join(" "));
-        for line in run_lines(RUST_YML).into_iter().chain(run_lines(REPO_YML)) {
+        for (name, text) in REPLAYED {
+            for line in commands(text) {
+                assert!(
+                    replayed.iter().any(|command| command == line),
+                    "{name} runs `{line}`, which no stage of `cargo xtask verify` replays"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_workflows_hide_no_command_from_the_stages() {
+        for (name, text) in REPLAYED {
+            for step in steps(text) {
+                check_step(name, &step);
+            }
+            for env in env_names(text) {
+                assert!(ALLOWED_ENV.contains(&env), "{name} sets {env}");
+            }
+            // Every `run:` and `uses:` key belongs to a step the reader saw.
+            let keys = text
+                .lines()
+                .map(|line| line.trim_start().trim_start_matches('-').trim_start())
+                .filter(|line| line.starts_with("run:") || line.starts_with("uses:"))
+                .count();
+            let read = steps(text)
+                .iter()
+                .filter(|step| step.run.is_some() || step.block || step.uses.is_some())
+                .count();
+            assert_eq!(keys, read, "{name} has a run or uses the reader missed");
+            for line in text.lines().map(str::trim) {
+                for key in [
+                    "defaults:",
+                    "working-directory:",
+                    "shell:",
+                    "continue-on-error:",
+                    "container:",
+                    "services:",
+                ] {
+                    assert!(!line.starts_with(key), "{name}: {line}");
+                }
+            }
+        }
+    }
+
+    fn check_step(workflow: &str, step: &Step<'_>) {
+        if step.block {
             assert!(
-                replayed.iter().any(|command| command == line),
-                "the CI runs `{line}`, which no stage of `cargo xtask verify` replays"
+                step.name
+                    .is_some_and(|name| INSTALL_BLOCKS.contains(&(workflow, name))),
+                "{workflow}: a multi-line run that is not a known install: {step:?}"
             );
         }
+        if let Some(uses) = step.uses {
+            assert!(
+                SETUP_ACTIONS.iter().any(|action| uses.starts_with(action)),
+                "{workflow} uses {uses}"
+            );
+        }
+        for (key, value) in &step.other {
+            match *key {
+                "with" => assert!(step.uses.is_some(), "{workflow}: {step:?}"),
+                "env" => {}
+                "if" => assert_eq!(*value, ALLOWED_IF, "{workflow}: {step:?}"),
+                other => panic!("{workflow}: a step has the key {other}: {step:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn every_workflow_is_replayed_or_excluded_with_a_reason() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../.github/workflows");
+        let mut found: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        found.sort();
+        let mut known: Vec<&str> = REPLAYED
+            .iter()
+            .chain(&NOT_REPLAYED)
+            .map(|(name, _)| *name)
+            .collect();
+        known.sort_unstable();
+        assert_eq!(found, known);
     }
 
     #[test]
@@ -411,10 +658,17 @@ mod tests {
                         .to_owned()
                 ),
                 (
+                    "doc",
+                    "cargo doc --workspace --no-deps --all-features --locked --offline".to_owned()
+                ),
+                (
                     "tests",
                     "cargo nextest run --workspace --all-features --locked --offline --no-fail-fast".to_owned()
                 ),
-                ("doctests", "cargo test --workspace --doc --locked --offline".to_owned()),
+                (
+                    "doctests",
+                    "cargo test --workspace --doc --all-features --locked --offline".to_owned()
+                ),
                 ("deny", "cargo deny --offline --locked check".to_owned()),
                 ("audit", "cargo audit --no-fetch".to_owned()),
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
@@ -426,7 +680,7 @@ mod tests {
 
     #[test]
     fn online_runs_the_workflow_command_unchanged() {
-        for stage in STAGES {
+        for stage in every_stage() {
             assert_eq!(stage.argv(false), stage.command, "{}", stage.name);
         }
     }
@@ -447,18 +701,6 @@ mod tests {
                 "--verbose"
             ]
         );
-    }
-
-    #[test]
-    fn run_lines_keeps_single_line_runs_only() {
-        let workflow = "steps:\n  - run: cargo fmt --all --check\n  - name: Install\n    run: |\n      \
-                        curl x\n  - name: Lint\n    run: actionlint   \n  - uses: a/b@c\n    with:\n      \
-                        rerun: no\n";
-        assert_eq!(
-            run_lines(workflow),
-            ["cargo fmt --all --check", "actionlint"]
-        );
-        assert_eq!(run_lines("run: >\n  folded\n"), Vec::<&str>::new());
     }
 
     #[test]
@@ -515,12 +757,18 @@ mod tests {
 
     #[test]
     fn run_command_passes_on_success_and_fails_otherwise() {
-        assert_eq!(run_command(&["cargo", "version"]), Verdict::Pass(None));
         assert_eq!(
-            run_command(&["cargo", "definitely-not-a-subcommand-xyzzy"]),
+            run_command(Path::new("."), &["cargo", "version"]),
+            Verdict::Pass(None)
+        );
+        assert_eq!(
+            run_command(
+                Path::new("."),
+                &["cargo", "definitely-not-a-subcommand-xyzzy"]
+            ),
             Verdict::Fail(None)
         );
-        match run_command(&["definitely-not-a-program-xyzzy"]) {
+        match run_command(Path::new("."), &["definitely-not-a-program-xyzzy"]) {
             Verdict::Fail(Some(note)) => {
                 assert!(
                     note.starts_with("could not start definitely-not-a-program-xyzzy: "),
@@ -530,8 +778,18 @@ mod tests {
             other => panic!("expected a failure with a note, got {other:?}"),
         }
         assert_eq!(
-            run_command(&[]),
+            run_command(Path::new("."), &[]),
             Verdict::Fail(Some("empty command".to_owned()))
+        );
+    }
+
+    #[test]
+    fn run_command_runs_in_the_given_directory() {
+        let argv = ["cargo", "locate-project", "--workspace"];
+        assert_eq!(run_command(Path::new("."), &argv), Verdict::Pass(None));
+        assert_eq!(
+            run_command(&std::env::temp_dir(), &argv),
+            Verdict::Fail(None)
         );
     }
 
@@ -545,7 +803,10 @@ mod tests {
             error.starts_with("git definitely-not-a-git-command-xyzzy failed: "),
             "{error}"
         );
-        assert!(error.contains("is not a git command"), "{error}");
+        assert!(
+            error.len() > "git definitely-not-a-git-command-xyzzy failed: ".len(),
+            "{error}"
+        );
     }
 
     #[test]

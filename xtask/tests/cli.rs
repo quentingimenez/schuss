@@ -1,5 +1,13 @@
 //! The `xtask` binary: a usage error exits with 64, prints the reason and the usage on stderr,
-//! and runs nothing.
+//! and runs nothing; `verify` runs each command line of the CI, in order, and reports on stdout.
+//!
+//! The `verify` tests put stand-in programs on the PATH (Unix only: they are shell scripts), so
+//! that no real tool runs and the battery cannot start itself again.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "the helpers of these tests: a failed unwrap fails the test"
+)]
 
 use std::process::Command;
 
@@ -21,46 +29,258 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
         assert_eq!(output.status.code(), Some(64), "{args:?}");
         assert_eq!(
             String::from_utf8(output.stderr).unwrap(),
-            format!("{reason}usage: cargo xtask verify [--offline]\n"),
+            format!("{reason}usage: cargo xtask verify [--offline] [--mutants]\n"),
             "{args:?}"
         );
         assert!(output.stdout.is_empty(), "{args:?}");
     }
 }
 
+const STAGES: [&str; 11] = [
+    "fmt",
+    "clippy",
+    "doc",
+    "tests",
+    "doctests",
+    "deny",
+    "audit",
+    "npm",
+    "commits",
+    "repo-tests",
+    "actionlint",
+];
+
+/// A directory of stand-ins for the programs `verify` starts. Each one appends its command line
+/// to `calls.log`, prints a line on stdout, and exits with `code`. The git stand-in prints a
+/// commit for `git merge-base`, the content of `untracked` for `git ls-files`, and nothing
+/// otherwise.
+#[cfg(unix)]
+fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let log = dir.join("calls.log");
+    for program in ["cargo", "npm", "npx", "git", "actionlint"] {
+        let output = if program == "git" {
+            format!(
+                "case \"$1\" in merge-base) echo 0123abc ;; ls-files) /bin/cat '{}' 2>/dev/null ;; esac",
+                dir.join("untracked").display()
+            )
+        } else {
+            format!("echo 'output of {program}'")
+        };
+        let script = format!(
+            "#!/bin/sh\necho \"{program} $*\" >> '{}'\n{output}\nexit {code}\n",
+            log.display()
+        );
+        let path = dir.join(program);
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    dir
+}
+
+/// One verdict line per stage, all with the same label.
+#[cfg(unix)]
+fn verdicts(label: &str) -> String {
+    STAGES
+        .iter()
+        .map(|stage| format!("{label} {stage}\n"))
+        .collect::<Vec<_>>()
+        .concat()
+}
+
+#[cfg(unix)]
+fn verify_with(path: &std::path::Path, flags: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .arg("verify")
+        .args(flags)
+        .current_dir(path)
+        .env("PATH", path)
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+fn calls(dir: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join("calls.log"))
+        .unwrap()
+        .lines()
+        // `echo "actionlint $*"` leaves a space when there is no argument.
+        .map(|line| line.trim_end().to_owned())
+        .collect()
+}
+
+#[cfg(unix)]
 #[test]
-fn verify_runs_every_stage_in_order_and_exits_with_the_number_of_failures() {
-    // An empty PATH: no stage can start its program, so every stage fails, and the commit
-    // check fails because git cannot start.
+fn verify_runs_each_command_line_of_the_ci_in_order() {
+    let dir = stand_ins("stand-ins-online", 0);
+    let output = verify_with(&dir, &[]);
+    assert_eq!(
+        calls(&dir),
+        [
+            "cargo fmt --all --check",
+            "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+            "cargo doc --workspace --no-deps --all-features --locked",
+            "cargo nextest run --workspace --all-features --locked --no-fail-fast",
+            "cargo test --workspace --doc --all-features --locked",
+            "cargo deny --locked check",
+            "cargo audit",
+            "npm ci --ignore-scripts",
+            "git merge-base HEAD origin/main",
+            "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
+            "npm run test:repo",
+            "actionlint",
+        ]
+    );
+    let expected = format!("{}verify: 11 passed, 0 failed\n", verdicts("PASS"));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_offline_adds_each_tools_offline_flag() {
+    let dir = stand_ins("stand-ins-offline", 0);
+    let output = verify_with(&dir, &["--offline"]);
+    assert_eq!(
+        calls(&dir),
+        [
+            "cargo fmt --all --check",
+            "cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings",
+            "cargo doc --workspace --no-deps --all-features --locked --offline",
+            "cargo nextest run --workspace --all-features --locked --offline --no-fail-fast",
+            "cargo test --workspace --doc --all-features --locked --offline",
+            "cargo deny --offline --locked check",
+            "cargo audit --no-fetch",
+            "npm ci --ignore-scripts --offline",
+            "git merge-base HEAD origin/main",
+            "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
+            "npm run test:repo",
+            "actionlint",
+        ]
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_sends_the_output_of_the_commands_to_stderr() {
+    let dir = stand_ins("stand-ins-output", 0);
+    let output = verify_with(&dir, &[]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!stdout.contains("output of"), "{stdout}");
+    for program in ["cargo", "npm", "npx", "actionlint"] {
+        assert!(
+            stderr.contains(&format!("output of {program}\n")),
+            "{stderr}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_exits_with_the_number_of_failed_stages() {
+    let dir = stand_ins("stand-ins-failing", 1);
+    let output = verify_with(&dir, &[]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    // git fails too: the commit check stops at the merge base.
+    let expected = format!(
+        "{}verify: 0 passed, 11 failed ({})\n",
+        verdicts("FAIL").replace(
+            "FAIL commits\n",
+            "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
+        ),
+        STAGES.join(", ")
+    );
+    assert_eq!(stdout, expected);
+    assert_eq!(output.status.code(), Some(11));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_fails_a_stage_whose_program_cannot_start() {
     let empty = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("empty-path");
     std::fs::create_dir_all(&empty).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
-        .arg("verify")
-        .env("PATH", &empty)
-        .output()
-        .unwrap();
+    let output = verify_with(&empty, &[]);
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let stages = [
-        "fmt",
-        "clippy",
-        "tests",
-        "doctests",
-        "deny",
-        "audit",
-        "npm",
-        "commits",
-        "repo-tests",
-        "actionlint",
-    ];
-    let failed: Vec<&str> = stdout
-        .lines()
-        .filter_map(|line| line.strip_prefix("FAIL "))
-        .map(|rest| rest.split(' ').next().unwrap())
-        .collect();
-    assert_eq!(failed, stages, "{stdout}");
-    assert_eq!(
-        stdout.lines().last(),
-        Some(format!("verify: 0 passed, 10 failed ({})", stages.join(", ")).as_str())
+    let first = stdout.lines().next().unwrap();
+    assert!(
+        first.starts_with("FAIL fmt (could not start cargo: "),
+        "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(10));
+    assert!(
+        stdout.contains("FAIL commits (could not start git: "),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(11));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_mutates_the_diff_after_the_battery() {
+    let dir = stand_ins("stand-ins-mutants", 0);
+    let output = verify_with(&dir, &["--mutants"]);
+    let calls = calls(&dir);
+    assert_eq!(
+        calls[12..],
+        [
+            "git merge-base HEAD origin/main",
+            "git ls-files --others --exclude-standard -- *.rs",
+            "git diff --output=target/mutants.diff 0123abc -- *.rs",
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest",
+            "npm run test:mutation",
+        ]
+    );
+    assert_eq!(calls.len(), 17, "{calls:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with("PASS mutants\nPASS gate-mutation\nverify: 13 passed, 0 failed\n"),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_offline_keeps_cargo_mutants_offline() {
+    let dir = stand_ins("stand-ins-mutants-offline", 0);
+    let output = verify_with(&dir, &["--offline", "--mutants"]);
+    assert!(
+        calls(&dir).contains(
+            &"cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--offline"
+                .to_owned()
+        )
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_fails_when_a_rust_file_is_untracked() {
+    let dir = stand_ins("stand-ins-untracked", 0);
+    std::fs::write(
+        dir.join("untracked"),
+        "core/src/new.rs\nxtask/src/other.rs\n",
+    )
+    .unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains(
+            "FAIL mutants (untracked files left out of the diff: core/src/new.rs, \
+             xtask/src/other.rs; run `git add -N .` first)\n"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        !calls(&dir)
+            .iter()
+            .any(|call| call.starts_with("cargo mutants")),
+        "cargo-mutants ran on a diff without the untracked files"
+    );
+    assert_eq!(output.status.code(), Some(1));
 }

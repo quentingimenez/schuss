@@ -31,6 +31,15 @@ test('only the repository workflow runs the sentinel check', () => {
 test('the gate checks out its scripts from the base branch only', () => {
   const text = readFileSync(`${WORKFLOWS}ci-gate.yml`, 'utf8');
   const refs = [...text.matchAll(/^[ \t]+ref:[ \t]*(.+)$/gm)].map((match) => match[1].trim());
+  const actions = [...text.matchAll(/uses:[ \t]*["']?([^@\s"']+)@/g)].map((match) => match[1]);
 
+  // One checkout, of this repository, at the base commit: no second checkout, no other
+  // repository or path, no other action, and no git command that could fetch the PR's files.
+  assert.deepEqual(actions, ['actions/checkout', 'actions/setup-node']);
   assert.deepEqual(refs, ['${{ github.event.pull_request.base.sha }}']);
+  for (const key of ['repository', 'path']) {
+    assert.doesNotMatch(text, new RegExp(`^[ \\t]+${key}:`, 'm'), key);
+  }
+  assert.doesNotMatch(text, /\bgit\s+(fetch|checkout|switch|pull|clone|restore|worktree)\b/);
+  assert.doesNotMatch(text, /\bgh\s+(pr|repo)\b/);
 });
