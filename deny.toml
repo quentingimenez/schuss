@@ -12,11 +12,18 @@ ignore = []
 
 [licenses]
 # Licences compatible with shipping the code under MIT OR Apache-2.0. A new one is justified here.
-# NCSA: libFuzzer, which libfuzzer-sys builds into each fuzz target of <lane>/fuzz/, checked with
-# this file by `cargo xtask fuzz-check`; never into an app.
-allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "NCSA"]
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.9
 unused-allowed-license = "allow"
+# The exception below serves the fuzz workspaces, never the root one, which would warn otherwise.
+unused-license-exception = "allow"
+
+# NCSA for libfuzzer-sys alone: the licence of libFuzzer, which it builds into each fuzz target of
+# <lane>/fuzz/, checked with this file by `cargo xtask fuzz-check`; never into an app. An app
+# dependency under NCSA is still refused.
+[[licenses.exceptions]]
+allow = ["NCSA"]
+crate = "libfuzzer-sys"
 
 [bans]
 multiple-versions = "warn"

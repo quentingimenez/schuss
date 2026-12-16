@@ -31,7 +31,8 @@ dit : `PASS fuzz-check (0 fuzz workspaces)`.
 
 `libfuzzer-sys` compile sur la toolchain stable : son script de build construit libFuzzer avec le
 compilateur C++ de l'image Coder (g++ 12) et du runner. `deny.toml` admet la licence NCSA, celle
-de libFuzzer.
+de libFuzzer, pour la seule crate `libfuzzer-sys` : une dépendance de l'app sous NCSA reste
+refusée.
 
 **La nightly** (`.github/workflows/nightly.yml`), chaque nuit et à la demande, lance
 `cargo xtask fuzz --seconds 45` : chaque cible de `cargo fuzz list`, 45 s, sur la toolchain
