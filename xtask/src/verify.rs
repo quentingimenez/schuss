@@ -5,7 +5,8 @@
 //!
 //! `--mutants` adds, after the battery, the mutation testing of the diff: cargo-mutants on the
 //! `.rs` lines changed since the merge base of `HEAD` and [`upstream`], then Stryker on the
-//! gate scripts, as the `gate mutation` workflow runs it. The verdict line of the Rust step
+//! gate scripts, as the `gate mutation` workflow runs it, on design/, and on the changed lines of
+//! web/. The verdict line of the Rust step
 //! notes how many mutants cargo-mutants tested: a pass without mutants shows `0 mutants tested`.
 //!
 //! Every stage runs a command line of a workflow verbatim. The Rust mutation step is the one
@@ -50,6 +51,8 @@ pub enum Workflow {
     Ffi,
     /// `.github/workflows/design.yml`.
     Design,
+    /// `.github/workflows/web.yml`.
+    Web,
 }
 
 /// A stage of the battery: one command line of a workflow.
@@ -258,6 +261,57 @@ pub const STAGES: &[Stage] = &[
         command: &["node", "scripts/ci/npm-audit.mjs", "design"],
         offline: None,
     },
+    // The web lane, from the root as well. Its end-to-end tests need the build of the stage before,
+    // and the browser of Playwright, which the image has ([`PLAYWRIGHT_INSTALL`]).
+    Stage {
+        name: "web-npm",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "ci", "--ignore-scripts"],
+        offline: Some((5, "--offline")),
+    },
+    Stage {
+        name: "web-format",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "format:check"],
+        offline: None,
+    },
+    Stage {
+        name: "web-lint",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "lint"],
+        offline: None,
+    },
+    Stage {
+        name: "web-types",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "typecheck"],
+        offline: None,
+    },
+    Stage {
+        name: "web-tests",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "test"],
+        offline: None,
+    },
+    Stage {
+        name: "web-build",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "build"],
+        offline: None,
+    },
+    Stage {
+        name: "web-e2e",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "e2e"],
+        offline: None,
+    },
+    // As npm-audit: without the network, the stage fails.
+    Stage {
+        name: "web-audit",
+        workflow: Workflow::Web,
+        command: &["node", "scripts/ci/npm-audit.mjs", "web"],
+        offline: None,
+    },
 ];
 
 /// The command lines that build the static library of the ffi crate for iOS, which Xcode links.
@@ -288,6 +342,23 @@ const IOS: [&[&str]; 2] = [
     ],
 ];
 
+/// The line of `web.yml` that installs the browser of the end-to-end tests: Chromium's headless
+/// shell of the `@playwright/test` of `web/package-lock.json`, with its system libraries. No stage
+/// replays it: it installs system packages (apt, as root), and the Coder image has the same browser,
+/// which `xtask/tests/ci_pins.rs` checks.
+pub const PLAYWRIGHT_INSTALL: &[&str] = &[
+    "npm",
+    "--prefix",
+    "web",
+    "exec",
+    "--",
+    "playwright",
+    "install",
+    "--with-deps",
+    "--only-shell",
+    "chromium",
+];
+
 /// The stages that `--mutants` adds, after its Rust mutation step, `mutants`.
 pub const MUTATION_STAGES: &[Stage] = &[
     Stage {
@@ -300,6 +371,13 @@ pub const MUTATION_STAGES: &[Stage] = &[
         name: "design-mutation",
         workflow: Workflow::Design,
         command: &["npm", "--prefix", "design", "run", "test:mutation"],
+        offline: None,
+    },
+    // The changed lines of web/, from the merge base with the upstream of `run_mutants`.
+    Stage {
+        name: "web-mutation",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "test:mutation"],
         offline: None,
     },
 ];
@@ -718,9 +796,10 @@ mod tests {
     use std::process::Command;
 
     use super::{
-        COMMITS, METADATA, MUTANTS_CI, MUTATION_STAGES, Options, STAGES, Verdict, Workflow,
-        commits_command, drive, git_output, mutants_command, mutants_found, mutants_tested, root,
-        run_cargo_mutants, run_command, run_commits, stage_names, target_directory, verdict_line,
+        COMMITS, METADATA, MUTANTS_CI, MUTATION_STAGES, Options, PLAYWRIGHT_INSTALL, STAGES,
+        Verdict, Workflow, commits_command, drive, git_output, mutants_command, mutants_found,
+        mutants_tested, root, run_cargo_mutants, run_command, run_commits, stage_names,
+        target_directory, verdict_line,
     };
     use crate::workflow::{self, Step};
 
@@ -729,14 +808,16 @@ mod tests {
     const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
     const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
     const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
+    const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
 
     /// The workflows that `verify` replays, by file name: each one runs only its own stages.
-    const REPLAYED: [(&str, Workflow); 5] = [
+    const REPLAYED: [(&str, Workflow); 6] = [
         ("design.yml", Workflow::Design),
         ("ffi.yml", Workflow::Ffi),
         ("gate-mutation.yml", Workflow::GateMutation),
         ("repo.yml", Workflow::Repo),
         ("rust.yml", Workflow::Rust),
+        ("web.yml", Workflow::Web),
     ];
 
     /// The workflows that `verify` does not replay, and why.
@@ -758,8 +839,9 @@ mod tests {
     const PULL_REQUEST_KEYS: [&str; 2] = ["types", "paths"];
 
     /// The actions a replayed workflow may use, pinned by commit, and the inputs each may take.
-    /// Each one only sets up a tool or a cache: none can change a command.
-    const ACTIONS: [(&str, &[&str]); 4] = [
+    /// Each one sets up a tool or a cache, or keeps a report of a failed run: none can change a
+    /// command.
+    const ACTIONS: [(&str, &[&str]); 5] = [
         ("actions/checkout", &["persist-credentials", "fetch-depth"]),
         (
             "actions/setup-node",
@@ -767,6 +849,10 @@ mod tests {
         ),
         ("taiki-e/install-action", &["tool"]),
         ("Swatinem/rust-cache", &["save-if"]),
+        (
+            "actions/upload-artifact",
+            &["name", "path", "if-no-files-found", "retention-days"],
+        ),
     ];
 
     /// The environment the workflows may set, and why none of it changes a verdict: tool pins
@@ -790,6 +876,11 @@ mod tests {
     /// The only condition a step may have: the commit check and the mutation of the diff need the
     /// range of a PR, and `verify` always has one.
     const ALLOWED_IF: &str = "github.event_name == 'pull_request'";
+
+    /// The condition of a step that keeps the report of a failed run, and nothing else: it runs
+    /// after a verdict, and cannot change one.
+    const UPLOAD_IF: &str = "failure()";
+    const UPLOAD: &str = "actions/upload-artifact@";
 
     /// The multi-line runs, by workflow and step name, with their exact text: each one installs
     /// a tool, whose versions and checksums `ci_pins` compares with the Dockerfile.
@@ -817,6 +908,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             Workflow::GateMutation => GATE_MUTATION_YML,
             Workflow::Ffi => FFI_YML,
             Workflow::Design => DESIGN_YML,
+            Workflow::Web => WEB_YML,
         }
     }
 
@@ -864,7 +956,12 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         assert_eq!(with_mutants[..battery.len()], battery[..]);
         assert_eq!(
             with_mutants[battery.len()..],
-            ["mutants", "gate-mutation", "design-mutation"]
+            [
+                "mutants",
+                "gate-mutation",
+                "design-mutation",
+                "web-mutation"
+            ]
         );
     }
 
@@ -949,7 +1046,15 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "design-npm",
                 "design-tests",
                 "design-dist",
-                "design-audit"
+                "design-audit",
+                "web-npm",
+                "web-format",
+                "web-lint",
+                "web-types",
+                "web-tests",
+                "web-build",
+                "web-e2e",
+                "web-audit"
             ]
         );
     }
@@ -994,11 +1099,13 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             .lines()
             .filter(|path| !path.split('/').any(|part| part == "node_modules"))
             .collect();
-        assert!(
-            lockfiles.contains(&"package-lock.json")
-                && lockfiles.contains(&"design/package-lock.json"),
-            "{lockfiles:?}"
-        );
+        for lane in [
+            "package-lock.json",
+            "design/package-lock.json",
+            "web/package-lock.json",
+        ] {
+            assert!(lockfiles.contains(&lane), "{lane} is not in {lockfiles:?}");
+        }
         for lockfile in lockfiles {
             let mut audit = vec!["node", "scripts/ci/npm-audit.mjs"];
             if let Some(dir) = lockfile.strip_suffix("/package-lock.json") {
@@ -1053,6 +1160,31 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         }
     }
 
+    /// The single-line run that installs the browser of the end-to-end tests of web/, exactly
+    /// [`PLAYWRIGHT_INSTALL`]: the Playwright of the lockfile, Chromium's headless shell. `verify`
+    /// does not replay it, and `ci_pins` compares its version with the Dockerfile.
+    fn installs_browser(line: &[String]) -> bool {
+        line == words(PLAYWRIGHT_INSTALL)
+    }
+
+    #[test]
+    fn a_browser_install_is_the_one_of_the_lockfile_only() {
+        let line = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        assert!(installs_browser(&line(
+            "npm --prefix web exec -- playwright install --with-deps --only-shell chromium"
+        )));
+        for other in [
+            "npx playwright install --with-deps --only-shell chromium",
+            "npx playwright@1.66.0 install --with-deps --only-shell chromium",
+            "npm --prefix web exec -- playwright install --with-deps --only-shell chromium firefox",
+            "npm --prefix web exec -- playwright install --with-deps chromium",
+            "npm --prefix web exec -- playwright test",
+            "npm --prefix design exec -- playwright install --with-deps --only-shell chromium",
+        ] {
+            assert!(!installs_browser(&line(other)), "{other}");
+        }
+    }
+
     #[test]
     fn a_target_install_names_targets_of_the_apps_only() {
         let line = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
@@ -1094,7 +1226,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             }
             for line in commands(workflow_text(workflow)) {
                 assert!(
-                    replayed.contains(&line) || installs_targets(&line),
+                    replayed.contains(&line) || installs_targets(&line) || installs_browser(&line),
                     "{name} runs {line:?}, which no stage of its own replays"
                 );
             }
@@ -1177,7 +1309,14 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         only(workflow, "a step", &step.keys, &STEP_KEYS);
         only(workflow, "a step", &step.env, &ALLOWED_ENV);
         if let Some(condition) = &step.condition {
-            assert_eq!(condition, ALLOWED_IF, "{workflow}: {step:?}");
+            let upload = step
+                .uses
+                .as_deref()
+                .is_some_and(|uses| uses.starts_with(UPLOAD));
+            assert!(
+                condition == ALLOWED_IF || (upload && condition == UPLOAD_IF),
+                "{workflow}: a step runs if {ALLOWED_IF}, or uploads if {UPLOAD_IF}: {step:?}"
+            );
         }
         match (&step.uses, &step.run) {
             (Some(uses), None) => check_action(workflow, uses, step),
@@ -1216,18 +1355,19 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 inputs.contains(&input.as_str()),
                 "{workflow}: {action} with {input}"
             );
-            let fixed = match input.as_str() {
-                "persist-credentials" => Some("false"),
-                "fetch-depth" => Some("0"),
-                "cache" => Some("npm"),
-                // The lockfile that keys the cache of the design lane.
-                "cache-dependency-path" => Some("design/package-lock.json"),
-                "save-if" => Some("${{ github.ref == 'refs/heads/main' }}"),
-                _ => None,
+            let fixed: &[&str] = match input.as_str() {
+                "persist-credentials" => &["false"],
+                "fetch-depth" => &["0"],
+                "cache" => &["npm"],
+                // The lockfile that keys the cache of a lane.
+                "cache-dependency-path" => &["design/package-lock.json", "web/package-lock.json"],
+                "save-if" => &["${{ github.ref == 'refs/heads/main' }}"],
+                _ => &[],
             };
-            if let Some(fixed) = fixed {
-                assert_eq!(value, fixed, "{workflow}: {action} with {input}");
-            }
+            assert!(
+                fixed.is_empty() || fixed.contains(&value.as_str()),
+                "{workflow}: {action} with {input}: {value}"
+            );
             if input == "tool" {
                 // A pin of the workflow's env, which ci_pins compares with the Dockerfile.
                 let name = value
@@ -1313,6 +1453,22 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "a multi-line run that is not a known install",
             ),
             (job("name: x"), "a step needs one of uses and run"),
+            (
+                job("run: x\n        if: failure()"),
+                "github.event_name == 'pull_request'",
+            ),
+            (
+                job(&format!(
+                    "uses: actions/upload-artifact@{commit}\n        if: always()"
+                )),
+                "github.event_name == 'pull_request'",
+            ),
+            (
+                job(&format!(
+                    "uses: actions/upload-artifact@{commit}\n        with:\n          overwrite: true"
+                )),
+                "actions/upload-artifact with overwrite",
+            ),
         ];
         for (text, expected) in cases {
             let read = workflow::read(&text).unwrap();
@@ -1405,6 +1561,17 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                     "design-audit",
                     "node scripts/ci/npm-audit.mjs design".to_owned()
                 ),
+                (
+                    "web-npm",
+                    "npm --prefix web ci --ignore-scripts --offline".to_owned()
+                ),
+                ("web-format", "npm --prefix web run format:check".to_owned()),
+                ("web-lint", "npm --prefix web run lint".to_owned()),
+                ("web-types", "npm --prefix web run typecheck".to_owned()),
+                ("web-tests", "npm --prefix web test".to_owned()),
+                ("web-build", "npm --prefix web run build".to_owned()),
+                ("web-e2e", "npm --prefix web run e2e".to_owned()),
+                ("web-audit", "node scripts/ci/npm-audit.mjs web".to_owned()),
             ]
         );
     }

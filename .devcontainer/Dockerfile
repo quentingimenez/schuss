@@ -48,6 +48,14 @@ RUN curl -sSfL -o /tmp/actionlint.tgz \
         "shellcheck-v${SHELLCHECK_VERSION}/shellcheck" \
     && rm /tmp/actionlint.tgz /tmp/shellcheck.txz
 
+# The browser of the end-to-end tests of web/: Chromium's headless shell and its system libraries,
+# for the version of @playwright/test in web/package-lock.json, as .github/workflows/web.yml
+# installs it (checked by xtask/tests/ci_pins.rs). Shared by every user of the workspace.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+RUN npx --yes playwright@1.66.0 install --with-deps --only-shell chromium \
+    && chmod -R a+rX /opt/ms-playwright \
+    && rm -rf /root/.npm /var/lib/apt/lists/*
+
 # The workspace runs as the unprivileged `coder` user, and its copies share one cargo home:
 # let it write the registry cache and the toolchains there. The image holds no secret.
 RUN chmod -R a+rwX /usr/local/cargo /usr/local/rustup

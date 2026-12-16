@@ -14,6 +14,8 @@ const CI_GATE_YML: &str = include_str!("../../.github/workflows/ci-gate.yml");
 const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
 const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
 const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
+const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
+const WEB_LOCK: &str = include_str!("../../web/package-lock.json");
 const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 
 /// The text of the nightly workflow.
@@ -121,6 +123,7 @@ fn node_has_the_same_version_in_every_workflow_and_in_the_workspace() {
         ("gate-mutation.yml", GATE_MUTATION_YML),
         ("ffi.yml", FFI_YML),
         ("design.yml", DESIGN_YML),
+        ("web.yml", WEB_YML),
     ] {
         let pins = all_after(workflow, "node-version: ");
         assert!(!pins.is_empty(), "{name} sets no node-version");
@@ -146,6 +149,59 @@ fn the_wasm_bindgen_cli_has_the_version_of_the_wasm_bindgen_crate() {
         let pins = all_after(text, pinned);
         assert_eq!(pins, [version], "{name}: {pinned}");
     }
+}
+
+/// The browser of the end-to-end tests of web/ is the one of its `@playwright/test`, which refuses
+/// another: the CI installs it with the Playwright of the lockfile, before the stage that runs
+/// them, and the image installs that version for every user, outside /root and /home.
+#[test]
+fn the_browser_of_playwright_has_the_version_of_the_lockfile() {
+    let lock: serde_json::Value = serde_json::from_str(WEB_LOCK).unwrap();
+    let version = |name: &str| {
+        lock["packages"][format!("node_modules/{name}")]["version"]
+            .as_str()
+            .unwrap_or_else(|| panic!("web/package-lock.json has no {name}"))
+            .to_owned()
+    };
+    let playwright = version("@playwright/test");
+    assert_eq!(version("playwright"), playwright);
+    assert_eq!(version("playwright-core"), playwright);
+
+    let install = xtask::verify::PLAYWRIGHT_INSTALL;
+    let (program, arguments) = install.split_at(install.len() - 4);
+    assert_eq!(program.last(), Some(&"playwright"), "{install:?}");
+    let image = instruction(DOCKERFILE, "RUN npx --yes playwright@");
+    assert_eq!(image.first(), Some(&playwright.as_str()), "the Dockerfile");
+    assert_eq!(image.get(1..5), Some(arguments), "the Dockerfile");
+    assert_eq!(all_after(DOCKERFILE, "playwright@"), [playwright.as_str()]);
+    assert!(DOCKERFILE.contains("\nENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright\n"));
+    assert!(
+        image
+            .join(" ")
+            .contains("&& chmod -R a+rX /opt/ms-playwright")
+    );
+
+    let e2e = xtask::verify::STAGES
+        .iter()
+        .find(|stage| stage.name == "web-e2e")
+        .unwrap()
+        .command
+        .join(" ");
+    let jobs = xtask::workflow::read(WEB_YML).unwrap().jobs;
+    let runs: Vec<&str> = jobs
+        .iter()
+        .find(|job| job.steps.iter().any(|step| step.run.as_ref() == Some(&e2e)))
+        .unwrap_or_else(|| panic!("web.yml does not run {e2e}"))
+        .steps
+        .iter()
+        .filter_map(|step| step.run.as_deref())
+        .collect();
+    let installed = runs.iter().position(|run| *run == install.join(" "));
+    let tested = runs.iter().position(|run| *run == e2e);
+    assert!(
+        installed.is_some() && installed < tested,
+        "web.yml does not install the browser before {e2e}: {runs:?}"
+    );
 }
 
 #[test]

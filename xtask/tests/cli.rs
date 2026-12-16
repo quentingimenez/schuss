@@ -62,7 +62,7 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 22] = [
+const STAGES: [&str; 30] = [
     "fmt",
     "clippy",
     "doc",
@@ -85,6 +85,14 @@ const STAGES: [&str; 22] = [
     "design-tests",
     "design-dist",
     "design-audit",
+    "web-npm",
+    "web-format",
+    "web-lint",
+    "web-types",
+    "web-tests",
+    "web-build",
+    "web-e2e",
+    "web-audit",
 ];
 
 /// A directory of stand-ins for the programs `verify` and `no-std` start. Each one appends its
@@ -260,13 +268,21 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "npm --prefix design test",
             "npm --prefix design run check",
             "node scripts/ci/npm-audit.mjs design",
+            "npm --prefix web ci --ignore-scripts",
+            "npm --prefix web run format:check",
+            "npm --prefix web run lint",
+            "npm --prefix web run typecheck",
+            "npm --prefix web test",
+            "npm --prefix web run build",
+            "npm --prefix web run e2e",
+            "node scripts/ci/npm-audit.mjs web",
         ])
     );
     // The pass of fuzz-check counts the fuzz workspaces, as `cargo xtask fuzz-check` does: a pass
     // without any says so.
     let line = "PASS fuzz-check (1 fuzz workspace)\n";
     let passed = verdicts("PASS").replace("PASS fuzz-check\n", line);
-    let expected = format!("{passed}verify: 22 passed, 0 failed\n");
+    let expected = format!("{passed}verify: 30 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -302,6 +318,14 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "npm --prefix design test",
             "npm --prefix design run check",
             "node scripts/ci/npm-audit.mjs design",
+            "npm --prefix web ci --ignore-scripts --offline",
+            "npm --prefix web run format:check",
+            "npm --prefix web run lint",
+            "npm --prefix web run typecheck",
+            "npm --prefix web test",
+            "npm --prefix web run build",
+            "npm --prefix web run e2e",
+            "node scripts/ci/npm-audit.mjs web",
         ])
     );
     assert_eq!(output.status.code(), Some(0));
@@ -315,7 +339,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 29, "{cwds}");
+    assert_eq!(cwds.lines().count(), 38, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -345,7 +369,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 22 failed ({})\n",
+        "{}verify: 0 passed, 30 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -353,7 +377,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(22));
+    assert_eq!(output.status.code(), Some(30));
 }
 
 #[cfg(unix)]
@@ -372,7 +396,7 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL commits (could not start git: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(22));
+    assert_eq!(output.status.code(), Some(30));
 }
 
 #[cfg(unix)]
@@ -382,26 +406,28 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[23..],
+        calls[31..],
         argvs(
             &[
                 &MUTATION_CALLS[..],
                 &[
                     "npm run test:mutation",
                     "npm --prefix design run test:mutation",
+                    "npm --prefix web run test:mutation",
                 ],
             ]
             .concat()
         )
     );
-    assert_eq!(calls.len(), 29, "{calls:?}");
+    assert_eq!(calls.len(), 38, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
             "PASS mutants (0 mutants tested)
 PASS gate-mutation
 PASS design-mutation
-verify: 25 passed, 0 failed
+PASS web-mutation
+verify: 34 passed, 0 failed
 "
         ),
         "{stdout}"
@@ -418,8 +444,8 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
-            "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\n\
-             verify: 11 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
+            "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\nPASS web-mutation\n\
+             verify: 20 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
              audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
         ),
         "{stdout}"
