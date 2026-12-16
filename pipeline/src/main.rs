@@ -1,5 +1,5 @@
-//! `schuss-pipeline`, the command line of the pipeline: the edge that will read and write the
-//! files (pipeline/CLAUDE.md).
+//! `schuss-pipeline`, the command line of the pipeline: the edge that will open the files
+//! (pipeline/CLAUDE.md).
 //!
 //! - `schuss-pipeline --version` prints the version of the crate and the bundle format it writes.
 //! - Any other command line prints the usage on stderr, exits with 2 and writes nothing.

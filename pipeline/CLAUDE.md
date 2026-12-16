@@ -21,13 +21,16 @@ du format qu'elle écrit, `FORMAT_VERSION`, et le binaire l'affiche avec
 - **Jamais de réseau.** Le pipeline lit les fichiers locaux que lui donne sa ligne de commande.
   Télécharger OpenSkiMap et l'extrait de Geofabrik est le travail du workflow qui le lancera
   (J1), jamais du crate ni de ses tests.
-- **Pur au cœur.** La lecture et la transformation sont des fonctions pures, sur des octets ou
-  des valeurs, dans la bibliothèque. Seul le binaire (`src/main.rs`) lit et écrit des fichiers.
-  Les propriétés et le fuzz visent les fonctions pures.
+- **En flux, et pur.** L'extrait de la France pèse plusieurs gigaoctets : il se lit en flux,
+  jamais en entier en mémoire.
+  - La bibliothèque lit dans un `impl BufRead` (ou un itérateur de blocs) et écrit dans un
+    `impl Write`. Elle n'ouvre jamais de fichier, et ne lit ni l'horloge ni l'environnement.
+  - Seul le binaire (`src/main.rs`) ouvre des fichiers.
+  - Les tests, les propriétés et le fuzz lui donnent des tranches d'octets.
+  - Une propriété vérifie qu'un lecteur qui rend des morceaux de toute taille, jusqu'à un octet,
+    donne le même résultat qu'un seul bloc.
 - **Une sortie déterministe.** La même entrée donne les mêmes octets : des `BTreeMap`, des
   identifiants triés, et `generated_at` reçu en argument, jamais lu dans l'horloge.
-- **En flux.** L'extrait de la France pèse plusieurs gigaoctets : il se lit en flux, jamais en
-  entier en mémoire.
 - **Rien de propre à la France**
   ([décision 0005](../docs/decisions/0005-le-monde-apres-la-v1.md)) : le pays est un
   paramètre, et la convention de difficulté, le fuseau et le numéro d'urgence sont des champs.
@@ -40,6 +43,11 @@ du format qu'elle écrit, `FORMAT_VERSION`, et le binaire l'affiche avec
 - Une dépendance va dans le [`Cargo.toml`](Cargo.toml) du couloir, jamais dans
   `[workspace.dependencies]`. Elle change `Cargo.lock` : son conflit au rebase se règle comme
   le dit la [décision 0006](../docs/decisions/0006-ouverture-des-couloirs.md).
+- Un crate dont le cœur dépend aussi se prend avec les seules fonctionnalités que le cœur lui
+  donne, sans `std` s'il le prend sans `std`. Cargo unifie les fonctionnalités du workspace, et
+  `the_workspace_turns_on_no_feature_of_the_core_dependencies` (`xtask/tests/core_purity.rs`)
+  échoue dès que le pipeline en allume une de plus. S'il t'en faut plus, arrête-toi et
+  demande-le à l'orchestrateur.
 - Il te manque une étape de CI, un outil, une exception de licence (`deny.toml`) ou d'alerte, ou
   un changement de contrat : arrête-toi et demande-le. L'orchestrateur l'ajoute sur `main`, puis
   tu rebases.
@@ -49,6 +57,7 @@ du format qu'elle écrit, `FORMAT_VERSION`, et le binaire l'affiche avec
 | Fichier | Ce que le pipeline en fait |
 |---|---|
 | [`contracts/bundle.schema.json`](../contracts/bundle.schema.json) | le format qu'il écrit ; `FORMAT_VERSION` suit son `format_version` |
+| [`contracts/README.md`](../contracts/README.md) | les nombres, les formats et les règles entre champs que chaque paquet suit |
 | [`fixtures/`](../fixtures/) | la station de référence ([`pralouvet-1850`](../fixtures/pralouvet-1850/README.md)) et le corpus du format ([`minimal`](../fixtures/minimal/)) |
 | [`core/`](../core/CLAUDE.md) | `schuss_core`, qui relit chaque paquet |
 
@@ -76,9 +85,10 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
     cargo-fuzz), avec son `Cargo.lock`. Ses graines, dans `pipeline/fuzz/seeds/`, sont
     committées ; `pipeline/fuzz/corpus/`, que `cargo fuzz` remplit, est ignoré. Un test de
     `pipeline/tests/` rejoue les graines sur la toolchain stable : il lit `pipeline/fuzz/seeds/`
-    avec `read_dir`, et échoue quand le dossier est vide ;
-  - avec la première cible, l'orchestrateur ajoute `cargo deny` et `cargo audit` pour
-    `pipeline/fuzz/Cargo.lock`, et la nightly qui lance `cargo fuzz run`.
+    avec `read_dir`, et échoue quand le dossier est vide.
+- Avant la vague 1, une PR de l'orchestrateur ajoutera l'étape qui compile chaque cible de fuzz
+  et lance `cargo deny` et `cargo audit` sur son `Cargo.lock`, et la nightly qui lance
+  `cargo fuzz run`. Rien de cela n'existe encore.
 - La mutation du diff tourne dans `verify --mutants` et dans le job `rust mutants` de la CI.
   Chaque mutant manqué est tué par un test, ou justifié à côté du code : un commentaire donne
   la catégorie (équivalent, hors contrat…) et le risque résiduel, juste au-dessus d'un

@@ -2,8 +2,8 @@
 //! an `OpenStreetMap` extract into one bundle per resort, in the format of
 //! `contracts/bundle.schema.json`, then into an index of the resorts (pipeline/CLAUDE.md).
 //!
-//! Parsing and transformation are pure functions on bytes or values. Only the binary reads and
-//! writes files.
+//! The library streams: it reads from an `impl BufRead` and writes to an `impl Write`, and never
+//! opens a file nor reads the clock or the environment. Only the binary opens files.
 
 // The core rereads each bundle before it is written, once it has `open_bundle`
 // (contracts/README.md). Until then, this keeps the dependency that the lane opens with.

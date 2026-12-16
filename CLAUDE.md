@@ -50,7 +50,7 @@ change quand un couloir Rust ajoute une dépendance
 |---|---|---|
 | core | `core/` | `contracts/`, `fixtures/`, `docs/specs/`, `strings/` |
 | ffi | `ffi/`, `wasm/` | `contracts/schuss.udl`, `core/` |
-| pipeline | `pipeline/` | `contracts/bundle.schema.json`, `fixtures/`, `core/` |
+| pipeline | `pipeline/` | `contracts/bundle.schema.json`, `contracts/README.md`, `fixtures/`, `core/` |
 | ios, android, web | `ios/`, `android/`, `web/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/` |
 | design | `design/`, `style/` | `docs/identite.md` |
 | backend (J5) | `backend/` | `contracts/api.openapi.yaml` |
