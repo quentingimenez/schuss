@@ -18,14 +18,19 @@ Cette décision remplace « avec la première cible » de la décision 0007.
 
 **Une étape pour tous les couloirs Rust, avant la vague 1.** `cargo xtask fuzz-check`
 (`xtask/src/fuzz.rs`) est une étape de `verify` et un job de `rust.yml`, avec la même ligne. Il
-trouve chaque `<dossier>/fuzz/Cargo.toml` sous un dossier de la racine, sauf les dossiers cachés,
-et lance pour chacun, sur la toolchain stable et depuis la racine :
-- `cargo fmt` et `cargo clippy --all-targets --all-features --locked -- -D warnings`, avec
-  `--manifest-path` ;
+parcourt l'arbre, sauf `target/`, `node_modules/` et les dossiers cachés. Chaque
+`<dossier>/fuzz/Cargo.toml` sous un dossier de la racine est un workspace de fuzz ; une crate de
+fuzz ailleurs (`core/sub/fuzz/`, `fuzz/`, `core/Fuzz/`) fait échouer l'étape, qui la nomme. Pour
+chaque workspace, sur la toolchain stable et depuis la racine :
+- chaque fichier de `fuzz_targets/` est le `path` d'un `[[bin]]`, chaque `[[bin]]` a des graines
+  non vides dans `seeds/<nom>/`, et chaque dossier de `seeds/` a son `[[bin]]` ;
+- `cargo fmt` et `cargo clippy --all-targets --locked -- -D warnings`, avec `--manifest-path`,
+  sur les features par défaut, comme `cargo fuzz build` ;
 - `cargo deny` avec le `deny.toml` de la racine, et `cargo audit` sur son `Cargo.lock`.
 
 Il échoue sur un workspace sans `Cargo.lock`, ou sans `[workspace]` : cargo le mettrait dans le
-workspace de la racine. Une racine qui liste un workspace de fuzz qui a son `[workspace]`, cargo
+workspace de la racine. `cargo fuzz init` n'écrit ni l'un ni l'autre, ni `license` : le couloir
+les ajoute. Une racine qui liste un workspace de fuzz qui a son `[workspace]`, cargo
 la refuse lui-même, avant que `cargo xtask` démarre. Sans workspace de fuzz, l'étape passe et le
 dit : `PASS fuzz-check (0 fuzz workspaces)`.
 

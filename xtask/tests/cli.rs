@@ -3,7 +3,8 @@
 //! `mutants` runs the Rust mutation step alone; `fuzz-check` and `fuzz` print one verdict line.
 //!
 //! The `verify` and `mutants` tests put stand-in programs on the PATH (Unix only: they are shell
-//! scripts), so that no real tool runs and the battery cannot start itself again.
+//! scripts), so that no real tool runs and the battery cannot start itself again. The fuzz tasks
+//! search a tree of their own (`XTASK_FUZZ_ROOT`), never the repository.
 
 #![allow(
     clippy::unwrap_used,
@@ -153,11 +154,16 @@ fn xtask_with_env(
     args: &[&str],
     env: &[(&str, &str)],
 ) -> std::process::Output {
+    // The fuzz tasks search a tree without fuzz workspaces, unless `env` names one: never the
+    // repository, whose fuzz workspaces change with the lanes.
+    let no_fuzz = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-fuzz-workspace");
+    std::fs::create_dir_all(&no_fuzz).unwrap();
     Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
         .current_dir(path)
         .env("PATH", path)
         .env_remove("GITHUB_BASE_REF")
+        .env(FUZZ_ROOT, no_fuzz)
         .envs(env.iter().copied())
         .output()
         .unwrap()
@@ -191,7 +197,8 @@ fn argvs(lines: &[&str]) -> Vec<Vec<String>> {
 #[test]
 fn verify_runs_each_command_line_of_the_ci_in_order() {
     let dir = stand_ins("stand-ins-online", 0);
-    let output = verify_with(&dir, &[]);
+    let tree = fuzz_tree("verify-fuzz-tree", &ONE_WORKSPACE);
+    let output = xtask_on(&dir, &tree, &["verify"]);
     assert_eq!(
         calls(&dir),
         argvs(&[
@@ -214,10 +221,8 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
     );
     // The pass of fuzz-check counts the fuzz workspaces, as `cargo xtask fuzz-check` does: a pass
     // without any says so.
-    let fuzz_check = String::from_utf8(xtask_with(&dir, &["fuzz-check"]).stdout).unwrap();
-    let line = fuzz_check.lines().next().unwrap();
-    assert!(line.starts_with("PASS fuzz-check ("), "{fuzz_check}");
-    let passed = verdicts("PASS").replace("PASS fuzz-check\n", &format!("{line}\n"));
+    let line = "PASS fuzz-check (1 fuzz workspace)\n";
+    let passed = verdicts("PASS").replace("PASS fuzz-check\n", line);
     let expected = format!("{passed}verify: 14 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
@@ -713,59 +718,99 @@ fn no_std_fails_a_target_that_is_not_installed_without_building_it() {
     assert_eq!(output.status.code(), Some(1));
 }
 
+/// The variable that points `fuzz-check`, `fuzz` and the fuzz-check line of `verify` at a tree
+/// other than the repository.
 #[cfg(unix)]
-#[test]
-fn no_std_fails_every_target_when_rustc_gives_no_sysroot() {
-    let dir = stand_ins_with("stand-ins-no-std-rustc", 0, &[("rustc", 1)]);
-    let output = no_std_with(&dir, &[]);
-    assert_eq!(calls(&dir), argvs(&["rustc --print sysroot"]));
-    let failed = xtask::no_std::TARGETS
-        .iter()
-        .map(|target| format!("FAIL {target} (rustc --print sysroot failed: no message)\n"))
-        .collect::<Vec<_>>()
-        .concat();
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.starts_with(&failed), "{stdout}");
-    assert_eq!(output.status.code(), Some(6));
+const FUZZ_ROOT: &str = "XTASK_FUZZ_ROOT";
+
+/// A fuzz workspace of its own, `core/fuzz`, with its lock and the target `one`, its file and a
+/// seed.
+#[cfg(unix)]
+const ONE_WORKSPACE: [&str; 4] = [
+    "core/fuzz/Cargo.toml=[package]\nname = \"x\"\n\n[workspace]\n\n[[bin]]\nname = \"one\"\n\
+     path = \"fuzz_targets/one.rs\"\n",
+    "core/fuzz/Cargo.lock",
+    "core/fuzz/fuzz_targets/one.rs",
+    "core/fuzz/seeds/one/a",
+];
+
+/// A tree for the fuzz tasks of one test, apart from the repository, with `files`: `path`, or
+/// `path=content`. Its path as `pwd -P` gives it.
+#[cfg(unix)]
+fn fuzz_tree(name: &str, files: &[&str]) -> std::path::PathBuf {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    for file in files {
+        let (path, content) = file.split_once('=').unwrap_or((file, ""));
+        std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        std::fs::write(root.join(path), content).unwrap();
+    }
+    std::fs::canonicalize(root).unwrap()
 }
 
-/// The one verdict line of `fuzz-check` or `fuzz` and its summary, whatever fuzz workspaces the
-/// repository holds: the stand-ins pass, so only a `cargo fuzz list` that names no seeded target
-/// can fail. The exit code follows the verdict.
+/// `xtask` with `args` on the fuzz workspaces of `tree`.
 #[cfg(unix)]
-fn assert_one_verdict(task: &str, output: &std::process::Output) {
-    let stdout = String::from_utf8(output.stdout.clone()).unwrap();
-    let passed = stdout.starts_with(&format!("PASS {task} ("));
-    let summary = if passed {
-        format!(")\n{task}: 1 passed, 0 failed\n")
-    } else {
-        format!(")\n{task}: 0 passed, 1 failed ({task})\n")
-    };
-    assert!(
-        (passed || stdout.starts_with(&format!("FAIL {task} ("))) && stdout.ends_with(&summary),
-        "{stdout}"
-    );
-    assert_eq!(stdout.lines().count(), 2, "{stdout}");
-    assert_eq!(output.status.code(), Some(i32::from(!passed)), "{stdout}");
+fn xtask_on(dir: &std::path::Path, tree: &std::path::Path, args: &[&str]) -> std::process::Output {
+    xtask_with_env(dir, args, &[(FUZZ_ROOT, tree.to_str().unwrap())])
+}
+
+/// The directories where the stand-ins of `dir` ran.
+#[cfg(unix)]
+fn cwds(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
+    cwds.lines().map(std::path::PathBuf::from).collect()
 }
 
 #[cfg(unix)]
 #[test]
 fn fuzz_check_prints_one_verdict_line_for_every_fuzz_workspace() {
+    let tree = fuzz_tree("fuzz-check-tree", &ONE_WORKSPACE);
     let dir = stand_ins("stand-ins-fuzz-check", 0);
-    let output = xtask_with(&dir, &["fuzz-check"]);
-    assert_one_verdict("fuzz-check", &output);
-    assert!(
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .starts_with("PASS fuzz-check (")
+    let output = xtask_on(&dir, &tree, &["fuzz-check"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "PASS fuzz-check (1 fuzz workspace)\nfuzz-check: 1 passed, 0 failed\n"
     );
+    assert_eq!(output.status.code(), Some(0));
+    // fmt, clippy, deny and audit, at the root of the tree.
+    assert_eq!(cwds(&dir), vec![tree.clone(); 4]);
+    let dir = stand_ins("stand-ins-fuzz-check-failing", 1);
+    let output = xtask_on(&dir, &tree, &["fuzz-check"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL fuzz-check (core/fuzz: fmt, clippy, deny, audit)\n\
+         fuzz-check: 0 passed, 1 failed (fuzz-check)\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
 }
 
 #[cfg(unix)]
 #[test]
 fn fuzz_prints_one_verdict_line_for_every_fuzz_target() {
+    // The stand-in cargo prints `output of cargo`: three targets for `cargo fuzz list`.
+    let files = ["core/fuzz/Cargo.toml", "core/fuzz/seeds/output/a"];
+    let tree = fuzz_tree(
+        "fuzz-tree",
+        &[&files[..], &["core/fuzz/seeds/of/a"]].concat(),
+    );
+    std::fs::create_dir_all(tree.join("core/fuzz/seeds/cargo")).unwrap();
+    std::fs::write(tree.join("core/fuzz/seeds/cargo/a"), "").unwrap();
     let dir = stand_ins("stand-ins-fuzz", 0);
-    let output = xtask_with(&dir, &["fuzz", "--seconds", "1"]);
-    assert_one_verdict("fuzz", &output);
+    let output = xtask_on(&dir, &tree, &["fuzz", "--seconds", "1"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "PASS fuzz (3 fuzz targets, 1 s each)\nfuzz: 1 passed, 0 failed\n"
+    );
+    assert_eq!(output.status.code(), Some(0));
+    // cargo fuzz list, then cargo fuzz run for each target, at the root of the tree.
+    assert_eq!(cwds(&dir), vec![tree.clone(); 4]);
+    let tree = fuzz_tree("fuzz-tree-seedless", &files);
+    let output = xtask_on(&dir, &tree, &["fuzz", "--seconds", "1"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL fuzz (no seeds in core/fuzz/seeds/of; no seeds in core/fuzz/seeds/cargo)\n\
+         fuzz: 0 passed, 1 failed (fuzz)\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
 }

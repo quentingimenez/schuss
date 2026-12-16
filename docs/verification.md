@@ -147,7 +147,7 @@ Les étapes en place :
 | doctests | `cargo test --workspace --doc --all-features --locked` | `rust.yml` |
 | deny | `cargo deny --locked check` | `rust.yml` |
 | audit | `cargo audit` | `rust.yml` |
-| fuzz-check | `cargo xtask fuzz-check` : dans chaque `<couloir>/fuzz/`, rustfmt, clippy, `cargo deny` avec le `deny.toml` de la racine et `cargo audit` sur son `Cargo.lock`, sur la toolchain stable ([décision 0008](decisions/0008-fuzz-avant-la-vague-1.md)). Les graines, un test de chaque couloir les rejoue (étape tests) | `rust.yml` |
+| fuzz-check | `cargo xtask fuzz-check` : dans chaque `<couloir>/fuzz/`, chaque cible est un `[[bin]]` avec ses graines non vides, puis rustfmt, clippy, `cargo deny` avec le `deny.toml` de la racine et `cargo audit` sur son `Cargo.lock`, sur la toolchain stable ; une crate de fuzz ailleurs échoue ([décision 0008](decisions/0008-fuzz-avant-la-vague-1.md)). Les graines, un test de chaque couloir les rejoue (étape tests) | `rust.yml` |
 | npm | `npm ci --ignore-scripts` | `repo.yml` |
 | commits | `npx --no -- commitlint --from <merge-base avec origin/main> --to HEAD --verbose` | `repo.yml` |
 | repo-tests | `npm run test:repo` | `repo.yml` |

@@ -265,7 +265,7 @@ impl Step {
         match self {
             Step::Stage(stage) => match run_command(root, &stage.argv(offline)) {
                 Verdict::Pass(None) if stage.name == crate::fuzz::CHECK => {
-                    crate::fuzz::stage_passed(root)
+                    crate::fuzz::stage_passed(&crate::fuzz::search_root())
                 }
                 verdict => verdict,
             },

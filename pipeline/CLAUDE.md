@@ -81,16 +81,19 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
 - Le pipeline lit des données non fiables. Ses parseurs ont donc en plus :
   - des propriétés (proptest), dans `pipeline/tests/properties.rs`, avec les valeurs frontières
     épinglées ;
-  - une cible de fuzz, dans `pipeline/fuzz/`, son propre workspace cargo (comme le fait
-    cargo-fuzz, avec `[workspace]`), avec son `Cargo.lock`. Les graines de chaque cible, dans
-    `pipeline/fuzz/seeds/<cible>/`, sont committées ; `pipeline/fuzz/corpus/`, que `cargo fuzz`
-    remplit, est ignoré. Un test de `pipeline/tests/` rejoue les graines sur la toolchain
-    stable : il lit chaque dossier de `pipeline/fuzz/seeds/` avec `read_dir`, et échoue quand
-    l'un d'eux est vide.
+  - une cible de fuzz, dans `pipeline/fuzz/`, son propre workspace cargo. `cargo fuzz init`
+    n'écrit ni `[workspace]`, ni `license`, ni lock : ajoute-les, et committe le `Cargo.lock`.
+    Chaque cible est un `[[bin]]` dont le fichier est dans `fuzz_targets/`, comme l'écrit
+    `cargo fuzz add`. Ses graines, non vides, dans `pipeline/fuzz/seeds/<cible>/`, sont
+    committées ; `pipeline/fuzz/corpus/`, que `cargo fuzz` remplit, est ignoré. Un test de
+    `pipeline/tests/` rejoue les graines sur la toolchain stable : il lit chaque dossier de
+    `pipeline/fuzz/seeds/` avec `read_dir`, et échoue quand l'un d'eux est vide.
 - Le reste existe déjà ([décision 0008](../docs/decisions/0008-fuzz-avant-la-vague-1.md)) :
-  `cargo xtask fuzz-check`, dans `verify` et la CI, passe rustfmt, clippy, `cargo deny` et
-  `cargo audit` sur `pipeline/fuzz/` ; la nightly lance chaque cible 45 s. Une tâche n'ajoute
-  donc que `pipeline/fuzz/` et le test qui rejoue ses graines. Pour fuzzer dans Coder :
+  `cargo xtask fuzz-check`, dans `verify` et la CI, vérifie que cibles, `[[bin]]` et graines se
+  correspondent, puis passe rustfmt, clippy, `cargo deny` et `cargo audit` sur
+  `pipeline/fuzz/` ; une crate de fuzz ailleurs le fait échouer. La nightly lance chaque cible
+  45 s. Une tâche n'ajoute donc que `pipeline/fuzz/` et le test qui rejoue ses graines. Pour
+  fuzzer dans Coder :
   `projet run --copy <id> 'cargo xtask fuzz --seconds 60'`.
 - La mutation du diff tourne dans `verify --mutants` et dans le job `rust mutants` de la CI.
   Chaque mutant manqué est tué par un test, ou justifié à côté du code : un commentaire donne
