@@ -1,0 +1,62 @@
+import { test as base, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+import type { Appearance } from '../src/lib/theme';
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
+// The texts of the contract, read from its file.
+export const TEXTS = JSON.parse(read('../../strings/fr.json')) as Record<string, string>;
+
+// The blocks of the theme of design/dist, without its comments: selector, then declarations.
+const BLOCKS = [
+  ...read('../../design/dist/schuss-theme.css')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .matchAll(/([^{}]+)\{([^{}]*)\}/g),
+].map(([, selector = '', body = '']) => ({ selector: selector.trim(), body }));
+
+// The selector of each palette in the theme, for a root whose scheme the app sets, as it always
+// does.
+const SELECTORS = {
+  givre: { light: ':root', dark: ':root[data-scheme="dark"]' },
+  poudreuse: {
+    light: ':root[data-theme="poudreuse"]',
+    dark: ':root[data-theme="poudreuse"][data-scheme="dark"]',
+  },
+} as const;
+
+// The colour that the contract gives `token` in a palette, as the browser computes it.
+export function colour({ theme, scheme }: Appearance, token: 'bg' | 'text'): string {
+  const body = BLOCKS.filter(({ selector }) => selector === SELECTORS[theme][scheme])
+    .map((block) => block.body)
+    .join(';');
+  const hex = new RegExp(`--schuss-${token}:\\s*#([\\da-f]{6});`).exec(body)?.[1];
+  if (hex === undefined) throw new Error(`no --schuss-${token} for ${theme} ${scheme}`);
+  const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
+}
+
+// Every test fails on an error of the page or of its console, and on a request that leaves the
+// preview of the app: the tests never reach the network.
+export const test = base.extend<{ errors: string[] }>({
+  errors: [
+    async ({ page, baseURL }, use) => {
+      const errors: string[] = [];
+      page.on('console', (message) => {
+        if (message.type() === 'error') errors.push(message.text());
+      });
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.route('**/*', async (route) => {
+        const url = route.request().url();
+        if (baseURL !== undefined && url.startsWith(baseURL)) return route.continue();
+        errors.push(`request outside the preview: ${url}`);
+        return route.abort();
+      });
+      await use(errors);
+      expect(errors).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };

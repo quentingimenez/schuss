@@ -1,0 +1,5 @@
+# What the build, the end-to-end tests and the mutation write
+/dist/
+/playwright-report/
+/test-results/
+/reports/
