@@ -172,3 +172,8 @@ CI.
   résumé et sa connexité attendus suivent l'API et la spec, et elle garde un cas de chaque
   critère qu'une station peut montrer
   ([`fixtures/pralouvet-1850/`](../fixtures/pralouvet-1850/README.md)).
+- Les fixtures dorées (`scripts/tests/golden.test.mjs`, règles dans `scripts/ci/golden.mjs`) :
+  une PR peut ajouter un fichier ordinaire dans
+  [`fixtures/golden/`](../fixtures/golden/README.md), jamais en modifier, supprimer, renommer,
+  changer le mode d'un, ni laisser un attribut git en réécrire les octets à la sortie. Le README
+  du dossier peut changer, pas disparaître.
