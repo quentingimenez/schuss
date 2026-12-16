@@ -13,12 +13,16 @@ use std::process::Command;
 
 #[test]
 fn a_usage_error_exits_with_64_and_prints_the_usage() {
-    let cases: [(&[&str], &str); 3] = [
+    let cases: [(&[&str], &str); 4] = [
         (&[], "xtask: missing task\n"),
         (&["build"], "xtask: unknown task: build\n"),
         (
             &["verify", "--fast"],
             "xtask: unknown flag for verify: --fast\n",
+        ),
+        (
+            &["mutants", "--mutants"],
+            "xtask: unknown flag for mutants: --mutants\n",
         ),
     ];
     for (args, reason) in cases {
@@ -29,7 +33,10 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
         assert_eq!(output.status.code(), Some(64), "{args:?}");
         assert_eq!(
             String::from_utf8(output.stderr).unwrap(),
-            format!("{reason}usage: cargo xtask verify [--offline] [--mutants]\n"),
+            format!(
+                "{reason}usage: cargo xtask verify [--offline] [--mutants]\n       \
+                 cargo xtask mutants [--offline]\n"
+            ),
             "{args:?}"
         );
         assert!(output.stdout.is_empty(), "{args:?}");
@@ -100,14 +107,18 @@ fn verdicts(label: &str) -> String {
 }
 
 #[cfg(unix)]
-fn verify_with(path: &std::path::Path, flags: &[&str]) -> std::process::Output {
+fn xtask_with(path: &std::path::Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_xtask"))
-        .arg("verify")
-        .args(flags)
+        .args(args)
         .current_dir(path)
         .env("PATH", path)
         .output()
         .unwrap()
+}
+
+#[cfg(unix)]
+fn verify_with(path: &std::path::Path, flags: &[&str]) -> std::process::Output {
+    xtask_with(path, &[&["verify"], flags].concat())
 }
 
 /// The argv of each call, arguments apart.
@@ -259,14 +270,7 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let calls = calls(&dir);
     assert_eq!(
         calls[13..],
-        argvs(&[
-            "git merge-base HEAD origin/main",
-            "git ls-files --others --exclude-standard -- *.rs",
-            "git diff --no-color --no-ext-diff --no-relative --src-prefix=a/ --dst-prefix=b/ \
-             --output=target/mutants.diff 0123abc -- *.rs",
-            "cargo mutants --in-diff target/mutants.diff --test-tool nextest",
-            "npm run test:mutation",
-        ])
+        argvs(&[&MUTATION_CALLS[..], &["npm run test:mutation"]].concat())
     );
     assert_eq!(calls.len(), 18, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -284,7 +288,8 @@ fn verify_mutants_offline_keeps_cargo_mutants_offline() {
     let output = verify_with(&dir, &["--offline", "--mutants"]);
     assert!(calls(&dir).contains(
         &argvs(&[
-            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--offline"
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked \
+             --cargo-arg=--offline"
         ])[0]
     ));
     assert_eq!(output.status.code(), Some(0));
@@ -334,4 +339,61 @@ fn verify_names_the_first_line_git_wrote_when_it_fails() {
         ),
         "{stdout}"
     );
+}
+
+/// The calls of the Rust mutation step, as `verify --mutants` and `mutants` make them.
+#[cfg(unix)]
+const MUTATION_CALLS: [&str; 4] = [
+    "git merge-base HEAD origin/main",
+    "git ls-files --others --exclude-standard -- *.rs",
+    "git diff --no-color --no-ext-diff --no-relative --src-prefix=a/ --dst-prefix=b/ \
+     --output=target/mutants.diff 0123abc -- *.rs",
+    "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked",
+];
+
+#[cfg(unix)]
+#[test]
+fn mutants_runs_the_mutation_of_the_diff_alone_at_the_root() {
+    let dir = stand_ins("stand-ins-mutants-alone", 0);
+    let output = xtask_with(&dir, &["mutants"]);
+    assert_eq!(calls(&dir), argvs(&MUTATION_CALLS));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "PASS mutants\nmutants: 1 passed, 0 failed\n"
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
+    let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
+    for cwd in cwds.lines() {
+        assert_eq!(std::path::Path::new(cwd), root);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn mutants_offline_keeps_cargo_mutants_offline() {
+    let dir = stand_ins("stand-ins-mutants-alone-offline", 0);
+    let output = xtask_with(&dir, &["mutants", "--offline"]);
+    assert_eq!(
+        calls(&dir).last(),
+        argvs(&[
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked \
+             --cargo-arg=--offline"
+        ])
+        .first()
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn mutants_exits_with_1_when_the_mutation_fails() {
+    let dir = stand_ins("stand-ins-mutants-alone-failing", 1);
+    let output = xtask_with(&dir, &["mutants"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL mutants (git merge-base HEAD origin/main failed: no message)\n\
+         mutants: 0 passed, 1 failed (mutants)\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
 }

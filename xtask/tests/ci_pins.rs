@@ -53,7 +53,12 @@ fn rust_is_the_toolchain_version_everywhere() {
 
 #[test]
 fn cargo_tools_have_the_same_versions_in_ci_and_in_the_workspace() {
-    for tool in ["cargo-nextest", "cargo-deny", "cargo-audit"] {
+    for tool in [
+        "cargo-nextest",
+        "cargo-deny",
+        "cargo-audit",
+        "cargo-mutants",
+    ] {
         let pinned = format!("{tool}@");
         let image = after(DOCKERFILE, &pinned);
         for (name, text) in [("Dockerfile", DOCKERFILE), ("rust.yml", RUST_YML)] {

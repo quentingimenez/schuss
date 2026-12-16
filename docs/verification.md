@@ -98,6 +98,8 @@ Comme dans LiveChat :
   changées depuis la base commune de `HEAD` et `origin/main`, puis `gate-mutation`
   (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate et l'audit npm). Un fichier `.rs` non suivi par Git
   échappe à `git diff` : l'étape échoue alors en le nommant, d'où le `git add -N .` d'avant.
+  En CI, le job `rust mutants` lance la même étape seule, `cargo xtask mutants`, sur chaque PR
+  qui touche au Rust.
 - Les commandes écrivent leur sortie sur stderr ; stdout ne porte que les lignes de verdict.
 - Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS) ne tournent que dans GitHub
   Actions.
@@ -131,7 +133,7 @@ Les étapes en place :
 | repo-tests | `npm run test:repo` | `repo.yml` |
 | actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
 | npm-audit | `node scripts/ci/npm-audit.mjs` : `npm audit --json --include=dev --offline=false --registry=https://registry.npmjs.org/`, puis la liste d'exceptions | `repo.yml` |
-| mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest` | à venir en CI |
+| mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked` | `rust.yml` (`cargo xtask mutants`) |
 | gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et

@@ -186,6 +186,10 @@ pub const MUTATION_STAGES: &[Stage] = &[Stage {
 /// Name of the Rust mutation step of `--mutants`.
 const MUTANTS_NAME: &str = "mutants";
 
+/// The command line of the CI job that runs the Rust mutation step: `cargo xtask mutants`, the
+/// same code as the step of `--mutants`.
+pub const MUTANTS_CI: &[&str] = &["cargo", "xtask", "mutants"];
+
 /// Where the Rust mutation step writes the diff it gives to cargo-mutants.
 pub const MUTANTS_DIFF: &str = "target/mutants.diff";
 
@@ -274,6 +278,7 @@ pub fn mutants_command(offline: bool) -> Vec<&'static str> {
         MUTANTS_DIFF,
         "--test-tool",
         "nextest",
+        "--cargo-arg=--locked",
     ];
     if offline {
         argv.push("--cargo-arg=--offline");
@@ -298,14 +303,27 @@ pub fn commits_command<'a>(base: &'a str, head: &'a str) -> Vec<&'a str> {
 #[must_use]
 pub fn run(options: Options) -> u8 {
     drive(
+        "verify",
         steps(options).map(|step| (step.name(), step.run(options.offline))),
         &mut std::io::stdout(),
     )
 }
 
-/// Prints one verdict line per result as each comes, then the summary line. Returns the number
-/// of failed stages, at most 255.
+/// Runs the Rust mutation step alone, printing to stdout, and returns 1 when it fails.
+#[must_use]
+pub fn run_mutation(offline: bool) -> u8 {
+    let step = Step::Mutants;
+    drive(
+        MUTANTS_NAME,
+        std::iter::once((step.name(), step.run(offline))),
+        &mut std::io::stdout(),
+    )
+}
+
+/// Prints one verdict line per result as each comes, then the summary line, which starts with
+/// `task`. Returns the number of failed stages, at most 255.
 pub fn drive(
+    task: &str,
     results: impl IntoIterator<Item = (&'static str, Verdict)>,
     out: &mut impl Write,
 ) -> u8 {
@@ -320,11 +338,11 @@ pub fn drive(
         }
     }
     let _ = if failed.is_empty() {
-        writeln!(out, "verify: {passed} passed, 0 failed")
+        writeln!(out, "{task}: {passed} passed, 0 failed")
     } else {
         writeln!(
             out,
-            "verify: {passed} passed, {} failed ({})",
+            "{task}: {passed} passed, {} failed ({})",
             failed.len(),
             failed.join(", ")
         )
@@ -449,8 +467,8 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        COMMITS, MUTATION_STAGES, Options, STAGES, Verdict, Workflow, commits_command, drive,
-        git_output, mutants_command, run_command, run_commits, stage_names, verdict_line,
+        COMMITS, MUTANTS_CI, MUTATION_STAGES, Options, STAGES, Verdict, Workflow, commits_command,
+        drive, git_output, mutants_command, run_command, run_commits, stage_names, verdict_line,
     };
     use crate::workflow::{self, Step};
 
@@ -490,11 +508,12 @@ mod tests {
     /// The environment the workflows may set, and why none of it changes a verdict: tool pins
     /// (checked by `ci_pins`), the commit range, the colour of cargo's output, and CI builds
     /// from scratch (`CARGO_INCREMENTAL`).
-    const ALLOWED_ENV: [&str; 10] = [
+    const ALLOWED_ENV: [&str; 11] = [
         "CARGO_TERM_COLOR",
         "CARGO_INCREMENTAL",
         "CARGO_NEXTEST",
         "CARGO_SUPPLY_CHAIN",
+        "CARGO_MUTANTS",
         "ACTIONLINT_VERSION",
         "ACTIONLINT_SHA256",
         "SHELLCHECK_VERSION",
@@ -503,8 +522,8 @@ mod tests {
         "HEAD_SHA",
     ];
 
-    /// The only condition a step may have: the commit check needs the range of a PR, and
-    /// `verify` always has one.
+    /// The only condition a step may have: the commit check and the mutation of the diff need the
+    /// range of a PR, and `verify` always has one.
     const ALLOWED_IF: &str = "github.event_name == 'pull_request'";
 
     /// The multi-line runs, by workflow and step name, with their exact text: each one installs
@@ -564,7 +583,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
     fn drive_to_string(results: Vec<(&'static str, Verdict)>) -> (String, u8) {
         let mut out = Vec::new();
-        let code = drive(results, &mut out);
+        let code = drive("verify", results, &mut out);
         (String::from_utf8(out).unwrap(), code)
     }
 
@@ -580,14 +599,15 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     }
 
     #[test]
-    fn mutants_command_adds_the_offline_flag_to_every_cargo_call() {
+    fn mutants_command_locks_every_cargo_call_and_keeps_it_offline_when_asked() {
         assert_eq!(
             mutants_command(false).join(" "),
-            "cargo mutants --in-diff target/mutants.diff --test-tool nextest"
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked"
         );
         assert_eq!(
             mutants_command(true).join(" "),
-            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--offline"
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked \
+             --cargo-arg=--offline"
         );
     }
 
@@ -625,6 +645,10 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             );
         }
         assert!(commands(REPO_YML).contains(&words(COMMITS)));
+        assert!(
+            commands(RUST_YML).contains(&words(MUTANTS_CI)),
+            "rust.yml does not run the mutation of the diff"
+        );
     }
 
     /// Stages that another workflow runs too, by that workflow and the stage name: each one
@@ -642,6 +666,9 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 .collect();
             if workflow == Workflow::Repo {
                 replayed.push(words(COMMITS));
+            }
+            if workflow == Workflow::Rust {
+                replayed.push(words(MUTANTS_CI));
             }
             for line in commands(workflow_text(workflow)) {
                 assert!(
