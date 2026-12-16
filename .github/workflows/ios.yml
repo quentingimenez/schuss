@@ -115,7 +115,8 @@ jobs:
       - name: Unit tests, screenshots and UI tests
         run: bash ios/scripts/test.sh
 
-      # The screenshots in light and dark: the references, and on a failure, what differs.
+      # The screenshots in light and dark: the references, on a failure what differs, and the app
+      # on the simulator with its status bar.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -123,6 +124,7 @@ jobs:
           path: |
             ios/SchussTests/__Snapshots__/
             ios/build/snapshot-failures/
+            ios/build/ui-screenshots/
           if-no-files-found: ignore
           retention-days: 14
 

@@ -22,21 +22,31 @@ final class ShellUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[Texts.mapLoading].exists, scheme)
             XCTAssertEqual(
                 app.staticTexts["core-version"].label, Texts.appVersion(version: version), scheme)
-            let screenshot = XCUIScreen.main.screenshot().image
-            let brightness = try backgroundBrightness(of: screenshot)
+            let screenshot = XCUIScreen.main.screenshot()
+            try keep(screenshot, as: "shell-\(scheme).png")
+            let brightness = try backgroundBrightness(of: screenshot.image)
             // The time in the status bar: light glyphs on the dark palette, dark on the light
             // one. In the scheme of the system, they would vanish into the background.
-            let statusBar = try statusBarBrightness(of: screenshot)
+            let statusBar = try statusBarBrightness(of: screenshot.image)
+            let measured = "\(scheme): background \(brightness), status bar \(statusBar)"
             if scheme == "dark" {
-                XCTAssertLessThan(brightness, 0.2, scheme)
-                XCTAssertGreaterThan(statusBar.upperBound, 0.8, scheme)
+                XCTAssertLessThan(brightness, 0.2, measured)
+                XCTAssertGreaterThan(statusBar.upperBound, 0.8, measured)
             } else {
-                XCTAssertGreaterThan(brightness, 0.8, scheme)
-                XCTAssertLessThan(statusBar.lowerBound, 0.2, scheme)
+                XCTAssertGreaterThan(brightness, 0.8, measured)
+                XCTAssertLessThan(statusBar.lowerBound, 0.2, measured)
             }
             try app.performAccessibilityAudit()
             app.terminate()
         }
+    }
+
+    /// Writes `screenshot` as `name` in the directory of UI_SCREENSHOTS, which test.sh gives,
+    /// for the screenshots that the CI uploads.
+    private func keep(_ screenshot: XCUIScreenshot, as name: String) throws {
+        let directory = try XCTUnwrap(ProcessInfo.processInfo.environment["UI_SCREENSHOTS"])
+        try screenshot.pngRepresentation.write(
+            to: URL(fileURLWithPath: directory).appendingPathComponent(name))
     }
 
     /// The version of the workspace in Cargo.toml, which coreVersion() gives.
@@ -78,13 +88,15 @@ final class ShellUITests: XCTestCase {
     }
 
     /// The brightness, from 0 to 1, of the darkest and of the brightest pixel of the status bar
-    /// of `image`: the top of its left side, where the time is, away from the island.
+    /// of `image`: the top of its left side, where the time is, inside the rounded corner of the
+    /// screen and away from the island.
     private func statusBarBrightness(of image: UIImage) throws -> ClosedRange<Double> {
         let cgImage = try XCTUnwrap(image.cgImage)
         let band = try XCTUnwrap(
             cgImage.cropping(
                 to: CGRect(
-                    x: 0, y: 0, width: cgImage.width * 3 / 10, height: cgImage.height * 6 / 100)))
+                    x: cgImage.width * 8 / 100, y: cgImage.height / 100,
+                    width: cgImage.width * 22 / 100, height: cgImage.height * 5 / 100)))
         var pixels = [UInt8](repeating: 0, count: band.width * band.height * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer in
             let context = CGContext(

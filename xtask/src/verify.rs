@@ -937,7 +937,7 @@ mod tests {
     /// unsigned .ipa.
     const UPLOADS: [&str; 4] = [
         "web/playwright-report/",
-        "ios/SchussTests/__Snapshots__/\nios/build/snapshot-failures/\n",
+        "ios/SchussTests/__Snapshots__/\nios/build/snapshot-failures/\nios/build/ui-screenshots/\n",
         "ios/build/Schuss.xcresult",
         "ios/build/Schuss.ipa",
     ];
