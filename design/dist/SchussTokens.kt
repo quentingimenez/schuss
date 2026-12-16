@@ -41,7 +41,7 @@ data class SchussPalette(
 )
 
 /** The tokens of the identity. Givre is the default theme. */
-object SchussTheme {
+object SchussTokens {
     val fontText = "Archivo"
     val fontDigits = "Schuss Mono"
     val touchTarget = 56.dp

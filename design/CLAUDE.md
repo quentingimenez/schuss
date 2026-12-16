@@ -14,7 +14,7 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
 - `dist/` : ce que Style Dictionary en génère (`npm --prefix design run build`) et que les apps
   lisent : `schuss-theme.css` (Givre par défaut, Poudreuse par `data-theme="poudreuse"`, le
   sombre par `prefers-color-scheme`, forcé par `data-scheme="light"` ou `"dark"` sur la racine),
-  `SchussTheme.swift` et `SchussTheme.kt` (paquet `schuss.design`).
+  `SchussTokens.swift` et `SchussTokens.kt` (paquet `schuss.design`).
 - `checks.json` : les paires du test de contraste, par référence aux jetons, et l'écart minimal
   entre l'accent et chaque piste. `gate.mjs` les mesure avec `color.mjs` (WCAG 2, CIELAB,
   CIEDE2000, Machado 2009) : le test « the decided palettes pass the gate » les fait passer.

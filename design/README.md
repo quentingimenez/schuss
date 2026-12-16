@@ -18,7 +18,7 @@ build`). Chaque palette, Givre ou Poudreuse, en clair ou en sombre, a les mêmes
 Sur le web, `schuss-theme.css` pose ces rôles en variables `--schuss-*` (`--schuss-on-accent`…).
 Givre par défaut ; `data-theme="poudreuse"` sur la racine choisit Poudreuse. Le sombre suit
 `prefers-color-scheme`, et `data-scheme="light"` ou `"dark"` le force. SwiftUI et Compose
-reçoivent une palette par thème et par mode (`SchussTheme.givreLight`…). Un changement de
+reçoivent une palette par thème et par mode (`SchussTokens.givreLight`…). Un changement de
 `dist/` est un changement de contrat ([décision 0010](../docs/decisions/0010-couloir-design.md)).
 
 Le test de contraste ([`checks.json`](checks.json)) mesure chaque paire de la planche dans les

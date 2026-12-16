@@ -1,6 +1,6 @@
 // Generates dist/ from tokens.json with Style Dictionary: the CSS custom properties of the web,
-// SchussTheme.swift for SwiftUI and SchussTheme.kt for Compose. Each palette, a theme in a scheme,
-// holds its own colours and the shared colours of its scheme (runs, rescue, banner).
+// SchussTokens.swift for SwiftUI and SchussTokens.kt for Compose. Each palette, a theme in a
+// scheme, holds its own colours and the shared colours of its scheme (runs, rescue, banner).
 //
 //   node build.mjs [dir]           writes the themes into dir, dist/ by default
 //   node build.mjs --check [dir]   compares dir with what the build writes, byte for byte
@@ -105,10 +105,16 @@ function swift({ dictionary }) {
     '/// The colours of a theme in a scheme, light or dark.',
     'public struct SchussPalette: Sendable {',
     ...all[0].colours.map(([name]) => `    public let ${name}: Color`),
+    '',
+    '    public init(',
+    all[0].colours.map(([name]) => `        ${name}: Color`).join(',\n'),
+    '    ) {',
+    ...all[0].colours.map(([name]) => `        self.${name} = ${name}`),
+    '    }',
     '}',
     '',
     '/// The tokens of the identity. Givre is the default theme.',
-    'public enum SchussTheme {',
+    'public enum SchussTokens {',
     ...constants(dictionary.allTokens, {
       font: (name, value) => `    public static let ${name} = ${value}`,
       dimension: (name, value) => `    public static let ${name}: CGFloat = ${value}`,
@@ -140,7 +146,7 @@ function kotlin({ dictionary }) {
     ')',
     '',
     '/** The tokens of the identity. Givre is the default theme. */',
-    'object SchussTheme {',
+    'object SchussTokens {',
     ...constants(dictionary.allTokens, {
       font: (name, value) => `    val ${name} = ${value}`,
       dimension: (name, value) => `    val ${name} = ${value}.dp`,
@@ -159,8 +165,8 @@ function kotlin({ dictionary }) {
 // Each file of dist/: its platform, its name, its format, and the transform of its colours.
 const FILES = [
   ['css', 'schuss-theme.css', css, 'color/css'],
-  ['swift', 'SchussTheme.swift', swift, 'color/ColorSwiftUI'],
-  ['kotlin', 'SchussTheme.kt', kotlin, 'color/composeColor'],
+  ['swift', 'SchussTokens.swift', swift, 'color/ColorSwiftUI'],
+  ['kotlin', 'SchussTokens.kt', kotlin, 'color/composeColor'],
 ];
 
 // What the build writes, file name → text.

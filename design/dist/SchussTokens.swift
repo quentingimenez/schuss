@@ -35,10 +35,76 @@ public struct SchussPalette: Sendable {
     public let sosText: Color
     public let bannerBg: Color
     public let bannerText: Color
+
+    public init(
+        bg: Color,
+        card: Color,
+        text: Color,
+        text2: Color,
+        line: Color,
+        accent: Color,
+        onAccent: Color,
+        pill: Color,
+        onPill: Color,
+        banner2: Color,
+        mapBase: Color,
+        mapLo: Color,
+        mapHi: Color,
+        contour: Color,
+        contourIdx: Color,
+        label: Color,
+        halo: Color,
+        clabel: Color,
+        lift: Color,
+        poiBg: Color,
+        poiFg: Color,
+        runGreen: Color,
+        runBlue: Color,
+        runRed: Color,
+        runBlack: Color,
+        runCasing: Color,
+        runCasingBlack: Color,
+        sosBg: Color,
+        sosText: Color,
+        bannerBg: Color,
+        bannerText: Color
+    ) {
+        self.bg = bg
+        self.card = card
+        self.text = text
+        self.text2 = text2
+        self.line = line
+        self.accent = accent
+        self.onAccent = onAccent
+        self.pill = pill
+        self.onPill = onPill
+        self.banner2 = banner2
+        self.mapBase = mapBase
+        self.mapLo = mapLo
+        self.mapHi = mapHi
+        self.contour = contour
+        self.contourIdx = contourIdx
+        self.label = label
+        self.halo = halo
+        self.clabel = clabel
+        self.lift = lift
+        self.poiBg = poiBg
+        self.poiFg = poiFg
+        self.runGreen = runGreen
+        self.runBlue = runBlue
+        self.runRed = runRed
+        self.runBlack = runBlack
+        self.runCasing = runCasing
+        self.runCasingBlack = runCasingBlack
+        self.sosBg = sosBg
+        self.sosText = sosText
+        self.bannerBg = bannerBg
+        self.bannerText = bannerText
+    }
 }
 
 /// The tokens of the identity. Givre is the default theme.
-public enum SchussTheme {
+public enum SchussTokens {
     public static let fontText = "Archivo"
     public static let fontDigits = "Schuss Mono"
     public static let touchTarget: CGFloat = 56

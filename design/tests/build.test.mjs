@@ -14,7 +14,7 @@ const { resolve } = await import('../gate.mjs');
 const BUILD = fileURLToPath(new URL('../build.mjs', import.meta.url));
 const DESIGN = fileURLToPath(new URL('..', import.meta.url));
 const TOKENS = JSON.parse(readFileSync(new URL('../tokens.json', import.meta.url), 'utf8'));
-const FILES = ['schuss-theme.css', 'SchussTheme.swift', 'SchussTheme.kt'];
+const FILES = ['schuss-theme.css', 'SchussTokens.swift', 'SchussTokens.kt'];
 const temporary = () => mkdtempSync(join(tmpdir(), 'schuss-design-'));
 const capital = (word) => word[0].toUpperCase() + word.slice(1);
 
@@ -196,11 +196,11 @@ test('every colour of every palette is in SwiftUI and Compose, with its value in
   const channels = (hex) => [1, 3, 5].map((at) => (Number.parseInt(hex.slice(at, at + 2), 16) / 255).toFixed(3));
   const platforms = [
     // Swift takes no comma after the last argument.
-    [files.get('SchussTheme.swift'), '    public static let ', /^ {8}(\w+): (.+?),?$/, (hex) => {
+    [files.get('SchussTokens.swift'), '    public static let ', /^ {8}(\w+): (.+?),?$/, (hex) => {
       const [red, green, blue] = channels(hex);
       return `Color(red: ${red}, green: ${green}, blue: ${blue}, opacity: 1)`;
     }],
-    [files.get('SchussTheme.kt'), '    val ', /^ {8}(\w+) = (.+),$/, (hex) => `Color(0xff${hex.slice(1).toLowerCase()})`],
+    [files.get('SchussTokens.kt'), '    val ', /^ {8}(\w+) = (.+),$/, (hex) => `Color(0xff${hex.slice(1).toLowerCase()})`],
   ];
   let values = 0;
   for (const [text, start, field, write] of platforms) {
@@ -222,8 +222,8 @@ test('every colour of every palette is in SwiftUI and Compose, with its value in
 
 test('each palette of SwiftUI and Compose takes its own colours and those of its scheme', async () => {
   const files = await outputs(TOKENS);
-  const swift = files.get('SchussTheme.swift');
-  const kotlin = files.get('SchussTheme.kt');
+  const swift = files.get('SchussTokens.swift');
+  const kotlin = files.get('SchussTokens.kt');
   // Every palette, from its first line to the line after its last colour.
   const palettes = (text, start, end) =>
     ['givreLight', 'givreDark', 'poudreuseLight', 'poudreuseDark'].map((name) => {
@@ -250,20 +250,43 @@ test('each palette of SwiftUI and Compose takes its own colours and those of its
     }
   }
   assert.match(swift, /\npublic struct SchussPalette: Sendable \{\n {4}public let bg: Color\n/);
-  assert.match(swift, /\n {4}public let bannerText: Color\n\}\n/);
+  assert.match(swift, /\n {4}public let bannerText: Color\n\n {4}public init\(\n/);
   assert.match(kotlin, /\ndata class SchussPalette\(\n {4}val bg: Color,\n/);
   assert.match(kotlin, /\n {4}val bannerText: Color,\n\)\n/);
+});
+
+test('the apps name the tokens SchussTokens, apart from the theme of their own interface', async () => {
+  // A Compose app calls its theme function SchussTheme, as MaterialTheme; the generated tokens
+  // keep the same name on both platforms, and each file is named after what it declares.
+  const files = await outputs(TOKENS);
+  assert.ok(files.get('SchussTokens.swift').includes('\n/// The tokens of the identity. Givre is the default theme.\npublic enum SchussTokens {\n'));
+  assert.ok(files.get('SchussTokens.kt').includes('\n/** The tokens of the identity. Givre is the default theme. */\nobject SchussTokens {\n'));
+  for (const text of files.values()) assert.doesNotMatch(text, /SchussTheme/);
+});
+
+test('a SwiftUI app can make a palette of its own: SchussPalette has a public init', async () => {
+  // The memberwise init of a public struct is internal to its module.
+  const swift = (await outputs(TOKENS)).get('SchussTokens.swift');
+  const names = palette('givre', 'light').map(([name]) => name);
+  const init = [
+    '    public init(',
+    names.map((name) => `        ${name}: Color`).join(',\n'),
+    '    ) {',
+    ...names.map((name) => `        self.${name} = ${name}`),
+    '    }',
+  ].join('\n');
+  assert.ok(swift.includes(`\n    public let bannerText: Color\n\n${init}\n}\n`), swift);
 });
 
 test('the fonts and the touch target are constants of every platform', async () => {
   const files = await outputs(TOKENS);
   const constants = {
-    'SchussTheme.swift': [
+    'SchussTokens.swift': [
       '    public static let fontText = "Archivo"',
       '    public static let fontDigits = "Schuss Mono"',
       '    public static let touchTarget: CGFloat = 56',
     ],
-    'SchussTheme.kt': ['    val fontText = "Archivo"', '    val fontDigits = "Schuss Mono"', '    val touchTarget = 56.dp'],
+    'SchussTokens.kt': ['    val fontText = "Archivo"', '    val fontDigits = "Schuss Mono"', '    val touchTarget = 56.dp'],
   };
   for (const [name, lines] of Object.entries(constants)) {
     const text = files.get(name);
@@ -319,8 +342,8 @@ test('--check passes on a fresh build, and names each stale, missing and extra f
   const dir = temporary();
   await run([dir]);
   assert.deepEqual(await run(['--check', dir]), { code: 0, out: [`${dir} is what the build writes`] });
-  writeFileSync(join(dir, 'SchussTheme.kt'), `${readFileSync(join(dir, 'SchussTheme.kt'), 'utf8')}\n`);
-  rmSync(join(dir, 'SchussTheme.swift'));
+  writeFileSync(join(dir, 'SchussTokens.kt'), `${readFileSync(join(dir, 'SchussTokens.kt'), 'utf8')}\n`);
+  rmSync(join(dir, 'SchussTokens.swift'));
   // Unix lists a directory in the byte order of UTF-8, U+FFFD before U+1F600; the check sorts
   // the names as JavaScript does, U+1F600 first, so that its report is the same everywhere.
   writeFileSync(join(dir, '\uFFFD.css'), '');
@@ -329,8 +352,8 @@ test('--check passes on a fresh build, and names each stale, missing and extra f
     code: 1,
     out: [
       `error: ${dir} is not what the build writes:\n` +
-        'SchussTheme.swift: missing\n' +
-        'SchussTheme.kt: not what the build writes\n' +
+        'SchussTokens.swift: missing\n' +
+        'SchussTokens.kt: not what the build writes\n' +
         '\u{1F600}.css: not written by the build\n' +
         '\uFFFD.css: not written by the build\n' +
         'Run `npm --prefix design run build`.',
