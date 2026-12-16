@@ -139,16 +139,16 @@ public struct SchussTextStyle: Sendable {
 /// The tokens of the identity. Givre is the default theme.
 public enum SchussTokens {
     public static let fontText = "Archivo"
-    public static let fontDigits = "Atkinson Hyperlegible Mono"
+    public static let fontDigits = "Schuss Mono"
     public static let touchTarget: CGFloat = 56
-    public static let typeDisplay = SchussTextStyle(family: "Atkinson Hyperlegible Mono", size: 112, relativeTo: .largeTitle, lineHeight: 0.95, weight: 600, width: 100, tracking: -0.02, monospacedDigit: true)
+    public static let typeDisplay = SchussTextStyle(family: "Schuss Mono", size: 112, relativeTo: .largeTitle, lineHeight: 0.95, weight: 600, width: 100, tracking: -0.02, monospacedDigit: true)
     public static let typeTitle = SchussTextStyle(family: "Archivo", size: 36, relativeTo: .largeTitle, lineHeight: 1.02, weight: 800, width: 75, tracking: -0.005, monospacedDigit: false)
-    public static let typeFigure = SchussTextStyle(family: "Atkinson Hyperlegible Mono", size: 28, relativeTo: .title, lineHeight: 1, weight: 600, width: 100, tracking: 0, monospacedDigit: true)
+    public static let typeFigure = SchussTextStyle(family: "Schuss Mono", size: 28, relativeTo: .title, lineHeight: 1, weight: 600, width: 100, tracking: 0, monospacedDigit: true)
     public static let typeHeading = SchussTextStyle(family: "Archivo", size: 25, relativeTo: .title2, lineHeight: 1, weight: 800, width: 75, tracking: -0.005, monospacedDigit: false)
     public static let typeHeadline = SchussTextStyle(family: "Archivo", size: 19, relativeTo: .title3, lineHeight: 1.3, weight: 800, width: 100, tracking: 0, monospacedDigit: false)
     public static let typeButton = SchussTextStyle(family: "Archivo", size: 18, relativeTo: .headline, lineHeight: 1.3, weight: 700, width: 100, tracking: 0, monospacedDigit: false)
     public static let typeBody = SchussTextStyle(family: "Archivo", size: 17, relativeTo: .body, lineHeight: 1.3, weight: 400, width: 100, tracking: 0, monospacedDigit: false)
-    public static let typeBodyFigure = SchussTextStyle(family: "Atkinson Hyperlegible Mono", size: 17, relativeTo: .body, lineHeight: 1.3, weight: 600, width: 100, tracking: 0, monospacedDigit: true)
+    public static let typeBodyFigure = SchussTextStyle(family: "Schuss Mono", size: 17, relativeTo: .body, lineHeight: 1.3, weight: 600, width: 100, tracking: 0, monospacedDigit: true)
     public static let typeCallout = SchussTextStyle(family: "Archivo", size: 15, relativeTo: .subheadline, lineHeight: 1.3, weight: 400, width: 100, tracking: 0, monospacedDigit: false)
     public static let typeLabel = SchussTextStyle(family: "Archivo", size: 14, relativeTo: .subheadline, lineHeight: 1.2, weight: 700, width: 100, tracking: 0, monospacedDigit: false)
     public static let typeCaption = SchussTextStyle(family: "Archivo", size: 13, relativeTo: .footnote, lineHeight: 1.3, weight: 400, width: 100, tracking: 0, monospacedDigit: false)

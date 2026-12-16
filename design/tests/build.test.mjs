@@ -120,7 +120,7 @@ test('the web theme: Givre by default, Poudreuse by data-theme, dark by the devi
     '',
     ':root {',
     '  --schuss-font-text: "Archivo", system-ui, sans-serif;',
-    '  --schuss-font-digits: "Atkinson Hyperlegible Mono", ui-monospace, monospace;',
+    '  --schuss-font-digits: "Schuss Mono", "Atkinson Hyperlegible Mono", ui-monospace, monospace;',
     '  --schuss-touch-target: 56px;',
     '}',
     '',
@@ -180,7 +180,7 @@ test('the web theme gives the root the palette of its theme and scheme, in all 3
         const own = palette(theme === 'poudreuse' ? 'poudreuse' : 'givre', ['light', 'dark'].includes(scheme) ? scheme : device);
         const expected = [
           ['--schuss-font-text', '"Archivo", system-ui, sans-serif'],
-          ['--schuss-font-digits', '"Atkinson Hyperlegible Mono", ui-monospace, monospace'],
+          ['--schuss-font-digits', '"Schuss Mono", "Atkinson Hyperlegible Mono", ui-monospace, monospace'],
           ['--schuss-touch-target', '56px'],
           ['color-scheme', ['light', 'dark'].includes(scheme) ? scheme : device],
           ...own.map(([name, hex]) => [`--schuss-${kebab(name)}`, hex.toLowerCase()]),
@@ -291,22 +291,23 @@ test('a SwiftUI app can make a palette of its own: SchussPalette has a public in
 });
 
 test('the fonts and the touch target are constants of every platform', async () => {
-  // Decision 0001: Archivo for the text, Atkinson Hyperlegible Mono for the figures, both under the
-  // SIL Open Font License 1.1. The apps carry the fonts; the web falls back on the fonts of the
-  // device, a monospace one for the figures.
+  // Decision 0001: Archivo for the text; for the figures, Schuss Mono, Atkinson Hyperlegible Mono
+  // with the 8 of variant A2, not built yet, and Atkinson Hyperlegible Mono until it is; all under
+  // the SIL Open Font License 1.1. The apps carry the fonts and name the first; the web falls back
+  // on the next ones, then on the fonts of the device, a monospace one for the figures.
   const files = await outputs(TOKENS);
   const constants = {
     'schuss-theme.css': [
       '  --schuss-font-text: "Archivo", system-ui, sans-serif;',
-      '  --schuss-font-digits: "Atkinson Hyperlegible Mono", ui-monospace, monospace;',
+      '  --schuss-font-digits: "Schuss Mono", "Atkinson Hyperlegible Mono", ui-monospace, monospace;',
       '  --schuss-touch-target: 56px;',
     ],
     'SchussTokens.swift': [
       '    public static let fontText = "Archivo"',
-      '    public static let fontDigits = "Atkinson Hyperlegible Mono"',
+      '    public static let fontDigits = "Schuss Mono"',
       '    public static let touchTarget: CGFloat = 56',
     ],
-    'SchussTokens.kt': ['    val fontText = "Archivo"', '    val fontDigits = "Atkinson Hyperlegible Mono"', '    val touchTarget = 56.dp'],
+    'SchussTokens.kt': ['    val fontText = "Archivo"', '    val fontDigits = "Schuss Mono"', '    val touchTarget = 56.dp'],
   };
   for (const [name, lines] of Object.entries(constants)) {
     const text = files.get(name);
@@ -330,7 +331,7 @@ test('the type scale, the spacing and the radii are constants of every platform'
     '--schuss-type-title-width: 75%;',
     '--schuss-type-title-tracking: -0.005em;',
     '--schuss-type-title-numeric: normal;',
-    '--schuss-type-display-family: "Atkinson Hyperlegible Mono", ui-monospace, monospace;',
+    '--schuss-type-display-family: "Schuss Mono", "Atkinson Hyperlegible Mono", ui-monospace, monospace;',
     '--schuss-type-body-size: 1.0625rem;',
     '--schuss-type-body-figure-size: 1.0625rem;',
     '--schuss-type-body-figure-numeric: tabular-nums;',
@@ -356,7 +357,7 @@ test('the type scale, the spacing and the radii are constants of every platform'
   for (const line of [
     'public struct SchussTextStyle: Sendable {',
     '    public static let typeTitle = SchussTextStyle(family: "Archivo", size: 36, relativeTo: .largeTitle, lineHeight: 1.02, weight: 800, width: 75, tracking: -0.005, monospacedDigit: false)',
-    '    public static let typeBodyFigure = SchussTextStyle(family: "Atkinson Hyperlegible Mono", size: 17, relativeTo: .body, lineHeight: 1.3, weight: 600, width: 100, tracking: 0, monospacedDigit: true)',
+    '    public static let typeBodyFigure = SchussTextStyle(family: "Schuss Mono", size: 17, relativeTo: .body, lineHeight: 1.3, weight: 600, width: 100, tracking: 0, monospacedDigit: true)',
     '    public static let typeMapLabel = SchussTextStyle(family: "Archivo", size: 11.5, relativeTo: .caption2, lineHeight: 1.3, weight: 700, width: 100, tracking: 0, monospacedDigit: false)',
     '    public static let spaceXxxxl: CGFloat = 48',
     '    public static let spaceXl: CGFloat = 20',
@@ -378,7 +379,7 @@ test('the type scale, the spacing and the radii are constants of every platform'
     'data class SchussTextStyle(',
     '    val fontFeatureSettings: String?,',
     '    val typeTitle = SchussTextStyle(family = "Archivo", size = 36.sp, lineHeight = 1.02.em, weight = FontWeight(800), width = 75f, tracking = (-0.005).em, fontFeatureSettings = null)',
-    '    val typeBodyFigure = SchussTextStyle(family = "Atkinson Hyperlegible Mono", size = 17.sp, lineHeight = 1.3.em, weight = FontWeight(600), width = 100f, tracking = 0.em, fontFeatureSettings = "tnum")',
+    '    val typeBodyFigure = SchussTextStyle(family = "Schuss Mono", size = 17.sp, lineHeight = 1.3.em, weight = FontWeight(600), width = 100f, tracking = 0.em, fontFeatureSettings = "tnum")',
     '    val typeMapLabel = SchussTextStyle(family = "Archivo", size = 11.5.sp, lineHeight = 1.3.em, weight = FontWeight(700), width = 100f, tracking = 0.em, fontFeatureSettings = null)',
     '    val spaceXxxxl = 48.dp',
     '    val spaceXl = 20.dp',

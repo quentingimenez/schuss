@@ -58,16 +58,16 @@ data class SchussTextStyle(
 /** The tokens of the identity. Givre is the default theme. */
 object SchussTokens {
     val fontText = "Archivo"
-    val fontDigits = "Atkinson Hyperlegible Mono"
+    val fontDigits = "Schuss Mono"
     val touchTarget = 56.dp
-    val typeDisplay = SchussTextStyle(family = "Atkinson Hyperlegible Mono", size = 112.sp, lineHeight = 0.95.em, weight = FontWeight(600), width = 100f, tracking = (-0.02).em, fontFeatureSettings = "tnum")
+    val typeDisplay = SchussTextStyle(family = "Schuss Mono", size = 112.sp, lineHeight = 0.95.em, weight = FontWeight(600), width = 100f, tracking = (-0.02).em, fontFeatureSettings = "tnum")
     val typeTitle = SchussTextStyle(family = "Archivo", size = 36.sp, lineHeight = 1.02.em, weight = FontWeight(800), width = 75f, tracking = (-0.005).em, fontFeatureSettings = null)
-    val typeFigure = SchussTextStyle(family = "Atkinson Hyperlegible Mono", size = 28.sp, lineHeight = 1.em, weight = FontWeight(600), width = 100f, tracking = 0.em, fontFeatureSettings = "tnum")
+    val typeFigure = SchussTextStyle(family = "Schuss Mono", size = 28.sp, lineHeight = 1.em, weight = FontWeight(600), width = 100f, tracking = 0.em, fontFeatureSettings = "tnum")
     val typeHeading = SchussTextStyle(family = "Archivo", size = 25.sp, lineHeight = 1.em, weight = FontWeight(800), width = 75f, tracking = (-0.005).em, fontFeatureSettings = null)
     val typeHeadline = SchussTextStyle(family = "Archivo", size = 19.sp, lineHeight = 1.3.em, weight = FontWeight(800), width = 100f, tracking = 0.em, fontFeatureSettings = null)
     val typeButton = SchussTextStyle(family = "Archivo", size = 18.sp, lineHeight = 1.3.em, weight = FontWeight(700), width = 100f, tracking = 0.em, fontFeatureSettings = null)
     val typeBody = SchussTextStyle(family = "Archivo", size = 17.sp, lineHeight = 1.3.em, weight = FontWeight(400), width = 100f, tracking = 0.em, fontFeatureSettings = null)
-    val typeBodyFigure = SchussTextStyle(family = "Atkinson Hyperlegible Mono", size = 17.sp, lineHeight = 1.3.em, weight = FontWeight(600), width = 100f, tracking = 0.em, fontFeatureSettings = "tnum")
+    val typeBodyFigure = SchussTextStyle(family = "Schuss Mono", size = 17.sp, lineHeight = 1.3.em, weight = FontWeight(600), width = 100f, tracking = 0.em, fontFeatureSettings = "tnum")
     val typeCallout = SchussTextStyle(family = "Archivo", size = 15.sp, lineHeight = 1.3.em, weight = FontWeight(400), width = 100f, tracking = 0.em, fontFeatureSettings = null)
     val typeLabel = SchussTextStyle(family = "Archivo", size = 14.sp, lineHeight = 1.2.em, weight = FontWeight(700), width = 100f, tracking = 0.em, fontFeatureSettings = null)
     val typeCaption = SchussTextStyle(family = "Archivo", size = 13.sp, lineHeight = 1.3.em, weight = FontWeight(400), width = 100f, tracking = 0.em, fontFeatureSettings = null)

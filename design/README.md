@@ -25,10 +25,11 @@ Le test de contraste ([`checks.json`](checks.json)) mesure chaque paire de la pl
 quatre palettes, et l'écart entre l'accent et chaque piste en daltonisme simulé.
 
 Les mêmes fichiers donnent les constantes de mise en page, les mêmes sur chaque plateforme :
-- les polices `font` : Archivo pour le texte, Atkinson Hyperlegible Mono pour les chiffres
-  (toutes deux sous SIL Open Font License 1.1), en attendant la police de Schuss au 8 équilibré
-  de la décision 0001. Le web reçoit aussi les polices de l'appareil où se replier
-  (`ui-monospace` pour les chiffres) ; les apps embarquent les polices ;
+- les polices `font` : Archivo pour le texte ; pour les chiffres, Schuss Mono, la police de la
+  décision 0001 (Atkinson Hyperlegible Mono au 8 de la variante A2), pas encore construite, puis
+  Atkinson Hyperlegible Mono en attendant (toutes sous SIL Open Font License 1.1). Le web reçoit
+  la liste entière, les polices de l'appareil en dernier (`ui-monospace` pour les chiffres) ; les
+  apps embarquent les polices et nomment la première ;
 - l'échelle de texte `type` : douze rôles (`display`, `title`, `figure`, `heading`,
   `headline`, `button`, `body`, `bodyFigure`, `callout`, `label`, `caption`, `mapLabel`),
   chacun avec sa famille, sa taille, son interligne, sa graisse, sa largeur (l'axe `wdth`
