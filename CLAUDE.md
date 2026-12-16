@@ -12,15 +12,16 @@ l'utilisateur dans la demande en cours l'emporte.
 ## État du projet
 
 **Jalon 0, vague 0 en cours.** En place : `ci-gate`, commitlint, `cargo xtask verify` (Rust,
-scripts du dépôt, workflows, audit npm, design, `--mutants`), la CI Rust, l'étape et la
+scripts du dépôt, workflows, audit npm, design, web, `--mutants`), la CI Rust, l'étape et la
 nightly du fuzz (`fuzz-check`, `nightly.yml`), le devcontainer, et les
 contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
 l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
 ([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Les couloirs core
 ([`core/CLAUDE.md`](core/CLAUDE.md)), pipeline ([`pipeline/CLAUDE.md`](pipeline/CLAUDE.md)),
-ffi ([`ffi/CLAUDE.md`](ffi/CLAUDE.md), avec `ffi.yml`) et design
+ffi ([`ffi/CLAUDE.md`](ffi/CLAUDE.md), avec `ffi.yml`), design
 ([`design/CLAUDE.md`](design/CLAUDE.md), avec `design.yml` : jetons, `design/dist/` et test de
-contraste) sont ouverts. Pas encore : les autres couloirs et le code de l'app.
+contraste) et web ([`web/CLAUDE.md`](web/CLAUDE.md), avec `web.yml` : la coquille de l'app,
+Vitest, Playwright et axe) sont ouverts. Pas encore : android, ios, et la carte de l'app.
 Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a pas lancé.
 
 ## Où trouver quoi

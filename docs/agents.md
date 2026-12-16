@@ -185,7 +185,10 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
   - Rust : fmt, clippy `-D warnings`, nextest, doctests, graines du fuzz, `cargo deny` et
     `cargo audit` bloquants (avec des exceptions identiques dans les deux), les mêmes contrôles
     dans chaque workspace de fuzz (`fuzz-check`), un job MSRV, et la mutation du diff ;
-  - web : types, Vitest, Stryker sur le diff, build, Playwright ; Bombadil en avertissement ;
+  - web (`web.yml`) : format, lint avec les types, types, Vitest, build, Playwright avec axe,
+    l'audit npm de son lockfile, et sur une PR, Stryker sur le diff
+    ([décision 0011](decisions/0011-couloir-web.md)) ; Bombadil, en avertissement, à la
+    vague 1 ;
   - Android : `./gradlew verify`, puis :
     - Pitest sur `android/core`, avec tuer ou justifier ;
     - l'émulateur sur la version la plus ancienne prise en charge et une récente ;
