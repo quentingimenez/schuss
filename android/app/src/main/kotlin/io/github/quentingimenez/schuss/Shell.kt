@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -25,14 +26,12 @@ import io.github.quentingimenez.schuss.design.SchussPalette
 const val SHELL = "shell"
 
 /**
- * The shell of the app: its name, its status and the version of its Rust core, in [palette]. The
- * map comes with wave 1.
+ * The shell of the app, in [palette]: its name, its status and [version], the version of its Rust
+ * core, each in its text of strings/fr.json. The map comes with wave 1.
  */
 @Composable
 fun Shell(
     palette: SchussPalette,
-    title: String,
-    status: String,
     version: String,
 ) {
     Column(
@@ -47,17 +46,17 @@ fun Shell(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BasicText(
-            text = title,
+            text = stringResource(R.string.app_name),
             modifier = Modifier.semantics { heading() },
             style = TextStyle(color = palette.text, fontSize = 32.sp, fontWeight = FontWeight.Bold),
         )
         BasicText(
-            text = status,
+            text = stringResource(R.string.map_loading),
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = TextStyle(color = palette.text2, fontSize = 16.sp),
         )
         BasicText(
-            text = version,
+            text = stringResource(R.string.app_version, version),
             style = TextStyle(color = palette.text2, fontSize = 14.sp),
         )
     }

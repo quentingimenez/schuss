@@ -1,6 +1,5 @@
 package io.github.quentingimenez.schuss
 
-import androidx.compose.ui.res.stringResource
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import io.github.quentingimenez.schuss.design.SchussPalette
@@ -17,8 +16,6 @@ class ShellScreenshotTest {
         paparazzi.snapshot {
             Shell(
                 palette = palette,
-                title = stringResource(R.string.app_name),
-                status = stringResource(R.string.map_loading),
                 version = "0.0.0",
             )
         }

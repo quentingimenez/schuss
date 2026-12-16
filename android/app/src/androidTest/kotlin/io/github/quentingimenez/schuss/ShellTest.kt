@@ -32,7 +32,9 @@ class ShellTest {
     fun showsTheNameOfTheAppItsStatusAndTheVersionOfTheRustCore() {
         compose.onNodeWithText(compose.activity.getString(R.string.app_name)).assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.map_loading)).assertIsDisplayed()
-        compose.onNodeWithText(coreVersion()).assertIsDisplayed()
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.app_version, coreVersion()))
+            .assertIsDisplayed()
     }
 
     @Test
