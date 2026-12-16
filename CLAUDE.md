@@ -38,7 +38,9 @@ qu'une étape existante n'a pas lancé.
 ## Couloirs : un dossier, un seul propriétaire
 
 Deux agents n'écrivent jamais dans les mêmes fichiers. Écris seulement dans les dossiers de ton
-couloir. Tout le reste se lit sans y toucher.
+couloir. Tout le reste se lit sans y toucher, avec une seule exception : `Cargo.lock`, que cargo
+change quand un couloir Rust ajoute une dépendance
+([décision 0006](docs/decisions/0006-ouverture-des-couloirs.md)).
 
 | Couloir | Dossiers qu'il possède | Ce qu'il lit sans y toucher |
 |---|---|---|
@@ -48,9 +50,12 @@ couloir. Tout le reste se lit sans y toucher.
 | ios, android, web | `ios/`, `android/`, `web/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/` |
 | design | `design/`, `style/` | `docs/identite.md` |
 | backend (J5) | `backend/` | `contracts/api.openapi.yaml` |
-| orchestrateur | `contracts/`, `fixtures/`, `strings/`, `docs/`, `.github/`, `xtask/`, `.devcontainer/`, les `CLAUDE.md` | tout |
+| orchestrateur | `contracts/`, `fixtures/`, `strings/`, `docs/`, `.github/`, `xtask/`, `.devcontainer/`, `scripts/`, les fichiers de la racine, les `CLAUDE.md` | tout |
 
-Chaque couloir aura son propre `CLAUDE.md` (`ios/CLAUDE.md`…), qui complète celui-ci.
+L'orchestrateur ouvre chaque couloir avant sa première tâche : son squelette, ses étapes de CI,
+ses outils dans l'image Coder et son propre `CLAUDE.md` (`core/CLAUDE.md`…), qui complète
+celui-ci. S'il te manque un outil, une étape ou une exception d'audit, arrête-toi et demande-le :
+l'orchestrateur l'ajoute sur `main`, puis tu rebases.
 
 ## Les contrats
 
@@ -98,7 +103,8 @@ Le détail est dans [docs/verification.md](docs/verification.md).
   - tester le harnais à la place du produit ;
   - ajouter un test que la CI ne lance pas, sans le dire.
 - Un kill probabiliste n'est pas un kill : épingle les valeurs frontières exactes.
-- Chaque mutant manqué est tué par un test, ou justifié dans `docs/verification.md`.
+- Chaque mutant manqué est tué par un test, ou justifié à côté du code, dans ton couloir
+  ([vérification](docs/verification.md#mutants-justifiés)).
 - Une suite se lance une seule fois, avec la sortie redirigée dans un log. Lis le vrai code de
   sortie.
 - La section `## Tests` de la PR n'est jamais vide.
@@ -114,7 +120,8 @@ Le détail est dans [docs/verification.md](docs/verification.md).
 - Ne touche jamais une branche que tu n'as pas créée (celles de WardenPro en particulier).
 - Un ticket assigné à un humain n'est jamais confié à un agent.
 - N'active jamais Auto-fix sur une PR.
-- PR de 400 lignes de diff au plus.
+- PR de 400 lignes de diff au plus, sans compter les fichiers générés (lockfiles, wrapper et
+  métadonnées de Gradle, `project.pbxproj`).
 
 ## Sécurité et vie privée
 

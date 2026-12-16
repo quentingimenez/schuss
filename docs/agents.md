@@ -14,7 +14,10 @@ La rigueur de test est dans [vérification](verification.md).
 - **L'orchestrateur** (la session principale) :
   - il tient le plan, écrit les contrats, les specs et les fiches de tâche ;
   - il lance les vagues, relit, intègre et merge ;
-  - il ne code pas les fonctionnalités, et il est le seul à écrire dans les fichiers partagés.
+  - il ne code pas les fonctionnalités, et il est le seul à écrire dans les fichiers partagés :
+    contrats, CI, `xtask/`, image Coder, `scripts/` et fichiers de la racine ;
+  - il ouvre chaque couloir avant sa première tâche, lui-même ou par un seul agent à la fois
+    ([décision 0006](decisions/0006-ouverture-des-couloirs.md)).
 - **Un agent testeur par tâche** : avant l'implémentation, il écrit les tests rouges à partir
   de la spec, sur la branche de la tâche.
 - **Un agent d'implémentation par tâche** : il travaille dans son propre worktree, sur la
@@ -36,6 +39,13 @@ La rigueur de test est dans [vérification](verification.md).
 
 Deux agents n'écrivent jamais dans les mêmes fichiers. La table des couloirs, avec les dossiers
 que chacun possède et ceux qu'il lit sans y toucher, est dans [CLAUDE.md](../CLAUDE.md#couloirs--un-dossier-un-seul-propriétaire).
+
+Chaque couloir s'ouvre par une PR de l'orchestrateur, avant sa première tâche
+([décision 0006](decisions/0006-ouverture-des-couloirs.md)). Ensuite, une tâche n'écrit que
+dans son couloir. Seul `Cargo.lock` est partagé, et son conflit au rebase se règle comme le dit
+la décision. Une tâche à qui il manque un outil, une étape ou une exception d'audit s'arrête et
+le demande : l'orchestrateur l'ajoute sur `main` entre deux commandes dans Coder, puis la tâche
+rebase.
 
 ## Les contrats d'abord
 
@@ -65,7 +75,7 @@ de l'agent. La fiche donne :
 - les critères d'acceptation et les tests à écrire en premier ;
 - la commande de vérification : `projet run --copy <id> "…"`. Chaque agent a sa propre copie
   dans Coder, qui n'accepte qu'une commande à la fois par copie ;
-- la taille visée : une PR de 400 lignes de diff au plus.
+- la taille visée : une PR de 400 lignes de diff au plus, sans compter les fichiers générés.
 
 Le rapport de fin va dans la description de la PR (modèle de PR). Il est court et suit un format
 fixe :
@@ -149,8 +159,10 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
 
 ## Une CI stricte et rapide
 
-- **Le parallélisme** : un workflow par couloir, filtré par chemins, et tous les jobs partent en
-  même temps. Un changement dans `contracts/` ou `fixtures/` relance tous les couloirs.
+- **Le parallélisme** : un workflow par chaîne d'outils, filtré par chemins, et tous les jobs
+  partent en même temps. `rust.yml` suit tous les crates du workspace (core, pipeline, ffi,
+  wasm) ; ffi (bindgen et wasm), design, web, android et ios ont chacun le leur. Un changement
+  dans `contracts/` ou `fixtures/` relance tous les couloirs.
 - **Un seul contrôle exigé, `ci-gate`**, repris tel quel de LiveChat :
   - il attend tous les contrôles réellement créés pour le dernier commit de la PR, et ne passe
     que s'ils sont tous terminés et verts ;
@@ -201,8 +213,10 @@ La file d'attente de merge de GitHub n'existe que pour les dépôts d'une organi
   suit l'ordre contrats → core → ffi → apps, les couloirs rapides d'abord et iOS en dernier.
   Pour chaque PR, il rebase la branche sur `main`, attend `ci-gate`, puis merge par commit de
   merge.
-- Les couloirs ne partagent aucun fichier, donc ces mises à jour se font sans conflit. Avec les
-  caches et le filtrage par couloir, chaque relance ne prend que quelques minutes.
+- Les couloirs ne partagent qu'un fichier, `Cargo.lock`, dont le conflit se règle comme le dit
+  la [décision 0006](decisions/0006-ouverture-des-couloirs.md) ; le reste se met à jour sans
+  conflit. Avec les caches et le filtrage par couloir, chaque relance ne prend que quelques
+  minutes.
 - Si cette file manuelle devient le goulot, on pourra déplacer le dépôt dans une organisation
   gratuite pour avoir la file d'attente de merge.
 

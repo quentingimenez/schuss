@@ -20,7 +20,8 @@ Closes #
 ## Vérification
 
 <!-- `cargo xtask verify` and `cargo xtask verify --mutants` results, run in Coder, on which commit.
-     Each missed mutant: killed by a test, or justified in docs/verification.md. -->
+     Each missed mutant: killed by a test, or justified next to the code in its lane
+     (decision 0006); for xtask/ and scripts/, in docs/verification.md. -->
 
 ## Pas vérifié
 
