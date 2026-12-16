@@ -8,8 +8,9 @@
 //
 // Rules:
 // - the gate's own check is left out (it would wait for itself);
-// - the sentinel check (`repo checks`) must be present: that workflow runs on every PR, so it
-//   proves the CI check runs were created;
+// - the sentinel check (`repo checks (<base>)`) must be present: that workflow runs on every
+//   PR, so it proves the CI check runs were created, and its name carries the base branch they
+//   ran for;
 // - a completed check concluded `failure`, `cancelled`, `timed_out`, `action_required` or
 //   `stale` fails the gate; `success`, `neutral` and `skipped` pass;
 // - the gate waits for a stability window with no new check before concluding, so it does not

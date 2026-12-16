@@ -167,6 +167,10 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
   - il attend tous les contrôles réellement créés pour le dernier commit de la PR, et ne passe
     que s'ils sont tous terminés et verts ;
   - un couloir non lancé ne bloque donc pas le merge ;
+  - il attend aussi la sentinelle `repo checks (<base>)` de la base actuelle de la PR. Les
+    contrôles d'une PR empilée sont calculés pour son ancienne base : quand elle passe sur
+    `main` sans nouveau commit, ils ne comptent plus. Ferme puis rouvre la PR, ou pousse : toute
+    la CI repart pour `main` ;
   - ses scripts de décision viennent de la branche de base, jamais de la PR ;
   - ils sont eux-mêmes testés par `node --test`.
 - **Les jobs** :

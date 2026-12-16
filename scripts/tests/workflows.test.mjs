@@ -20,12 +20,26 @@ function filesNaming(name) {
     .sort();
 }
 
+// The sentinel names the branch its run was for, and the gate waits for the one of the current
+// base of the PR: after a change of base, the checks of the old one do not count.
+const BASE_OF_RUN = '${{ github.base_ref || github.ref_name }}';
+const BASE_OF_PR = '${{ github.event.pull_request.base.ref }}';
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 test('only the gate workflow runs a check named ci-gate', () => {
   assert.deepEqual(filesNaming('ci-gate'), ['ci-gate.yml']);
 });
 
 test('only the repository workflow runs the sentinel check', () => {
-  assert.deepEqual(filesNaming('repo checks'), ['repo.yml']);
+  assert.deepEqual(filesNaming(`repo checks \\(${escape(BASE_OF_RUN)}\\)`), ['repo.yml']);
+});
+
+test('the gate waits for the sentinel of the current base of the PR', () => {
+  const gate = readFileSync(`${WORKFLOWS}ci-gate.yml`, 'utf8');
+  const sentinels = [...gate.matchAll(/^[ \t]+GATE_SENTINEL:[ \t]*(.*)$/gm)].map((match) => match[1]);
+  assert.deepEqual(sentinels, [`"repo checks (${BASE_OF_PR})"`]);
+  const repo = readFileSync(`${WORKFLOWS}repo.yml`, 'utf8');
+  assert.match(repo, new RegExp(`^    name: repo checks \\(${escape(BASE_OF_RUN)}\\)$`, 'm'));
 });
 
 test('the gate checks out its scripts from the base branch only', () => {
