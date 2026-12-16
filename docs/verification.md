@@ -106,8 +106,10 @@ Comme dans LiveChat :
   `gate-mutation` (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate,
   l'audit npm et le garde-fou des fixtures dorées), `design-mutation`
   (`npm --prefix design run test:mutation`, Stryker sur tout le JavaScript de `design/`) et
-  `web-mutation` (`npm --prefix web run test:mutation`, Stryker sur les lignes de `web/src`
-  changées depuis la même base ; sans ligne changée, il passe et le dit). Un
+  `web-mutation` (`npm --prefix web run test:mutation`, Stryker sur les lignes de `web/src` et
+  des scripts de `web/scripts` changées depuis la même base ; sa ligne donne le nombre de mutants
+  testés, `PASS web-mutation (35 mutants tested)`, ou `(nothing to mutate)` sans ligne
+  changée, et une fin qui ne dit ni l'un ni l'autre échoue). Un
   fichier `.rs` non suivi par Git échappe à `git diff` : l'étape échoue alors en le nommant,
   d'où le `git add -N .` d'avant.
 - La ligne de l'étape `mutants` donne le nombre de mutants testés, lu dans le résumé de
@@ -173,7 +175,7 @@ Les étapes en place :
 | web-format, web-lint, web-types | `npm --prefix web run format:check` (Prettier), `run lint` (ESLint avec les types, 0 avertissement), `run typecheck` (`tsc`) | `web.yml` |
 | web-tests | `npm --prefix web test` : Vitest, sous jsdom, avec fast-check ([décision 0011](decisions/0011-couloir-web.md)) | `web.yml` |
 | web-build | `npm --prefix web run build` : `vite build` | `web.yml` |
-| web-e2e | `npm --prefix web run e2e` : Playwright sur l'app construite, servie par `vite preview` sur 127.0.0.1, sur ordinateur et sur mobile, en clair et en sombre, avec axe | `web.yml` |
+| web-e2e | `npm --prefix web run e2e` : `web/scripts/e2e.mjs` construit l'app (un build raté arrête l'étape), puis Playwright la teste, servie par `vite preview` sur un port libre de 127.0.0.1 propre à chaque lancement, sur ordinateur et sur mobile, en clair et en sombre, avec axe | `web.yml` |
 | web-audit | `node scripts/ci/npm-audit.mjs web` : l'audit de `npm-audit` sur `web/package-lock.json` | `web.yml` |
 | web-mutation (`--mutants`) | `npm --prefix web run test:mutation` | `web.yml`, sur une PR |
 
