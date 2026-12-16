@@ -3,6 +3,14 @@
 
 use alloc::string::String;
 
+use crate::json::{self, Value};
+
+/// The `format` of every bundle.
+const FORMAT: &str = "schuss.bundle";
+
+/// The `format_version` that this core reads.
+const FORMAT_VERSION: u32 = 1;
+
 /// Why a bundle could not be read: `BundleError` of the API. The apps show the text
 /// `bundle.error.<variant in snake_case>` of `strings/fr.json`; `reason` is for the logs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,14 +100,50 @@ impl Resort {
 }
 
 /// Reads a resort bundle (`contracts/bundle.schema.json`, format 1) from the bytes of its JSON
-/// file. Not yet: it refuses every one.
+/// file, in the order of `contracts/README.md`: the JSON, its `format` and `format_version`, the
+/// schema, then the rules between fields. It stops at the first error.
 ///
 /// # Errors
 ///
-/// [`BundleError::Malformed`], whatever the bytes.
+/// [`BundleError::UnsupportedVersion`] for a Schuss bundle of another `format_version`, whatever
+/// the rest of its file says; [`BundleError::Malformed`] for anything else, until the schema is
+/// read.
 pub fn open_bundle(data: &[u8]) -> Result<Resort, BundleError> {
-    let _ = data;
-    Err(BundleError::Malformed {
-        reason: String::from("the core cannot read bundles yet"),
-    })
+    let malformed = |reason| BundleError::Malformed { reason };
+    let document = json::parse(data).map_err(malformed)?;
+    let found = format_version(&document).map_err(malformed)?;
+    if found != FORMAT_VERSION {
+        return Err(BundleError::UnsupportedVersion { found });
+    }
+    Err(malformed(String::from(
+        "the core cannot read the schema yet",
+    )))
+}
+
+/// The `format_version` of a document that is a Schuss bundle: steps 1 and 2 of the reading. The
+/// document is an object whose `format` is `schuss.bundle`, and its `format_version` an integer
+/// from 0 to 4 294 967 295 written with digits only.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "an integer from 0 to u32::MAX"
+)]
+fn format_version(document: &Value) -> Result<u32, String> {
+    let not_a_bundle = || String::from("not a Schuss bundle");
+    let Value::Object(members) = document else {
+        return Err(not_a_bundle());
+    };
+    if !matches!(members.get("format"), Some(Value::String(format)) if format == FORMAT) {
+        return Err(not_a_bundle());
+    }
+    match members.get("format_version") {
+        Some(Value::Number(number))
+            if number.integer && (0.0..=f64::from(u32::MAX)).contains(&number.value) =>
+        {
+            Ok(number.value as u32)
+        }
+        _ => Err(String::from(
+            "format_version is not an integer from 0 to 4294967295, written with digits only",
+        )),
+    }
 }

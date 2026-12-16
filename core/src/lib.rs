@@ -21,6 +21,7 @@
 extern crate alloc;
 
 mod bundle;
+mod json;
 
 pub use bundle::{
     BoundingBox, BundleError, DifficultyConvention, Resort, ResortSummary, open_bundle,
