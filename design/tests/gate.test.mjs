@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import * as build from '../build.mjs';
 import { contrastRatio } from '../color.mjs';
 import { failures, gate, resolve } from '../gate.mjs';
 
@@ -59,6 +60,66 @@ test('a pair takes the colours of its palette, its level, and its schemes only',
   assert.equal(find('givre light', 'black run / its casing').length, 0);
   assert.equal(find('poudreuse dark', 'black run / its casing').length, 1);
   assert.equal(find('givre dark', 'accent / red run', 'tritanopia').length, 1);
+});
+
+test('each palette is held to the levels of docs/identite.md: AAA for map names and key figures', () => {
+  // docs/identite.md: "contrastes au moins WCAG AA partout, et AAA pour les noms sur la carte et
+  // les chiffres clés"; the board adds 3:1 (WCAG 1.4.11) for a run line on the relief. In dark,
+  // the black run is seen through its light casing.
+  assert.deepEqual(CHECKS.levels, { AA: 4.5, AAA: 7, graphic: 3 });
+  const AAA = [
+    'banner distance / banner',
+    'key figures / bg',
+    'key figures / card',
+    'map label / map base',
+    'map label / shaded relief',
+    'map label / lit relief',
+    'map label / halo',
+    'altitude / map base',
+    'altitude / shaded relief',
+    'altitude / lit relief',
+  ];
+  const counts = { light: { AA: 15, AAA: 10, graphic: 8 }, dark: { AA: 16, AAA: 10, graphic: 7 } };
+  const results = gate(TOKENS, CHECKS);
+  for (const palette of PALETTES) {
+    const own = results.filter((result) => result.palette === palette && result.vision === undefined);
+    const count = (level) => own.filter((result) => result.level === level).length;
+    const scheme = palette.split(' ')[1];
+    assert.deepEqual({ AA: count('AA'), AAA: count('AAA'), graphic: count('graphic') }, counts[scheme], palette);
+    assert.deepEqual(own.filter((result) => result.level === 'AAA').map((result) => result.pair), AAA, palette);
+  }
+  // The accent stays apart from every run colour, for a colour-blind skier too.
+  assert.deepEqual([CHECKS.deltaE.min, CHECKS.deltaE.visions], [20, ['normal', 'deuteranopia', 'protanopia', 'tritanopia']]);
+});
+
+test('a pair names the colours of the palette it is measured in, never a given theme or scheme', () => {
+  const shape = /^\{color\.(\$theme\.\$scheme|run\.\$scheme|sos\.\$scheme|banner)\.[A-Za-z0-9]+\}$/;
+  const references = [
+    ...CHECKS.contrast.flatMap(({ fg, bg }) => [fg, bg]),
+    ...CHECKS.deltaE.pairs.flatMap(({ a, b }) => [a, b]),
+  ];
+  assert.ok(references.length >= 80, references.length);
+  for (const reference of references) assert.match(reference, shape);
+});
+
+test('the gate, the build and tokens.json know the same themes and schemes', () => {
+  const { THEMES, SCHEMES, SHARED } = build;
+  assert.deepEqual([CHECKS.themes, CHECKS.schemes], [THEMES, SCHEMES]);
+  const groups = (group) => Object.keys(group).filter((key) => !key.startsWith('$'));
+  assert.deepEqual(groups(TOKENS.color), [...THEMES, ...SHARED]);
+  for (const theme of THEMES) assert.deepEqual(groups(TOKENS.color[theme]), SCHEMES, theme);
+});
+
+test('a distance pair with schemes is measured in those schemes only', () => {
+  const pairs = [
+    { pair: 'accent / black run casing', a: '{color.$theme.$scheme.accent}', b: '{color.run.$scheme.casingBlack}', schemes: ['dark'] },
+    { pair: 'accent / green run', a: '{color.$theme.$scheme.accent}', b: '{color.run.$scheme.green}' },
+  ];
+  const results = gate(TOKENS, { ...CHECKS, contrast: [], deltaE: { ...CHECKS.deltaE, pairs } });
+  const measured = (pair) => [...new Set(results.filter((result) => result.pair === pair).map((result) => result.palette))];
+  assert.deepEqual(measured('accent / black run casing'), ['givre dark', 'poudreuse dark']);
+  assert.deepEqual(measured('accent / green run'), PALETTES);
+  assert.equal(results.length, 6 * 4);
 });
 
 test('an accent equal to a run colour fails, named with its palette and its value', () => {

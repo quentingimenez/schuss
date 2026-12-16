@@ -20,12 +20,14 @@ export function resolve(tokens, ref) {
   return value;
 }
 
-// Every measure of `checks` on `tokens`, each with the value it must reach.
+// Every measure of `checks` on `tokens`, each with the value it must reach. A pair with `schemes`
+// is measured in those schemes only.
 export function gate(tokens, checks) {
   const results = [];
   for (const theme of checks.themes) {
     for (const scheme of checks.schemes) {
       const palette = `${theme} ${scheme}`;
+      const within = (schemes) => schemes === undefined || schemes.includes(scheme);
       const colour = (pair, ref) => {
         try {
           return resolve(tokens, ref.replaceAll('$theme', theme).replaceAll('$scheme', scheme));
@@ -34,7 +36,7 @@ export function gate(tokens, checks) {
         }
       };
       for (const { pair, fg, bg, level, schemes } of checks.contrast) {
-        if (schemes !== undefined && !schemes.includes(scheme)) continue;
+        if (!within(schemes)) continue;
         if (!Object.hasOwn(checks.levels, level)) throw new Error(`${palette}: ${pair}: no level ${level}`);
         const required = checks.levels[level];
         const value = contrastRatio(colour(pair, fg), colour(pair, bg));
@@ -42,7 +44,8 @@ export function gate(tokens, checks) {
       }
       const { min, visions, pairs } = checks.deltaE;
       for (const vision of visions) {
-        for (const { pair, a, b } of pairs) {
+        for (const { pair, a, b, schemes } of pairs) {
+          if (!within(schemes)) continue;
           const value = deltaE(colour(pair, a), colour(pair, b), vision);
           results.push({ palette, pair, vision, value, required: min, pass: value >= min });
         }

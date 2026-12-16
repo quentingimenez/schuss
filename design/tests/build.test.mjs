@@ -160,6 +160,27 @@ test('a palette without a colour of the others fails the build, named', async ()
   });
 });
 
+test('a colour outside the themes and the shared groups fails the build, named', async () => {
+  // A palette is color.<theme>.<scheme>, with color.run.<scheme>, color.sos.<scheme> and
+  // color.banner; any other colour would be written as an extra field of every palette, or of none.
+  for (const path of [
+    'color.heureRose.light.bg',
+    'color.run.Dark.green',
+    'color.givre.bg',
+    'color.givre.light.map.base',
+    'color.banner.light.text',
+    'color.banner.night.deep.text',
+    'glow.run.light.halo',
+  ]) {
+    const tokens = structuredClone(TOKENS);
+    const keys = path.split('.');
+    const name = keys.pop();
+    const group = keys.reduce((parent, key) => (parent[key] ??= {}), tokens);
+    group[name] = { $type: 'color', $value: '#FF0000' };
+    await assert.rejects(outputs(tokens), { message: `${path}: a colour of no palette` }, path);
+  }
+});
+
 test('a token the build cannot write fails the build, named', async () => {
   const rem = structuredClone(TOKENS);
   rem.touchTarget.$value.unit = 'rem';
