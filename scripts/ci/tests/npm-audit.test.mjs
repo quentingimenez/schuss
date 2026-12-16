@@ -149,15 +149,26 @@ test('a report the script cannot read fails', () => {
     // A package rated moderate whose advisory npm only names: no advisory of that level.
     [
       { ...other, vulnerabilities: { minimatch: { ...other.vulnerabilities.minimatch, via: [GLOBPARTS] } } },
-      'npm audit rates minimatch moderate, but names no advisory of that level',
+      'npm audit rates minimatch moderate, but it reaches no advisory of moderate severity or more',
     ],
     [
       { ...other, vulnerabilities: { ...other.vulnerabilities, minimatch: { ...other.vulnerabilities.minimatch, via: [advisory(ESCAPE, 'low')] } } },
-      'npm audit rates @stryker-mutator/core moderate, but names no advisory of that level',
+      'npm audit rates @stryker-mutator/core moderate, but it reaches no advisory of moderate severity or more',
+    ],
+    // An allowed advisory of minimatch does not stand for another package's.
+    [
+      { ...other, vulnerabilities: { ...other.vulnerabilities, foo: { name: 'foo', severity: 'critical', via: ['GHSA-aaaa-bbbb-cccc'] } } },
+      'npm audit rates foo critical, but it reaches no advisory of moderate severity or more',
+      { [GLOBPARTS]: 'allowed for this test' },
+    ],
+    // Two packages that only name each other.
+    [
+      { ...other, vulnerabilities: { a: { name: 'a', severity: 'high', via: ['b'] }, b: { name: 'b', severity: 'high', via: ['a'] } } },
+      'npm audit rates a high, but it reaches no advisory of moderate severity or more',
     ],
   ];
-  for (const [printed, message] of cases) {
-    const { code, err } = audit(JSON.stringify(printed));
+  for (const [printed, message, allowed] of cases) {
+    const { code, err } = audit(JSON.stringify(printed), { allowed });
     assert.equal(code, 1, message);
     assert.deepEqual(err, [message]);
   }

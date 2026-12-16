@@ -458,11 +458,11 @@ mod tests {
     const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
     const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
 
-    /// The workflows that `verify` replays, by file name.
-    const REPLAYED: [(&str, &str); 3] = [
-        ("gate-mutation.yml", GATE_MUTATION_YML),
-        ("repo.yml", REPO_YML),
-        ("rust.yml", RUST_YML),
+    /// The workflows that `verify` replays, by file name: each one runs only its own stages.
+    const REPLAYED: [(&str, Workflow); 3] = [
+        ("gate-mutation.yml", Workflow::GateMutation),
+        ("repo.yml", Workflow::Repo),
+        ("rust.yml", Workflow::Rust),
     ];
 
     /// The workflows that `verify` does not replay, and why.
@@ -633,7 +633,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
     #[test]
     fn every_check_of_a_workflow_is_one_of_its_stages() {
-        for workflow in [Workflow::Rust, Workflow::Repo, Workflow::GateMutation] {
+        for (name, workflow) in REPLAYED {
             let mut replayed: Vec<Vec<String>> = every_stage()
                 .filter(|stage| {
                     stage.workflow == workflow || SHARED.contains(&(workflow, stage.name))
@@ -646,7 +646,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             for line in commands(workflow_text(workflow)) {
                 assert!(
                     replayed.contains(&line),
-                    "{workflow:?} runs {line:?}, which no stage of its own replays"
+                    "{name} runs {line:?}, which no stage of its own replays"
                 );
             }
         }
@@ -658,7 +658,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             mutants: true,
             ..Options::default()
         };
-        for workflow in [Workflow::Rust, Workflow::Repo, Workflow::GateMutation] {
+        for (name, workflow) in REPLAYED {
             let replayed: Vec<Vec<String>> = super::steps(mutants)
                 .filter_map(|step| match step {
                     super::Step::Stage(stage) if stage.workflow == workflow => {
@@ -672,17 +672,27 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 .into_iter()
                 .filter(|line| replayed.contains(line))
                 .collect();
+            assert_eq!(run, replayed, "{name} runs its stages in another order");
+        }
+    }
+
+    #[test]
+    fn each_replayed_file_is_the_text_of_its_workflow() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../.github/workflows");
+        for (name, replayed) in REPLAYED {
+            let text = std::fs::read_to_string(format!("{dir}/{name}")).unwrap();
             assert_eq!(
-                run, replayed,
-                "{workflow:?} runs its stages in another order"
+                text,
+                workflow_text(replayed),
+                "{name} is not the text of {replayed:?}"
             );
         }
     }
 
     #[test]
     fn the_workflows_hide_no_command_from_the_stages() {
-        for (name, text) in REPLAYED {
-            check_workflow(name, &workflow::read(text).unwrap());
+        for (name, replayed) in REPLAYED {
+            check_workflow(name, &workflow::read(workflow_text(replayed)).unwrap());
         }
     }
 
@@ -867,8 +877,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         found.sort();
         let mut known: Vec<&str> = REPLAYED
             .iter()
-            .chain(&NOT_REPLAYED)
             .map(|(name, _)| *name)
+            .chain(NOT_REPLAYED.iter().map(|(name, _)| *name))
             .collect();
         known.sort_unstable();
         assert_eq!(found, known);

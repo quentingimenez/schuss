@@ -51,13 +51,21 @@ export function advisories(report) {
       found.set(id, { id, severity: advisory.severity, name: advisory.name, title: advisory.title });
     }
   }
-  const list = [...found.values()];
-  // A package rated moderate or more, with no advisory of that level: a report misread.
-  const rated = Object.values(packages).find(({ severity }) => blocking(severity));
-  if (rated && !list.some(({ severity }) => blocking(severity))) {
-    throw new AuditError(`npm audit rates ${rated.name} ${rated.severity}, but names no advisory of that level`);
+  // Each package rated moderate or more reaches an advisory of that level, itself or through the
+  // packages it names: otherwise the report is misread.
+  const reaches = (name, seen) => {
+    if (seen.has(name) || !Object.hasOwn(packages, name)) return false;
+    seen.add(name);
+    return packages[name].via.some((entry) =>
+      typeof entry === 'object' ? blocking(entry.severity) : reaches(entry, seen),
+    );
+  };
+  for (const [name, { severity }] of Object.entries(packages)) {
+    if (blocking(severity) && !reaches(name, new Set())) {
+      throw new AuditError(`npm audit rates ${name} ${severity}, but it reaches no advisory of moderate severity or more`);
+    }
   }
-  return list;
+  return [...found.values()];
 }
 
 // What fails the audit: each blocking advisory outside the allow list, and each entry of the
