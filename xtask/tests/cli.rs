@@ -141,6 +141,18 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
             )
         } else if program == "rustc" {
             format!("echo '{}/toolchain'", dir.display())
+        } else if program == "npm" {
+            // The mutation of web/ says what it tested on its last line: by default, that there
+            // was nothing to mutate.
+            format!(
+                "echo 'output of npm'\n/bin/cat '{0}/npm.out' 2>/dev/null\n\
+                 if [ \"$*\" = '--prefix web run test:mutation' ]; then\n\
+                 /bin/cat '{0}/mutate-diff.out' 2>/dev/null || \
+                 echo 'mutate-diff: nothing to mutate, no line changed since 0123abc'\n\
+                 [ -f '{0}/mutate-diff.code' ] && exit \"$(/bin/cat '{0}/mutate-diff.code')\"\n\
+                 fi",
+                dir.display()
+            )
         } else if program == "cargo" {
             let metadata = codes
                 .iter()
@@ -426,7 +438,7 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
             "PASS mutants (0 mutants tested)
 PASS gate-mutation
 PASS design-mutation
-PASS web-mutation
+PASS web-mutation (nothing to mutate)
 verify: 34 passed, 0 failed
 "
         ),
@@ -444,13 +456,73 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
-            "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\nPASS web-mutation\n\
+            "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\n\
+             PASS web-mutation (nothing to mutate)\n\
              verify: 20 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
              audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
         ),
         "{stdout}"
     );
     assert_eq!(output.status.code(), Some(14));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_notes_how_many_mutants_stryker_tested_in_web() {
+    let dir = stand_ins("stand-ins-web-mutation-count", 0);
+    std::fs::write(
+        dir.join("mutate-diff.out"),
+        "mutate-diff: 35 mutants tested\n",
+    )
+    .unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with("PASS web-mutation (35 mutants tested)\nverify: 34 passed, 0 failed\n"),
+        "{stdout}"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("output of npm\nmutate-diff: 35 mutants tested\n"),
+        "{stderr}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_fails_the_mutation_of_web_when_it_does_not_say_what_it_tested() {
+    let dir = stand_ins("stand-ins-web-mutation-silent", 0);
+    std::fs::write(dir.join("mutate-diff.out"), "Stryker done\n").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with(
+            "FAIL web-mutation (it did not say what it tested)\n\
+             verify: 33 passed, 1 failed (web-mutation)\n"
+        ),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_fails_the_mutation_of_web_when_stryker_fails() {
+    let dir = stand_ins("stand-ins-web-mutation-failed", 0);
+    std::fs::write(
+        dir.join("mutate-diff.out"),
+        "mutate-diff: stryker failed: exit code 1\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("mutate-diff.code"), "1").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with("FAIL web-mutation\nverify: 33 passed, 1 failed (web-mutation)\n"),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(1));
 }
 
 #[cfg(unix)]

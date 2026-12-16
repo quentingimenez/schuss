@@ -16,6 +16,7 @@ const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
 const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
 const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
 const WEB_LOCK: &str = include_str!("../../web/package-lock.json");
+const VITE_CONFIG: &str = include_str!("../../web/vite.config.ts");
 const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 
 /// The text of the nightly workflow.
@@ -300,6 +301,42 @@ fn the_rust_and_ffi_ci_run_on_every_pull_request() {
             "{name} filters its runs by paths"
         );
     }
+}
+
+#[test]
+fn the_web_ci_runs_on_every_change_of_what_the_app_reads() {
+    // vite.config.ts lets the app read its contracts outside web/: a PR that changes one of them
+    // runs web.yml, as one that changes the lane, its npm audit or the workflow does. A change of
+    // xtask/ needs no run of web.yml, which runs no code of xtask; rust.yml checks it on every PR.
+    let allow = VITE_CONFIG
+        .split_once("allow: [")
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map(|(list, _)| list)
+        .expect("vite.config.ts has no server.fs.allow");
+    let mut expected: Vec<String> = allow
+        .split(',')
+        .map(|entry| entry.trim().trim_matches('\''))
+        .filter(|entry| *entry != ".")
+        .map(|entry| {
+            let dir = entry
+                .strip_prefix("../")
+                .unwrap_or_else(|| panic!("{entry} is not outside web/"));
+            format!("{dir}/**")
+        })
+        .chain(
+            [
+                "web/**",
+                "scripts/ci/npm-audit.mjs",
+                "scripts/ci/npm-audit-allow-web.json",
+                ".github/workflows/web.yml",
+            ]
+            .map(str::to_owned),
+        )
+        .collect();
+    expected.sort();
+    let mut paths = xtask::workflow::read(WEB_YML).unwrap().paths;
+    paths.sort();
+    assert_eq!(paths, expected);
 }
 
 /// Whether `image` names an image by the digest of its index.

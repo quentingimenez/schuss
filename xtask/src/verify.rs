@@ -8,6 +8,8 @@
 //! gate scripts, as the `gate mutation` workflow runs it, on design/, and on the changed lines of
 //! web/. The verdict line of the Rust step
 //! notes how many mutants cargo-mutants tested: a pass without mutants shows `0 mutants tested`.
+//! The one of `web-mutation` notes how many mutants Stryker tested, or `nothing to mutate`, from
+//! the last line of `web/scripts/mutate-diff.mjs`.
 //!
 //! Every stage runs a command line of a workflow verbatim. The Rust mutation step is the one
 //! exception: `rust.yml` runs it through `cargo xtask mutants` ([`MUTANTS_CI`]), the same code.
@@ -375,7 +377,7 @@ pub const MUTATION_STAGES: &[Stage] = &[
     },
     // The changed lines of web/, from the merge base with the upstream of `run_mutants`.
     Stage {
-        name: "web-mutation",
+        name: WEB_MUTATION,
         workflow: Workflow::Web,
         command: &["npm", "--prefix", "web", "run", "test:mutation"],
         offline: None,
@@ -384,6 +386,9 @@ pub const MUTATION_STAGES: &[Stage] = &[
 
 /// Name of the Rust mutation step of `--mutants`.
 const MUTANTS_NAME: &str = "mutants";
+
+/// Name of the mutation stage of web/, whose pass notes what `web/scripts/mutate-diff.mjs` says.
+const WEB_MUTATION: &str = "web-mutation";
 
 /// The command line of the CI job that runs the Rust mutation step: `cargo xtask mutants`, the
 /// same code as the step of `--mutants`.
@@ -443,6 +448,9 @@ impl Step {
     fn run(self, offline: bool) -> Verdict {
         let root = root();
         match self {
+            Step::Stage(stage) if stage.name == WEB_MUTATION => {
+                run_noted(root, &stage.argv(offline), mutate_diff_note)
+            }
             Step::Stage(stage) => match run_command(root, &stage.argv(offline)) {
                 Verdict::Pass(None) if stage.name == crate::fuzz::CHECK => {
                     crate::fuzz::stage_passed(&crate::fuzz::search_root())
@@ -693,13 +701,12 @@ pub fn upstream() -> String {
     }
 }
 
-/// Runs the cargo-mutants command line `argv` in `dir`, its stdout copied to stderr line by
-/// line, like the output of [`run_command`]. A pass notes how many mutants it tested, from its
-/// summary line; without one, as on a diff without mutants, the note says 0. A pass that
-/// announced mutants (`Found 2 mutants to test`) but printed no summary fails.
-fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
+/// Runs the command line `argv` in `dir`, its stdout copied to stderr line by line, like the output
+/// of [`run_command`], and each line given to `line`. Whether the command passed, or a verdict when
+/// it could not start.
+fn run_streamed(dir: &Path, argv: &[&str], mut line: impl FnMut(&str)) -> Result<bool, Verdict> {
     let Some((program, arguments)) = argv.split_first() else {
-        return Verdict::Fail(Some("empty command".to_owned()));
+        return Err(Verdict::Fail(Some("empty command".to_owned())));
     };
     let child = Command::new(program)
         .current_dir(dir)
@@ -708,21 +715,36 @@ fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
         .spawn();
     let mut child = match child {
         Ok(child) => child,
-        Err(error) => return Verdict::Fail(Some(format!("could not start {program}: {error}"))),
+        Err(error) => {
+            return Err(Verdict::Fail(Some(format!(
+                "could not start {program}: {error}"
+            ))));
+        }
     };
-    let mut tested = None;
-    let mut found = 0;
     if let Some(stdout) = child.stdout.take() {
-        for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
-            let line = String::from_utf8_lossy(&line);
-            // A broken stderr must not stop cargo-mutants: the verdict still comes.
-            let _ = writeln!(std::io::stderr(), "{line}");
-            tested = mutants_tested(&line).or(tested);
-            found = mutants_found(&line).unwrap_or(found);
+        for read in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+            let read = String::from_utf8_lossy(&read);
+            // A broken stderr must not stop the command: the verdict still comes.
+            let _ = writeln!(std::io::stderr(), "{read}");
+            line(&read);
         }
     }
-    match child.wait() {
-        Ok(status) if status.success() => match tested {
+    Ok(child.wait().is_ok_and(|status| status.success()))
+}
+
+/// Runs the cargo-mutants command line `argv` in `dir`, as [`run_streamed`] does. A pass notes how
+/// many mutants it tested, from its summary line; without one, as on a diff without mutants, the
+/// note says 0. A pass that announced mutants (`Found 2 mutants to test`) but printed no summary
+/// fails.
+fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
+    let mut tested = None;
+    let mut found = 0;
+    let passed = run_streamed(dir, argv, |line| {
+        tested = mutants_tested(line).or(tested.take());
+        found = mutants_found(line).unwrap_or(found);
+    });
+    match passed {
+        Ok(true) => match tested {
             Some(tested) => Verdict::Pass(Some(tested)),
             // A summary that changed with a new cargo-mutants must not read as a pass without
             // mutants.
@@ -731,8 +753,34 @@ fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
             ))),
             None => Verdict::Pass(Some("0 mutants tested".to_owned())),
         },
-        _ => Verdict::Fail(None),
+        Ok(false) => Verdict::Fail(None),
+        Err(verdict) => verdict,
     }
+}
+
+/// Runs the command line `argv` in `dir`, as [`run_streamed`] does. A pass notes the last note
+/// that `note` reads in a line of its stdout, and fails without one: it must say what it did.
+fn run_noted(dir: &Path, argv: &[&str], note: fn(&str) -> Option<String>) -> Verdict {
+    let mut noted = None;
+    match run_streamed(dir, argv, |line| noted = note(line).or(noted.take())) {
+        Ok(true) => noted.map_or_else(
+            || Verdict::Fail(Some("it did not say what it tested".to_owned())),
+            |noted| Verdict::Pass(Some(noted)),
+        ),
+        Ok(false) => Verdict::Fail(None),
+        Err(verdict) => verdict,
+    }
+}
+
+/// The note of the last line of `web/scripts/mutate-diff.mjs`: `35 mutants tested` for
+/// `mutate-diff: 35 mutants tested`, `nothing to mutate` for `mutate-diff: nothing to mutate, no
+/// line changed since …`; `None` for any other line.
+fn mutate_diff_note(line: &str) -> Option<String> {
+    let said = line.strip_prefix("mutate-diff: ")?;
+    if said.starts_with("nothing to mutate") {
+        return Some("nothing to mutate".to_owned());
+    }
+    mutants_tested(said)
 }
 
 /// The count of the line where cargo-mutants announces its mutants: 2 for
@@ -798,8 +846,8 @@ mod tests {
     use super::{
         COMMITS, METADATA, MUTANTS_CI, MUTATION_STAGES, Options, PLAYWRIGHT_INSTALL, STAGES,
         Verdict, Workflow, commits_command, drive, git_output, mutants_command, mutants_found,
-        mutants_tested, root, run_cargo_mutants, run_command, run_commits, stage_names,
-        target_directory, verdict_line,
+        mutants_tested, mutate_diff_note, root, run_cargo_mutants, run_command, run_commits,
+        stage_names, target_directory, verdict_line,
     };
     use crate::workflow::{self, Step};
 
@@ -877,8 +925,8 @@ mod tests {
     /// range of a PR, and `verify` always has one.
     const ALLOWED_IF: &str = "github.event_name == 'pull_request'";
 
-    /// The condition of a step that keeps the report of a failed run, and nothing else: it runs
-    /// after a verdict, and cannot change one.
+    /// The condition of a step that keeps the report of a failed run, which every upload has: it
+    /// runs after a verdict, and cannot change one.
     const UPLOAD_IF: &str = "failure()";
     const UPLOAD: &str = "actions/upload-artifact@";
 
@@ -1017,6 +1065,28 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             "",
         ] {
             assert_eq!(mutants_tested(line), None, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn mutate_diff_note_reads_the_last_line_of_the_mutation_of_web() {
+        assert_eq!(
+            mutate_diff_note("mutate-diff: 35 mutants tested"),
+            Some("35 mutants tested".to_owned())
+        );
+        assert_eq!(
+            mutate_diff_note("mutate-diff: nothing to mutate, no line changed since 0123abc"),
+            Some("nothing to mutate".to_owned())
+        );
+        for line in [
+            "35 mutants tested",
+            "nothing to mutate",
+            "mutate-diff: stryker failed: exit code 1",
+            "mutate-diff: no report of Stryker: ENOENT",
+            "> node scripts/mutate-diff.mjs",
+            "",
+        ] {
+            assert_eq!(mutate_diff_note(line), None, "{line:?}");
         }
     }
 
@@ -1167,12 +1237,29 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         line == words(PLAYWRIGHT_INSTALL)
     }
 
+    /// The single-line runs of `workflow` that no stage replays: the targets of the apps, and in
+    /// web.yml only, the browser of its end-to-end tests.
+    fn exempt(workflow: Workflow, line: &[String]) -> bool {
+        installs_targets(line) || (workflow == Workflow::Web && installs_browser(line))
+    }
+
     #[test]
     fn a_browser_install_is_the_one_of_the_lockfile_only() {
         let line = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
         assert!(installs_browser(&line(
             "npm --prefix web exec -- playwright install --with-deps --only-shell chromium"
         )));
+        let install = words(PLAYWRIGHT_INSTALL);
+        assert!(exempt(Workflow::Web, &install));
+        for workflow in [
+            Workflow::Design,
+            Workflow::Ffi,
+            Workflow::GateMutation,
+            Workflow::Repo,
+            Workflow::Rust,
+        ] {
+            assert!(!exempt(workflow, &install), "{workflow:?}");
+        }
         for other in [
             "npx playwright install --with-deps --only-shell chromium",
             "npx playwright@1.66.0 install --with-deps --only-shell chromium",
@@ -1226,7 +1313,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             }
             for line in commands(workflow_text(workflow)) {
                 assert!(
-                    replayed.contains(&line) || installs_targets(&line) || installs_browser(&line),
+                    replayed.contains(&line) || exempt(workflow, &line),
                     "{name} runs {line:?}, which no stage of its own replays"
                 );
             }
@@ -1308,14 +1395,20 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     fn check_step(workflow: &str, step: &Step) {
         only(workflow, "a step", &step.keys, &STEP_KEYS);
         only(workflow, "a step", &step.env, &ALLOWED_ENV);
-        if let Some(condition) = &step.condition {
-            let upload = step
-                .uses
-                .as_deref()
-                .is_some_and(|uses| uses.starts_with(UPLOAD));
-            assert!(
-                condition == ALLOWED_IF || (upload && condition == UPLOAD_IF),
-                "{workflow}: a step runs if {ALLOWED_IF}, or uploads if {UPLOAD_IF}: {step:?}"
+        let upload = step
+            .uses
+            .as_deref()
+            .is_some_and(|uses| uses.starts_with(UPLOAD));
+        if upload {
+            assert_eq!(
+                step.condition.as_deref(),
+                Some(UPLOAD_IF),
+                "{workflow}: an upload runs if {UPLOAD_IF} only: {step:?}"
+            );
+        } else if let Some(condition) = &step.condition {
+            assert_eq!(
+                condition, ALLOWED_IF,
+                "{workflow}: a step runs if {ALLOWED_IF} only: {step:?}"
             );
         }
         match (&step.uses, &step.run) {
@@ -1361,6 +1454,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "cache" => &["npm"],
                 // The lockfile that keys the cache of a lane.
                 "cache-dependency-path" => &["design/package-lock.json", "web/package-lock.json"],
+                // The report of the end-to-end tests of web/, and nothing else of the runner.
+                "path" => &["web/playwright-report/"],
                 "save-if" => &["${{ github.ref == 'refs/heads/main' }}"],
                 _ => &[],
             };
@@ -1457,27 +1552,54 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 job("run: x\n        if: failure()"),
                 "github.event_name == 'pull_request'",
             ),
-            (
-                job(&format!(
-                    "uses: actions/upload-artifact@{commit}\n        if: always()"
-                )),
-                "github.event_name == 'pull_request'",
-            ),
-            (
-                job(&format!(
-                    "uses: actions/upload-artifact@{commit}\n        with:\n          overwrite: true"
-                )),
-                "actions/upload-artifact with overwrite",
-            ),
         ];
+        refuse(&cases);
+    }
+
+    /// Checks that the drift tests refuse each workflow of `cases` with a message that contains
+    /// its expected text.
+    fn refuse(cases: &[(String, &str)]) {
         for (text, expected) in cases {
-            let read = workflow::read(&text).unwrap();
+            let read = workflow::read(text).unwrap();
             let message = std::panic::catch_unwind(|| check_workflow("repo.yml", &read))
                 .err()
                 .and_then(|payload| payload.downcast::<String>().ok())
                 .map_or_else(String::new, |message| *message);
             assert!(message.contains(expected), "{text}: {message:?}");
         }
+    }
+
+    #[test]
+    fn the_drift_tests_refuse_an_upload_that_could_change_a_verdict_or_leak_the_runner() {
+        let job = |step: &str| format!("jobs:\n  a:\n    steps:\n      - {step}\n");
+        let commit = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+        let cases = [
+            (
+                job(&format!(
+                    "uses: actions/upload-artifact@{commit}\n        if: always()"
+                )),
+                "an upload runs if failure() only",
+            ),
+            (
+                job(&format!("uses: actions/upload-artifact@{commit}")),
+                "an upload runs if failure() only",
+            ),
+            (
+                job(&format!(
+                    "uses: actions/upload-artifact@{commit}\n        if: failure()\n        \
+                     with:\n          overwrite: true"
+                )),
+                "actions/upload-artifact with overwrite",
+            ),
+            (
+                job(&format!(
+                    "uses: actions/upload-artifact@{commit}\n        if: failure()\n        \
+                     with:\n          path: ."
+                )),
+                "actions/upload-artifact with path: .",
+            ),
+        ];
+        refuse(&cases);
     }
 
     #[test]
