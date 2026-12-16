@@ -222,23 +222,26 @@ fn instruction_reads_the_continued_lines() {
 }
 
 #[test]
-fn the_rust_ci_runs_on_every_pull_request() {
+fn the_rust_and_ffi_ci_run_on_every_pull_request() {
     // Every lane reads the Rust core: a filter of paths would skip its checks on a PR that
-    // changes something it reads (docs/decisions/0007-coeur-no-std.md).
-    let workflow = xtask::workflow::read(RUST_YML).unwrap();
-    assert_eq!(
-        workflow.pull_request,
-        ["types"],
-        "on.pull_request of rust.yml"
-    );
-    let keys: Vec<&str> = RUST_YML
-        .lines()
-        .filter_map(|line| line.trim_start().split(':').next())
-        .collect();
-    assert!(
-        !keys.iter().any(|key| key.starts_with("paths")),
-        "rust.yml filters its runs by paths"
-    );
+    // changes something it reads (docs/decisions/0007-coeur-no-std.md). The bindings that
+    // ffi.yml checks change with the core and the contract too, outside ffi/ and wasm/.
+    for (name, text) in [("rust.yml", RUST_YML), ("ffi.yml", FFI_YML)] {
+        let workflow = xtask::workflow::read(text).unwrap();
+        assert_eq!(
+            workflow.pull_request,
+            ["types"],
+            "on.pull_request of {name}"
+        );
+        let keys: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.trim_start().split(':').next())
+            .collect();
+        assert!(
+            !keys.iter().any(|key| key.starts_with("paths")),
+            "{name} filters its runs by paths"
+        );
+    }
 }
 
 /// Whether `image` names an image by the digest of its index.
