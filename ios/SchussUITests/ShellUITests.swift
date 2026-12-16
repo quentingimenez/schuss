@@ -1,8 +1,8 @@
 import XCTest
 
 /// The app on the simulator, launched with each stored scheme while the system is in the other:
-/// the texts of the contract, the version of the core, the scheme of the background and of the
-/// status bar, and the accessibility audit of the screen.
+/// the texts of the contract, the version of the core, the scheme of the background, and the
+/// accessibility audit of the screen. Each screenshot, status bar included, goes to the CI.
 final class ShellUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -25,16 +25,10 @@ final class ShellUITests: XCTestCase {
             let screenshot = XCUIScreen.main.screenshot()
             try keep(screenshot, as: "shell-\(scheme).png")
             let brightness = try backgroundBrightness(of: screenshot.image)
-            // The time in the status bar: light glyphs on the dark palette, dark on the light
-            // one. In the scheme of the system, they would vanish into the background.
-            let statusBar = try statusBarBrightness(of: screenshot.image)
-            let measured = "\(scheme): background \(brightness), status bar \(statusBar)"
             if scheme == "dark" {
-                XCTAssertLessThan(brightness, 0.2, measured)
-                XCTAssertGreaterThan(statusBar.upperBound, 0.8, measured)
+                XCTAssertLessThan(brightness, 0.2, scheme)
             } else {
-                XCTAssertGreaterThan(brightness, 0.8, measured)
-                XCTAssertLessThan(statusBar.lowerBound, 0.2, measured)
+                XCTAssertGreaterThan(brightness, 0.8, scheme)
             }
             try app.performAccessibilityAudit()
             app.terminate()
@@ -85,34 +79,5 @@ final class ShellUITests: XCTestCase {
         }
         XCTAssertTrue(drawn)
         return Double(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / (3 * 255)
-    }
-
-    /// The brightness, from 0 to 1, of the darkest and of the brightest pixel of the status bar
-    /// of `image`: the top of its left side, where the time is, inside the rounded corner of the
-    /// screen and away from the island.
-    private func statusBarBrightness(of image: UIImage) throws -> ClosedRange<Double> {
-        let cgImage = try XCTUnwrap(image.cgImage)
-        let band = try XCTUnwrap(
-            cgImage.cropping(
-                to: CGRect(
-                    x: cgImage.width * 8 / 100, y: cgImage.height / 100,
-                    width: cgImage.width * 22 / 100, height: cgImage.height * 5 / 100)))
-        var pixels = [UInt8](repeating: 0, count: band.width * band.height * 4)
-        let drawn = pixels.withUnsafeMutableBytes { buffer in
-            let context = CGContext(
-                data: buffer.baseAddress, width: band.width, height: band.height,
-                bitsPerComponent: 8, bytesPerRow: band.width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            context?.draw(band, in: CGRect(x: 0, y: 0, width: band.width, height: band.height))
-            return context != nil
-        }
-        XCTAssertTrue(drawn)
-        let brightness = stride(from: 0, to: pixels.count, by: 4).map { index in
-            Double(Int(pixels[index]) + Int(pixels[index + 1]) + Int(pixels[index + 2])) / (3 * 255)
-        }
-        let darkest = try XCTUnwrap(brightness.min())
-        let brightest = try XCTUnwrap(brightness.max())
-        return darkest...brightest
     }
 }
