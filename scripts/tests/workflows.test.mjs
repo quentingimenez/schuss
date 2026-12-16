@@ -1,13 +1,15 @@
 // The names the ci-gate relies on: its own check, left out by name, and the sentinel.
 
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { globSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { readConfig } from '../ci/gate.mjs';
 
 const WORKFLOWS = fileURLToPath(new URL('../../.github/workflows/', import.meta.url));
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 // Files whose text gives a check run the name `name`: a job `name:` or a job id of that name.
 function filesNaming(name) {
@@ -149,7 +151,7 @@ test('the gate checks out its scripts from the base branch only', () => {
     'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce',
   ]);
   assert.deepEqual(values('run'), [
-    'node --test scripts/ci/tests/*.test.mjs',
+    'node --test scripts/ci/tests/gate.test.mjs',
     'node scripts/ci/gate.mjs',
   ]);
   assert.deepEqual(values('ref'), ['${{ github.event.pull_request.base.sha }}']);
@@ -158,4 +160,36 @@ test('the gate checks out its scripts from the base branch only', () => {
   }
   // Flow-style steps would hide from the lines above.
   assert.doesNotMatch(text, /[{,]\s*["']?(uses|run)["']?\s*:/);
+});
+
+// The specifiers a module imports: static, dynamic with a literal, and for its side effects.
+const SPECIFIER = /\bfrom\s*(['"])([^'"]+)\1|\bimport\s*\(\s*(['"])([^'"]+)\3\s*\)|^\s*import\s*(['"])([^'"]+)\5/gm;
+
+// What the module at `file`, and the modules it imports by a relative path, import that the gate
+// job does not have: a package, or a file outside scripts/ci, its sparse checkout.
+function outsideTheGate(file, seen = new Set()) {
+  if (seen.has(file)) return [];
+  seen.add(file);
+  const where = relative(ROOT, file).replaceAll('\\', '/');
+  if (!where.startsWith('scripts/ci/')) return [`${where}: outside scripts/ci`];
+  return [...readFileSync(file, 'utf8').matchAll(SPECIFIER)].flatMap((match) => {
+    const specifier = match[2] ?? match[4] ?? match[6];
+    if (specifier.startsWith('node:')) return [];
+    if (specifier.startsWith('.')) return outsideTheGate(join(dirname(file), specifier), seen);
+    return [`${where}: ${specifier}`];
+  });
+}
+
+test('the tests the gate runs import no package and no file outside scripts/ci', () => {
+  // The gate job checks out scripts/ci alone and installs nothing: a test that imports a package
+  // passes in the repo checks and verify, and fails only there, for every PR.
+  const text = readFileSync(`${WORKFLOWS}ci-gate.yml`, 'utf8');
+  const [, patterns] = text.match(/^[ \t-]*run:[ \t]*node --test (.+)$/m);
+  const files = patterns
+    .trim()
+    .split(/\s+/)
+    .flatMap((pattern) => globSync(pattern, { cwd: ROOT }))
+    .map((path) => join(ROOT, path));
+  assert.notDeepEqual(files, []);
+  assert.deepEqual(files.flatMap((file) => outsideTheGate(file)), []);
 });
