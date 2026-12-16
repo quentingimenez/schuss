@@ -51,8 +51,10 @@ jobs:
         with:
           node-version: 24.24.0
 
+      # The tests of gate.mjs alone: this job installs no package, and the other scripts of
+      # scripts/ci (the npm audit, the golden fixtures, the Stryker guard) run in the repo checks.
       - name: Test the gate
-        run: node --test scripts/ci/tests/*.test.mjs
+        run: node --test scripts/ci/tests/gate.test.mjs
 
       - name: Wait for all PR check runs
         # GitHub creates check runs within a second of the event, and a queued job is already
