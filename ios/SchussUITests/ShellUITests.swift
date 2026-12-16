@@ -1,7 +1,8 @@
 import XCTest
 
-/// The app on the simulator, launched with each stored scheme: the texts of the contract, the
-/// version of the core, the scheme of the background, and the accessibility audit of the screen.
+/// The app on the simulator, launched with each stored scheme while the system is in the other:
+/// the texts of the contract, the version of the core, the scheme of the background and of the
+/// status bar, and the accessibility audit of the screen.
 final class ShellUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -12,6 +13,8 @@ final class ShellUITests: XCTestCase {
         let version = try workspaceVersion()
         for scheme in ["light", "dark"] {
             let app = XCUIApplication()
+            // The system in the scheme opposite to the stored one, which the app must win over.
+            XCUIDevice.shared.appearance = scheme == "dark" ? .light : .dark
             // The argument domain of UserDefaults: the stored scheme, for this launch only.
             app.launchArguments = ["-schuss.scheme", scheme]
             app.launch()
@@ -19,11 +22,17 @@ final class ShellUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[Texts.mapLoading].exists, scheme)
             XCTAssertEqual(
                 app.staticTexts["core-version"].label, Texts.appVersion(version: version), scheme)
-            let brightness = try backgroundBrightness(of: XCUIScreen.main.screenshot().image)
+            let screenshot = XCUIScreen.main.screenshot().image
+            let brightness = try backgroundBrightness(of: screenshot)
+            // The time in the status bar: light glyphs on the dark palette, dark on the light
+            // one. In the scheme of the system, they would vanish into the background.
+            let statusBar = try statusBarBrightness(of: screenshot)
             if scheme == "dark" {
                 XCTAssertLessThan(brightness, 0.2, scheme)
+                XCTAssertGreaterThan(statusBar.upperBound, 0.8, scheme)
             } else {
                 XCTAssertGreaterThan(brightness, 0.8, scheme)
+                XCTAssertLessThan(statusBar.lowerBound, 0.2, scheme)
             }
             try app.performAccessibilityAudit()
             app.terminate()
@@ -66,5 +75,32 @@ final class ShellUITests: XCTestCase {
         }
         XCTAssertTrue(drawn)
         return Double(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / (3 * 255)
+    }
+
+    /// The brightness, from 0 to 1, of the darkest and of the brightest pixel of the status bar
+    /// of `image`: the top of its left side, where the time is, away from the island.
+    private func statusBarBrightness(of image: UIImage) throws -> ClosedRange<Double> {
+        let cgImage = try XCTUnwrap(image.cgImage)
+        let band = try XCTUnwrap(
+            cgImage.cropping(
+                to: CGRect(
+                    x: 0, y: 0, width: cgImage.width * 3 / 10, height: cgImage.height * 6 / 100)))
+        var pixels = [UInt8](repeating: 0, count: band.width * band.height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer in
+            let context = CGContext(
+                data: buffer.baseAddress, width: band.width, height: band.height,
+                bitsPerComponent: 8, bytesPerRow: band.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(band, in: CGRect(x: 0, y: 0, width: band.width, height: band.height))
+            return context != nil
+        }
+        XCTAssertTrue(drawn)
+        let brightness = stride(from: 0, to: pixels.count, by: 4).map { index in
+            Double(Int(pixels[index]) + Int(pixels[index + 1]) + Int(pixels[index + 2])) / (3 * 255)
+        }
+        let darkest = try XCTUnwrap(brightness.min())
+        let brightest = try XCTUnwrap(brightness.max())
+        return darkest...brightest
     }
 }

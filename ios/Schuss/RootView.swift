@@ -15,6 +15,7 @@ struct RootView: View {
             storedTheme: storedTheme, storedScheme: storedScheme,
             systemDark: systemScheme == .dark)
         ShellView(palette: .of(appearance), version: version)
-            .preferredColorScheme(Scheme(stored: storedScheme).map(ColorScheme.init))
+            .preferredColorScheme(
+                Appearance.forcedScheme(stored: storedScheme).map(ColorScheme.init))
     }
 }

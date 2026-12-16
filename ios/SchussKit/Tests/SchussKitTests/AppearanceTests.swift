@@ -140,13 +140,41 @@ struct AppearanceTests {
         }
     }
 
-    @Test("gives the stored scheme alone, which the app asks of the system")
+    @Test("reads a stored scheme only when it is exactly the name of one")
     func storedScheme() {
         #expect(Scheme(stored: "dark") == .dark)
         #expect(Scheme(stored: "light") == .light)
         #expect(Scheme(stored: nil) == nil)
         for value in nearMisses(of: "dark") + nearMisses(of: "light") + ["", "givre"] {
             #expect(Scheme(stored: value) == nil, "\(String(reflecting: value))")
+        }
+    }
+
+    @Test("asks the system for the stored scheme, and for nothing when none is stored")
+    func forcedScheme() {
+        #expect(Appearance.forcedScheme(stored: "dark") == .dark)
+        #expect(Appearance.forcedScheme(stored: "light") == .light)
+        #expect(Appearance.forcedScheme(stored: nil) == nil)
+        for value in nearMisses(of: "dark") + nearMisses(of: "light") + ["", "givre"] {
+            let forced = Appearance.forcedScheme(stored: value)
+            #expect(forced == nil, "\(String(reflecting: value))")
+        }
+    }
+
+    /// The status bar and the screens of the system take the scheme of the palette: what the
+    /// app asks of the system is the scheme of its appearance, or the system already has it.
+    @Test("asks the system for the scheme of its palette, whatever is stored")
+    func forcedSchemeIsThePalettes() {
+        for theme in stored {
+            for scheme in stored {
+                for dark in [false, true] {
+                    let appearance = Appearance(
+                        storedTheme: theme, storedScheme: scheme, systemDark: dark)
+                    let system: Scheme = dark ? .dark : .light
+                    let forced = Appearance.forcedScheme(stored: scheme)
+                    #expect(appearance.scheme == forced ?? system, "\(String(reflecting: scheme))")
+                }
+            }
         }
     }
 }
