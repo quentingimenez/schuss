@@ -4,3 +4,5 @@
 channel = "1.100.1"
 profile = "minimal"
 components = ["rustfmt", "clippy"]
+# A target without std: the no-std stage of `cargo xtask verify` builds the core for it.
+targets = ["wasm32v1-none"]

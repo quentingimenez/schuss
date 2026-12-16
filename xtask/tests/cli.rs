@@ -44,10 +44,11 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 12] = [
+const STAGES: [&str; 13] = [
     "fmt",
     "clippy",
     "doc",
+    "no-std",
     "tests",
     "doctests",
     "deny",
@@ -178,6 +179,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "cargo fmt --all --check",
             "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
             "cargo doc --workspace --no-deps --all-features --locked",
+            "cargo build -p schuss-core --target wasm32v1-none --locked",
             "cargo nextest run --workspace --all-features --locked --no-fail-fast",
             "cargo test --workspace --doc --all-features --locked",
             "cargo deny --locked check",
@@ -190,7 +192,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "node scripts/ci/npm-audit.mjs",
         ])
     );
-    let expected = format!("{}verify: 12 passed, 0 failed\n", verdicts("PASS"));
+    let expected = format!("{}verify: 13 passed, 0 failed\n", verdicts("PASS"));
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -206,6 +208,7 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "cargo fmt --all --check",
             "cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings",
             "cargo doc --workspace --no-deps --all-features --locked --offline",
+            "cargo build -p schuss-core --target wasm32v1-none --locked --offline",
             "cargo nextest run --workspace --all-features --locked --offline --no-fail-fast",
             "cargo test --workspace --doc --all-features --locked --offline",
             "cargo deny --offline --locked check",
@@ -229,7 +232,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 18, "{cwds}");
+    assert_eq!(cwds.lines().count(), 19, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -259,7 +262,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 12 failed ({})\n",
+        "{}verify: 0 passed, 13 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -267,7 +270,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(12));
+    assert_eq!(output.status.code(), Some(13));
 }
 
 #[cfg(unix)]
@@ -286,7 +289,7 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL commits (could not start git: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(12));
+    assert_eq!(output.status.code(), Some(13));
 }
 
 #[cfg(unix)]
@@ -296,14 +299,17 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[13..],
+        calls[14..],
         argvs(&[&MUTATION_CALLS[..], &["npm run test:mutation"]].concat())
     );
-    assert_eq!(calls.len(), 18, "{calls:?}");
+    assert_eq!(calls.len(), 19, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
-            "PASS mutants (0 mutants tested)\nPASS gate-mutation\nverify: 14 passed, 0 failed\n"
+            "PASS mutants (0 mutants tested)
+PASS gate-mutation
+verify: 15 passed, 0 failed
+"
         ),
         "{stdout}"
     );
@@ -320,11 +326,12 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     assert!(
         stdout.ends_with(
             "FAIL mutants\nPASS gate-mutation\n\
-             verify: 6 passed, 8 failed (fmt, clippy, doc, tests, doctests, deny, audit, mutants)\n"
+             verify: 6 passed, 9 failed \
+             (fmt, clippy, doc, no-std, tests, doctests, deny, audit, mutants)\n"
         ),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(8));
+    assert_eq!(output.status.code(), Some(9));
 }
 
 #[cfg(unix)]

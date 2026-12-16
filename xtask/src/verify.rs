@@ -110,6 +110,22 @@ pub const STAGES: &[Stage] = &[
         ],
         offline: Some((6, "--offline")),
     },
+    // The core is `no_std`: a target without `std` refuses any way out of it, in the core and
+    // in its dependencies (docs/decisions/0007-coeur-no-std.md).
+    Stage {
+        name: "no-std",
+        workflow: Workflow::Rust,
+        command: &[
+            "cargo",
+            "build",
+            "-p",
+            "schuss-core",
+            "--target",
+            "wasm32v1-none",
+            "--locked",
+        ],
+        offline: Some((7, "--offline")),
+    },
     Stage {
         name: "tests",
         workflow: Workflow::Rust,
@@ -737,6 +753,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "fmt",
                 "clippy",
                 "doc",
+                "no-std",
                 "tests",
                 "doctests",
                 "deny",
@@ -1070,6 +1087,11 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 (
                     "doc",
                     "cargo doc --workspace --no-deps --all-features --locked --offline".to_owned()
+                ),
+                (
+                    "no-std",
+                    "cargo build -p schuss-core --target wasm32v1-none --locked --offline"
+                        .to_owned()
                 ),
                 (
                     "tests",

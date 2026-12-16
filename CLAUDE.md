@@ -47,7 +47,7 @@ change quand un couloir Rust ajoute une dépendance
 
 | Couloir | Dossiers qu'il possède | Ce qu'il lit sans y toucher |
 |---|---|---|
-| core | `core/` | `contracts/`, `fixtures/` |
+| core | `core/` | `contracts/`, `fixtures/`, `docs/specs/`, `strings/` |
 | ffi | `ffi/`, `wasm/` | `contracts/schuss.udl`, `core/` |
 | pipeline | `pipeline/` | `contracts/bundle.schema.json`, `fixtures/` |
 | ios, android, web | `ios/`, `android/`, `web/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/` |

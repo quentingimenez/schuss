@@ -10,6 +10,7 @@ use std::path::Path;
 
 const DOCKERFILE: &str = include_str!("../../.devcontainer/Dockerfile");
 const TOOLCHAIN: &str = include_str!("../../rust-toolchain.toml");
+const CARGO_TOML: &str = include_str!("../../Cargo.toml");
 const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
 const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
 const CI_GATE_YML: &str = include_str!("../../.github/workflows/ci-gate.yml");
@@ -107,18 +108,88 @@ fn actionlint_and_shellcheck_have_the_same_versions_and_checksums() {
     }
 }
 
-/// The files that the sources of xtask embed with `include_str!`, from the root of the
-/// repository.
+/// The targets that `rust-toolchain.toml` installs with the toolchain.
+fn toolchain_targets() -> Vec<&'static str> {
+    let list = TOOLCHAIN
+        .lines()
+        .find_map(|line| line.strip_prefix("targets = ["))
+        .unwrap_or_else(|| panic!("rust-toolchain.toml installs no target"));
+    list.trim_end_matches(']')
+        .split(',')
+        .map(|target| target.trim().trim_matches('"'))
+        .filter(|target| !target.is_empty())
+        .collect()
+}
+
+#[test]
+fn every_target_a_stage_builds_for_is_installed_in_ci_and_in_the_workspace() {
+    let toolchain = toolchain_targets();
+    let image: Vec<&str> = DOCKERFILE
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("RUN rustup target add "))
+        .flat_map(str::split_whitespace)
+        .collect();
+    assert_eq!(image, toolchain, "Dockerfile and rust-toolchain.toml");
+    let built: Vec<&str> = xtask::verify::STAGES
+        .iter()
+        .flat_map(|stage| stage.command.windows(2))
+        .filter(|pair| pair[0] == "--target")
+        .map(|pair| pair[1])
+        .collect();
+    assert!(!built.is_empty(), "no stage builds for another target");
+    for target in built {
+        assert!(toolchain.contains(&target), "{target} is not installed");
+    }
+}
+
+/// The members of the workspace, from the root `Cargo.toml`.
+fn members() -> Vec<&'static str> {
+    let list = CARGO_TOML
+        .lines()
+        .find_map(|line| line.strip_prefix("members = ["))
+        .unwrap();
+    let members: Vec<&str> = list
+        .trim_end_matches(']')
+        .split(',')
+        .map(|member| member.trim().trim_matches('"'))
+        .collect();
+    assert!(
+        members.iter().all(|member| !member.contains('*')),
+        "{members:?}"
+    );
+    members
+}
+
+/// Adds every file under `dir` to `found`, from `root`, except the build outputs (`target/`).
+fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if !path.is_dir() {
+            let relative = path.strip_prefix(root).unwrap().to_str().unwrap();
+            found.push(relative.replace('\\', "/"));
+        } else if path.file_name().unwrap() != "target" {
+            walk(root, &path, found);
+        }
+    }
+}
+
+/// Every file of a workspace member, and every file that one embeds with `include_str!` or
+/// `include_bytes!`, from the root of the repository.
 fn embedded_files() -> Vec<String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut found = Vec::new();
-    for dir in ["src", "tests"] {
-        for entry in std::fs::read_dir(root.join(dir)).unwrap() {
-            let path = entry.unwrap().path();
-            let text = std::fs::read_to_string(&path).unwrap();
-            for rest in text.split("include_str!(\"").skip(1) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut files = Vec::new();
+    for member in members() {
+        walk(root, &root.join(member), &mut files);
+    }
+    let mut found = files.clone();
+    let rust = |file: &&String| Path::new(file).extension().is_some_and(|ext| ext == "rs");
+    for file in files.iter().filter(rust) {
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
+        let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
+        for embed in ["include_str!(\"", "include_bytes!(\""] {
+            for rest in text.split(embed).skip(1) {
                 let relative = rest.split('"').next().unwrap();
-                found.push(normalize(&format!("xtask/{dir}/{relative}")));
+                found.push(normalize(&format!("{dir}/{relative}")));
             }
         }
     }
@@ -141,7 +212,7 @@ fn normalize(path: &str) -> String {
 }
 
 #[test]
-fn the_rust_ci_runs_when_a_file_the_tests_read_changes() {
+fn the_rust_ci_runs_when_a_file_the_workspace_reads_changes() {
     let patterns = xtask::workflow::read(RUST_YML).unwrap().paths;
     // GitHub reads the patterns in order and a later `!pattern` wins: refuse any.
     assert!(

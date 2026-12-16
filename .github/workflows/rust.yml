@@ -15,6 +15,8 @@ on:
       - deny.toml
       - .cargo/**
       - .devcontainer/**
+      # Every file of a crate: its tests may read any of them (the fuzz corpus of the core).
+      - core/**
       - contracts/**
       - fixtures/**
       # The xtask tests read every workflow.
@@ -52,6 +54,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo doc --workspace --no-deps --all-features --locked
+      # The core is no_std: rust-toolchain.toml installs this target without std.
+      - run: cargo build -p schuss-core --target wasm32v1-none --locked
 
   test:
     name: rust tests

@@ -108,8 +108,8 @@ Comme dans LiveChat :
   annonce des mutants (`Found 2 mutants to test`) sans écrire de résumé, comme le ferait une
   version au résumé changé, l'étape échoue.
 - En CI, le job `rust mutants` lance la même étape seule : `cargo xtask mutants`. Il tourne sur
-  chaque PR que suit `rust.yml`, d'après ses chemins : le Rust, mais aussi les contrats, les
-  fixtures et les workflows. Sans ligne Rust changée, il passe avec 0 mutant.
+  chaque PR que suit `rust.yml`, d'après ses chemins : le Rust, mais aussi tout `core/`, les
+  contrats, les fixtures et les workflows. Sans ligne Rust changée, il passe avec 0 mutant.
 - La base du diff : en CI d'une PR, la branche où elle sera fusionnée (`GITHUB_BASE_REF`), et
   une PR empilée ne mute que ses propres lignes ; ailleurs, `origin/main`. La copie de Coder n'a
   que `origin/main` : une branche empilée y mute aussi les lignes de sa base, ce qui est plus
@@ -139,6 +139,7 @@ Les étapes en place :
 | fmt | `cargo fmt --all --check` | `rust.yml` |
 | clippy | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | `rust.yml` |
 | doc | `cargo doc --workspace --no-deps --all-features --locked` (lints rustdoc refusés dans `Cargo.toml`) | `rust.yml` |
+| no-std | `cargo build -p schuss-core --target wasm32v1-none --locked` : le cœur et ses dépendances sans `std` ([décision 0007](decisions/0007-coeur-no-std.md)) | `rust.yml` |
 | tests | `cargo nextest run --workspace --all-features --locked --no-fail-fast` | `rust.yml` |
 | doctests | `cargo test --workspace --doc --all-features --locked` | `rust.yml` |
 | deny | `cargo deny --locked check` | `rust.yml` |
