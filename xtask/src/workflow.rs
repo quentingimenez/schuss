@@ -75,7 +75,7 @@ pub fn steps(workflow: &str) -> Vec<Step<'_>> {
             if !inside {
                 block = None;
                 key_column = None;
-            } else if line.item && key_column.is_none_or(|column| line.indent < column) {
+            } else if line.item && key_column.is_none_or(|column| line.indent <= column) {
                 found.push(Step::default());
                 key_column = Some(line.column);
                 add_key(found.last_mut(), line.content);
@@ -256,6 +256,39 @@ jobs:
     }
 
     #[test]
+    fn steps_reads_list_items_and_their_bounds_exactly() {
+        let run = |command: &'static str| step(|s| s.run = Some(command));
+        // `-key` is a key, not a list item.
+        assert_eq!(
+            steps("steps:\n  - run: a\n    -weird: b\n"),
+            [step(|s| {
+                s.run = Some("a");
+                s.other = vec![("-weird", "b")];
+            })]
+        );
+        // A list item at the key column starts a step: it never overwrites the one before.
+        assert_eq!(
+            steps("steps:\n  - run: a\n    - run: b\n"),
+            [run("a"), run("b")]
+        );
+        // A key at the indent of `steps:` closes the list.
+        assert_eq!(
+            steps(
+                "jobs:\n  a:\n    steps:\n      - run: one\n    strategy:\n      matrix:\n        \
+                 - run: not a step\n"
+            ),
+            [run("one")]
+        );
+        // So does a list item less indented than `steps:`.
+        assert_eq!(
+            steps("x:\n- a:\n    steps:\n    - run: one\n- run: two\n"),
+            [run("one")]
+        );
+        // A mapping under `steps:` holds no step.
+        assert_eq!(steps("steps:\n  run: not a list\n"), Vec::<Step<'_>>::new());
+    }
+
+    #[test]
     fn steps_is_empty_without_a_steps_list() {
         assert_eq!(steps("name: x\non: push\n"), Vec::<Step<'_>>::new());
         assert_eq!(
@@ -271,12 +304,19 @@ jobs:
             ["TOP", "SECOND", "JOB_LEVEL", "BASE_SHA"]
         );
         assert_eq!(env_names("env:\nother: 1\n"), Vec::<&str>::new());
+        // A multi-line value does not end the block.
+        assert_eq!(env_names("env:\n  A: |\n    x\n  B: y\n"), ["A", "B"]);
     }
 
     #[test]
     fn paths_reads_the_first_paths_list() {
         assert_eq!(paths(SAMPLE), ["**/*.rs", "Cargo.lock", ".cargo/**"]);
         assert_eq!(paths("on: push\n"), Vec::<&str>::new());
+        // The list ends at the first line that is not one of its items.
+        assert_eq!(
+            paths("    paths:\n      - a\n    branches-ignore: x\n"),
+            ["a"]
+        );
     }
 
     #[test]
@@ -296,6 +336,7 @@ jobs:
             ".github/workflows-old/rust.yml"
         ));
         assert!(!path_matches(".github/workflows/**", ".github/workflows"));
+        assert!(!path_matches(".github/workflows/**", ".github/workflows/"));
         assert!(path_matches("Cargo.lock", "Cargo.lock"));
         assert!(!path_matches("Cargo.lock", "xtask/Cargo.lock"));
     }

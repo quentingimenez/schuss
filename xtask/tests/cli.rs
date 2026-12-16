@@ -53,7 +53,7 @@ const STAGES: [&str; 11] = [
 /// A directory of stand-ins for the programs `verify` starts. Each one appends its command line
 /// to `calls.log`, prints a line on stdout, and exits with `code`. The git stand-in prints a
 /// commit for `git merge-base`, the content of `untracked` for `git ls-files`, and nothing
-/// otherwise.
+/// otherwise; it writes the content of `git.err` on stderr.
 #[cfg(unix)]
 fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -65,8 +65,9 @@ fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
     for program in ["cargo", "npm", "npx", "git", "actionlint"] {
         let output = if program == "git" {
             format!(
-                "case \"$1\" in merge-base) echo 0123abc ;; ls-files) /bin/cat '{}' 2>/dev/null ;; esac",
-                dir.join("untracked").display()
+                "case \"$1\" in merge-base) echo 0123abc ;; ls-files) /bin/cat '{0}/untracked' \
+                 2>/dev/null ;; esac\n[ -f '{0}/git.err' ] && /bin/cat '{0}/git.err' >&2",
+                dir.display()
             )
         } else {
             format!("echo 'output of {program}'")
@@ -283,4 +284,23 @@ fn verify_mutants_fails_when_a_rust_file_is_untracked() {
         "cargo-mutants ran on a diff without the untracked files"
     );
     assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_names_the_first_line_git_wrote_when_it_fails() {
+    let dir = stand_ins("stand-ins-git-error", 1);
+    std::fs::write(
+        dir.join("git.err"),
+        "\n   fatal: no merge base  \nhint: more\n",
+    )
+    .unwrap();
+    let output = verify_with(&dir, &[]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains(
+            "FAIL commits (git merge-base HEAD origin/main failed: fatal: no merge base)\n"
+        ),
+        "{stdout}"
+    );
 }
