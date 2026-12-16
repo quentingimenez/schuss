@@ -1,7 +1,7 @@
 // The review page (review.html): the reference resort drawn by the four styles, side by side, to
 // look at in a browser. MapLibre GL JS comes from unpkg, pinned by its hash. The glyphs of Archivo
 // and the sprite come with J1 (decision 0016): until then the page reads the glyphs of the demo
-// server of MapLibre, and draws the pictograms itself, roughly.
+// server of MapLibre, and draws the pictograms itself, as simple shapes.
 
 const MAPLIBRE = 'https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl';
 const SCRIPT = 'sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF';
@@ -9,31 +9,64 @@ const SHEET = 'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7
 const CAPTIONS = { 'givre-light': 'Givre clair', 'givre-dark': 'Givre sombre', 'poudreuse-light': 'Poudreuse clair', 'poudreuse-dark': 'Poudreuse sombre' };
 
 // The script of the page: each map gets the features, the glyphs of the demo server and the
-// pictograms it asks for, drawn as signed distance fields that the style colours.
+// pictograms it asks for, drawn as signed distance fields that the style colours and outlines.
 const SCRIPT_BODY = `const data = JSON.parse(document.getElementById('data').textContent);
+// Each pictogram in a square of 48 pixels of its image, 16 on the map, drawn smaller by SHRINK to
+// leave room around it for an outline of 2 pixels of the map: the square is also what MapLibre
+// keeps clear of other symbols.
+const RATIO = 3;
+const SHRINK = 0.85;
 const SHAPES = {
   'difficulty-circle': (c) => c.arc(24, 24, 15, 0, 2 * Math.PI),
   'difficulty-square': (c) => c.rect(10, 10, 28, 28),
   'difficulty-triangle': (c) => { c.moveTo(24, 7); c.lineTo(41, 38); c.lineTo(7, 38); },
   'difficulty-diamond': (c) => { c.moveTo(24, 5); c.lineTo(43, 24); c.lineTo(24, 43); c.lineTo(5, 24); },
-  'difficulty-double-diamond': (c) => { for (const x of [13, 35]) { c.moveTo(x, 12); c.lineTo(x + 11, 24); c.lineTo(x, 36); c.lineTo(x - 11, 24); } },
+  'difficulty-double-diamond': (c) => { for (const x of [14, 34]) { c.moveTo(x, 12); c.lineTo(x + 10, 24); c.lineTo(x, 36); c.lineTo(x - 10, 24); } },
 };
+// The pictogram as MapLibre reads a signed distance field (that of TinySDF, radius 8, cutoff
+// 0.25): 192 on its edge, 32 more or less for each pixel of the map inside or outside it, so that
+// an outline of 2 pixels is 2 pixels wide on the map.
 function image(id) {
+  const size = 48;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 48;
+  canvas.width = canvas.height = size;
   const c = canvas.getContext('2d');
-  c.filter = 'blur(1.5px)';
+  c.translate(size / 2, size / 2);
+  c.scale(SHRINK, SHRINK);
+  c.translate(-size / 2, -size / 2);
   c.beginPath();
   (SHAPES[id] ?? ((c) => c.arc(24, 24, 11, 0, 2 * Math.PI)))(c);
   c.fill();
-  return c.getImageData(0, 0, 48, 48);
+  const shape = c.getImageData(0, 0, size, size).data;
+  const inside = (x, y) => x >= 0 && y >= 0 && x < size && y < size && shape[(y * size + x) * 4 + 3] >= 128;
+  // The pixels of each side of the edge: outside, then inside.
+  const edges = [[], []];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const own = inside(x, y);
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inside(x + dx, y + dy) !== own)) edges[Number(own)].push([x, y]);
+    }
+  }
+  const field = new ImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const own = inside(x, y);
+      let nearest = Infinity;
+      for (const [ex, ey] of edges[Number(!own)]) nearest = Math.min(nearest, Math.hypot(ex - x, ey - y));
+      const distance = ((own ? -1 : 1) * (nearest - 0.5)) / RATIO;
+      const at = (y * size + x) * 4;
+      field.data.fill(255, at, at + 3);
+      field.data[at + 3] = Math.max(0, Math.min(255, Math.round(192 - 32 * distance)));
+    }
+  }
+  return field;
 }
 for (const [name, style] of Object.entries(data.styles)) {
   style.glyphs = 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf';
   for (const layer of style.layers) if (layer.layout?.['text-font']) layer.layout['text-font'] = ['Open Sans Semibold'];
   for (const [source, collection] of Object.entries(data.features)) style.sources[source].data = collection;
   const map = new maplibregl.Map({ container: name, style, bounds: data.bbox, fitBoundsOptions: { padding: 24 }, attributionControl: { compact: false, customAttribution: data.attribution } });
-  map.on('styleimagemissing', ({ id }) => map.addImage(id, image(id), { sdf: true, pixelRatio: 3 }));
+  map.on('styleimagemissing', ({ id }) => map.addImage(id, image(id), { sdf: true, pixelRatio: RATIO }));
 }`;
 
 export function review(styles, features, bundle) {

@@ -75,6 +75,9 @@ export function style(theme, scheme, palette) {
   });
   const along = { 'symbol-placement': 'line' };
   const isRated = rated(() => true, false);
+  // In the dark, the black pictogram of a black run reads on its outline: 2 px of the casing of the
+  // black run, which stands out from the background (the choice of the user, decision 0016).
+  const outline = scheme === 'dark' ? rated((r) => (r.colour === 'runBlack' ? 2 : 1), 1) : 1;
   const name = ['coalesce', ['get', 'name'], ['get', 'ref']];
   return {
     version: 8,
@@ -98,7 +101,7 @@ export function style(theme, scheme, palette) {
         source: 'runs',
         filter: isRated,
         layout: { ...along, 'symbol-spacing': 180, 'icon-image': rated((r) => r.pictogram, ''), 'icon-rotation-alignment': 'viewport' },
-        paint: { 'icon-color': rated((r) => token(r.colour), neutral), 'icon-halo-color': rated((r) => token(r.casing), neutral), 'icon-halo-width': 1 },
+        paint: { 'icon-color': rated((r) => token(r.colour), neutral), 'icon-halo-color': rated((r) => token(r.casing), neutral), 'icon-halo-width': outline },
       },
       { id: 'run-labels', type: 'symbol', source: 'runs', ...label(name, along) },
       { id: 'lift-labels', type: 'symbol', source: 'lifts', ...label(name, along) },

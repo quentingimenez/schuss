@@ -133,6 +133,34 @@ test('a run takes the colour, the casing and the pictogram of its difficulty in 
   }
 });
 
+// The choice of the user, on 16 December 2026: in the dark, the pictogram of a black run stays
+// black, outlined with 2 px of the casing of the black run (#848B94 in design/dist/).
+test('in the dark palettes, the pictogram of a black run stays black, outlined with 2 px of its casing', () => {
+  for (const { name, palette, style: s } of STYLES.filter((found) => found.name.endsWith('-dark'))) {
+    const background = layer(s, 'background').paint['background-color'];
+    assert.equal(palette.runCasingBlack, '#848b94', name);
+    assert.ok(contrastRatio(palette.runCasingBlack, background) >= 3, name);
+    for (const convention of CONVENTIONS) {
+      for (const [difficulty, [colour]] of Object.entries(RATED[convention])) {
+        const run = { convention, difficulty };
+        const at = `${name}, ${convention}, ${difficulty}`;
+        const black = colour === 'runBlack';
+        assert.equal(value(layer(s, 'run-pictograms'), 'icon-halo-width', run), black ? 2 : 1, at);
+        if (black) {
+          assert.equal(value(layer(s, 'run-pictograms'), 'icon-color', run), palette.runBlack, at);
+          assert.equal(value(layer(s, 'run-pictograms'), 'icon-halo-color', run), palette.runCasingBlack, at);
+        }
+      }
+    }
+  }
+});
+
+test('in the light palettes, every pictogram keeps its outline of 1 px', () => {
+  const light = STYLES.filter((found) => found.name.endsWith('-light'));
+  assert.equal(light.length, 2);
+  for (const { name, style: s } of light) assert.equal(layer(s, 'run-pictograms').paint['icon-halo-width'], 1, name);
+});
+
 test('a run of no difficulty known in its convention is neutral, never in the colour of a run', () => {
   for (const { name, palette, style: s } of STYLES) {
     const reserved = RUN_COLOURS.map((key) => palette[key]);

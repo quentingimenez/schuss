@@ -667,7 +667,67 @@
           ],
           "#a6a1ba"
         ],
-        "icon-halo-width": 1
+        "icon-halo-width": [
+          "match",
+          [
+            "get",
+            "convention"
+          ],
+          "europe",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            1,
+            "easy",
+            1,
+            "intermediate",
+            1,
+            "advanced",
+            2,
+            1
+          ],
+          "north_america",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            1,
+            "easy",
+            1,
+            "intermediate",
+            1,
+            "advanced",
+            2,
+            "expert",
+            2,
+            1
+          ],
+          "japan",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            1,
+            "easy",
+            1,
+            "intermediate",
+            1,
+            "advanced",
+            2,
+            1
+          ],
+          1
+        ]
       }
     },
     {
