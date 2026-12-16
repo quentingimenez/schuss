@@ -38,7 +38,11 @@ relancent `verify --mutants` et repassent la CI avant leur merge.
 
 ## Conséquences
 
-- La vague 1 démarre quand les trois sont mergées, comme avant.
+- La vague 1 démarre couloir par couloir, dès que le couloir est ouvert (changé le 16 décembre
+  2026, quand l'utilisateur a demandé d'enchaîner les étapes jusqu'à la v1). Core, pipeline,
+  ffi, design et web partent sans attendre android et ios : aucune de leurs tâches ne lit ces
+  deux couloirs, ni n'écrit dans leurs fichiers. Android et ios prennent leur tâche de la vague 1
+  à leur merge. La vague 2, l'intégration, attend la fin de toutes les tâches de la vague 1.
 - iOS se vérifie sur la CI macOS de sa PR : son agent pousse sa branche et ouvre une PR en
   brouillon pour lire ses journaux. L'orchestrateur seul la passe en prête puis la merge.
 - Trois `verify` peuvent tourner en même temps dans l'espace : chacun dans sa copie, et le web sert
