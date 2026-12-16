@@ -31,6 +31,19 @@
   --color-on-sos: var(--schuss-sos-text);
   --color-banner: var(--schuss-banner-bg);
   --color-on-banner: var(--schuss-banner-text);
+  --color-map: var(--schuss-map-base);
   --font-sans: var(--schuss-font-text), system-ui, sans-serif;
   --font-mono: var(--schuss-font-digits), ui-monospace, monospace;
+}
+
+/* What MapLibre GL JS needs of its own style sheet, which the app does not ship: that one writes
+   colours of its own. Its canvas lies over its container, and takes every gesture. */
+.maplibregl-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.maplibregl-canvas-container {
+  touch-action: none;
 }

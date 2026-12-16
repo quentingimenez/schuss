@@ -11,7 +11,6 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto('/');
     await expect(page).toHaveTitle(TEXTS['app.name'] ?? '');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(TEXTS['app.name'] ?? '');
-    await expect(page.getByRole('status')).toHaveText(TEXTS['map.loading'] ?? '');
     const givre: Appearance = { theme: 'givre', scheme };
     await expect(page.getByRole('main')).toHaveCSS('background-color', colour(givre, 'bg'));
     await expect(page.getByRole('main')).toHaveCSS('color', colour(givre, 'text'));

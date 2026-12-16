@@ -1,0 +1,113 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+
+import { STORAGE_KEY, type Appearance } from '../src/lib/theme';
+import { TEXTS, colour, expect, rgb, test } from './fixtures';
+
+// The map, once MapLibre has drawn it: the status that says it is loading is gone.
+async function drawn(page: Page) {
+  await expect(page.getByRole('status')).toHaveCount(0);
+  return page.getByRole('region', { name: TEXTS['map.title'] ?? '' });
+}
+
+// The colour of the middle of the screen, as the screen shows it: the browser decodes a screenshot
+// of that one point.
+async function middle(page: Page): Promise<string> {
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  const clip = { x: Math.floor(width / 2), y: Math.floor(height / 2), width: 1, height: 1 };
+  const png = (await page.screenshot({ clip })).toString('base64');
+  return page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const context = document.createElement('canvas').getContext('2d');
+    context?.drawImage(image, 0, 0);
+    const [r, g, b] = context?.getImageData(0, 0, 1, 1).data ?? [];
+    return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
+  }, png);
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the map fills the screen in Givre ${scheme} on a ${scheme} device, with its sources`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto('/');
+    // MapLibre sizes its canvas in pixels of the device: up to one pixel of the page off.
+    const box = await (await drawn(page)).boundingBox();
+    const screen = page.viewportSize();
+    for (const side of ['x', 'y'] as const) expect(box?.[side]).toBe(0);
+    for (const side of ['width', 'height'] as const) {
+      expect(Math.abs((box?.[side] ?? 0) - (screen?.[side] ?? 0))).toBeLessThan(1);
+    }
+    await expect.poll(() => middle(page)).toBe(colour({ theme: 'givre', scheme }, 'map-base'));
+    const sources = page.getByRole('link', { name: TEXTS['map.attribution'] ?? '' });
+    await expect(sources).toHaveAttribute('href', 'https://www.openstreetmap.org/copyright');
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });
+}
+
+test('the map follows the device when its scheme changes', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  await drawn(page);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const dark: Appearance = { theme: 'givre', scheme: 'dark' };
+  await expect.poll(() => middle(page)).toBe(colour(dark, 'map-base'));
+});
+
+test('the map takes a stored palette', async ({ page }) => {
+  await page.addInitScript(
+    ({ key, value }) => {
+      localStorage.setItem(key, value);
+    },
+    { key: STORAGE_KEY, value: JSON.stringify({ theme: 'poudreuse', scheme: 'dark' }) },
+  );
+  await page.goto('/');
+  await drawn(page);
+  const poudreuse: Appearance = { theme: 'poudreuse', scheme: 'dark' };
+  await expect.poll(() => middle(page)).toBe(colour(poudreuse, 'map-base'));
+});
+
+test('without WebGL 2, a message of the contract replaces the map', async ({ page }) => {
+  // A browser without WebGL 2: a canvas gives no such context.
+  await page.addInitScript(() => {
+    const canvas = HTMLCanvasElement.prototype;
+    const getContext = Reflect.get(canvas, 'getContext') as (...args: unknown[]) => unknown;
+    Reflect.set(canvas, 'getContext', function (this: HTMLCanvasElement, ...args: unknown[]) {
+      return args[0] === 'webgl2' ? null : Reflect.apply(getContext, this, args);
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toHaveText(TEXTS['map.unavailable'] ?? '');
+  await expect(page.locator('canvas')).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('the app opens offline after a first visit', async ({ page, context }) => {
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(TEXTS['app.name'] ?? '');
+  await drawn(page);
+  const givre: Appearance = { theme: 'givre', scheme: 'light' };
+  await expect.poll(() => middle(page)).toBe(colour(givre, 'map-base'));
+});
+
+test('the app installs, under its name, in the colours of the theme', async ({ page }) => {
+  await page.goto('/');
+  const manifest = (await (await page.request.get('/manifest.webmanifest')).json()) as Record<
+    string,
+    string
+  >;
+  expect(manifest.name).toBe(TEXTS['app.name']);
+  const givre: Appearance = { theme: 'givre', scheme: 'light' };
+  expect(rgb(manifest.background_color ?? '')).toBe(colour(givre, 'bg'));
+  expect(rgb(manifest.theme_color ?? '')).toBe(colour(givre, 'bg'));
+  const devtools = await page.context().newCDPSession(page);
+  const { installabilityErrors } = await devtools.send('Page.getInstallabilityErrors');
+  expect(installabilityErrors).toEqual([]);
+});

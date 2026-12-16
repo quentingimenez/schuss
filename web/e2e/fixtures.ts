@@ -26,14 +26,21 @@ const SELECTORS = {
   },
 } as const;
 
+type Token = 'bg' | 'text' | 'map-base';
+
 // The colour that the contract gives `token` in a palette, as the browser computes it.
-export function colour({ theme, scheme }: Appearance, token: 'bg' | 'text'): string {
+export function colour({ theme, scheme }: Appearance, token: Token): string {
   const body = BLOCKS.filter(({ selector }) => selector === SELECTORS[theme][scheme])
     .map((block) => block.body)
     .join(';');
-  const hex = new RegExp(`--schuss-${token}:\\s*#([\\da-f]{6});`).exec(body)?.[1];
+  const hex = new RegExp(`--schuss-${token}:\\s*(#[\\da-f]{6});`).exec(body)?.[1];
   if (hex === undefined) throw new Error(`no --schuss-${token} for ${theme} ${scheme}`);
-  const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return rgb(hex);
+}
+
+// A colour `#rrggbb` as the browser computes it.
+export function rgb(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
   return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
 }
 
