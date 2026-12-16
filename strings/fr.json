@@ -1,5 +1,6 @@
 {
   "app.name": "Schuss",
+  "app.version": "Version {version}",
   "map.loading": "Chargement de la carte…",
   "map.title": "Carte",
   "map.attribution": "© OpenStreetMap contributors, OpenSkiMap",

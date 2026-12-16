@@ -308,11 +308,20 @@ test('the texts follow French typography: non-breaking spaces and the ’ apostr
 test('the variables of the texts are lowercase names in braces, each described in the README', () => {
   const described = new Map(table(README, '### Les variables').map(([name, meaning]) => [name, meaning]));
   const summary = new Map(fields('ResortSummary').map(({ type, name }) => [name, type]));
+  // A function of the namespace fills a variable only if the app can call it with nothing and it
+  // cannot fail.
+  const calls = new Map(
+    [...functions()]
+      .filter(([, { attributes, args }]) => attributes.length === 0 && args.length === 0)
+      .map(([name, { returns }]) => [name, returns]),
+  );
   for (const [name, meaning] of described) {
     assert.match(name, /^\{[a-z][a-z0-9_]*\}$/, name);
     // A text or a whole number that is never null: anything else cannot fill a sentence.
     const [, field] = /`ResortSummary\.(\w+)`/.exec(meaning) ?? [];
-    assert.match(summary.get(field) ?? '', /^(string|[ui](8|16|32|64))$/, `${name}: ${meaning}`);
+    const [, call] = /`(\w+)\(\)`/.exec(meaning) ?? [];
+    const type = field === undefined ? calls.get(call) : summary.get(field);
+    assert.match(type ?? '', /^(string|[ui](8|16|32|64))$/, `${name}: ${meaning}`);
   }
   const used = new Set();
   for (const [key, value] of Object.entries(TEXTS)) {
