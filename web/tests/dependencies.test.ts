@@ -24,6 +24,16 @@ const locked = (path: string) => LOCK.packages[`node_modules/${path}`];
 const under = (parent: string, name: string) =>
   (locked(`${parent}/node_modules/${name}`) ?? locked(name))?.version;
 
+test('the types of Node are those of the Node that runs the lane, in web.yml', () => {
+  const workflow = readFileSync(
+    resolve(import.meta.dirname, '../../.github/workflows/web.yml'),
+    'utf8',
+  );
+  const node = /node-version: (\d+)\./.exec(workflow)?.[1];
+  expect(node).toBeDefined();
+  expect(PACKAGE.devDependencies['@types/node']?.split('.')[0]).toBe(node);
+});
+
 test('every dependency has an exact version', () => {
   const declared = Object.entries({ ...PACKAGE.dependencies, ...PACKAGE.devDependencies });
   expect(declared.filter(([, version]) => !/^\d+\.\d+\.\d+$/.test(version))).toEqual([]);
