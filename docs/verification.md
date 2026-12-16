@@ -1,8 +1,9 @@
 # Vérification : le pipeline de LiveChat, appliqué à Schuss
 
 > **État : en place pour Rust et les scripts du dépôt.** `cargo xtask verify` et la CI existent
-> pour le cœur Rust (vide pour l'instant), les scripts du dépôt et les workflows ; `--mutants`
-> mute le diff Rust et les scripts de `scripts/ci/`, et la CI mute le diff Rust de chaque PR.
+> pour les crates Rust (le cœur et le pipeline, des squelettes pour l'instant), les scripts du
+> dépôt et les workflows ; `--mutants` mute le diff Rust et les scripts de `scripts/ci/`, et la
+> CI mute le diff Rust de chaque PR.
 > Le fuzz, le web, Android, iOS et le contraste arrivent avec leurs couloirs au jalon 0 ; tant
 > qu'une étape n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
 
@@ -204,7 +205,7 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 | Phase | Technique | Commande (prévue) | Contrôle |
 |---|---|---|---|
 | Avant prod | Unité, intégration, doctests | `cargo xtask verify` | bloquant |
-| Avant prod | Propriétés : proptest dans `core/tests/properties.rs`, kotest-property dans `android/core`, fast-check sur le web | dans `verify` | bloquant |
+| Avant prod | Propriétés : proptest dans `core/tests/properties.rs` et `pipeline/tests/properties.rs`, kotest-property dans `android/core`, fast-check sur le web | dans `verify` | bloquant |
 | Avant prod | **Contrats gelés** : le format de paquet et l'API du cœur ont des fixtures dorées versionnées (`fixtures/golden/`, une par contrat et par version), intouchables comme le protocole v2 de LiveChat : `scripts/ci/golden.mjs` refuse qu'une PR modifie, supprime, renomme ou change le mode d'une fixture déjà sur `main`, ou qu'un attribut git en réécrive les octets, dans l'arbre final de la PR comme dans l'arbre de travail. **Parité** : les mêmes scénarios tournent en Rust, Swift, Kotlin et sur le web | dans `verify` et la CI iOS | bloquant |
 | Avant prod | Fuzz des parseurs (GPX, paquet, GeoJSON) | graines et résultats dorés à chaque PR ; `cargo fuzz run` pendant 45 s par cible chaque nuit | graines bloquantes ; la nuit, un signal |
 | Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` avec son rapport, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |

@@ -44,10 +44,10 @@ Il exige `#![cfg_attr(not(test), no_std)]` en tête de `lib.rs`, et que la bibli
 soit `core/src/lib.rs`. Sous `cfg(test)`, `std` reste lié (`println!` marche) : seul son nom est
 refusé, et ce qui lit un fichier va dans `core/tests/`.
 
-**Aucune option ne donne de `cfg` au cœur.** Ni `.cargo/config.toml` ni un workflow ne posent
-`rustflags`, `rustdocflags`, `--cfg` ou `linker` (`core_purity`) : `cargo xtask no-std`, qui
-remplace ces options, ne les verrait pas. À son ouverture, le couloir ffi construit le cœur sans
-`cfg` ni option de plus.
+**Aucune option ne donne de `cfg` au cœur.** Ni un `.cargo/config.toml`, où qu'il soit dans le
+dépôt, ni un workflow ne posent `rustflags`, `rustdocflags`, `--cfg` ou `linker`
+(`core_purity`) : `cargo xtask no-std`, qui remplace ces options, ne les verrait pas. À son
+ouverture, le couloir ffi construit le cœur sans `cfg` ni option de plus.
 
 **Les dépendances s'approuvent une à une.** Dans `core_purity.rs` :
 - chaque crate que la construction du cœur compile, directement ou non, pour toutes les

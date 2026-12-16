@@ -77,16 +77,35 @@ fn the_core_is_in_the_edition_that_the_scan_lexes() {
     assert_eq!(core(&metadata)["edition"].as_str(), Some("2024"));
 }
 
+/// Adds to `found` every `.cargo/config` and `.cargo/config.toml` under `dir`, but in `.git`,
+/// `target` and `node_modules`. Cargo reads the configuration of each directory from where it
+/// runs up to the root: one in `pipeline/` gives its flags to the core built from there.
+fn cargo_configs(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if entry.file_type().unwrap().is_dir() {
+            if !matches!(name.to_str(), Some(".git" | "target" | "node_modules")) {
+                cargo_configs(&entry.path(), found);
+            }
+        } else if dir.ends_with(".cargo") && matches!(name.to_str(), Some("config" | "config.toml"))
+        {
+            found.push(entry.path());
+        }
+    }
+}
+
 #[test]
 fn no_flag_gives_the_core_a_cfg() {
-    // `cargo xtask no-std` replaces the flags of the build: it would not see them. So neither the
-    // cargo configuration nor a workflow gives any.
+    // `cargo xtask no-std` replaces the flags of the build: it would not see them. So no cargo
+    // configuration, wherever it is in the repository, nor any workflow gives any.
     let root = root();
-    let mut files: Vec<PathBuf> = [".cargo/config.toml", ".cargo/config"]
-        .iter()
-        .flat_map(|config| [root.join(config), root.join("core").join(config)])
-        .filter(|config| config.exists())
-        .collect();
+    let mut files = Vec::new();
+    cargo_configs(root, &mut files);
+    assert!(
+        files.contains(&root.join(".cargo/config.toml")),
+        "{files:?}"
+    );
     for workflow in std::fs::read_dir(root.join(".github/workflows")).unwrap() {
         files.push(workflow.unwrap().path());
     }
