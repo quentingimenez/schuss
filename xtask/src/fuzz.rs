@@ -1,46 +1,229 @@
 //! The fuzz workspaces of the lanes (docs/decisions/0008-fuzz-avant-la-vague-1.md).
+//!
+//! A fuzz workspace is `<lane>/fuzz/`, a `Cargo.toml` directly under a top-level directory of the
+//! repository: a cargo workspace of its own, as cargo-fuzz makes it, with its own `Cargo.lock`.
+//! Each of its targets starts from the seeds committed in `<lane>/fuzz/seeds/<target>/`.
+//! - `cargo xtask fuzz-check [--offline]`, a stage of `verify` and a step of `rust.yml`, checks
+//!   each workspace on the stable toolchain: rustfmt, clippy, then `cargo deny` with the root
+//!   `deny.toml` and `cargo audit` on its lock. `libfuzzer-sys` builds on stable, with the C++
+//!   compiler of the Coder image and of the CI runner.
+//! - `cargo xtask fuzz --seconds <n>`, the job of the nightly, runs each target that
+//!   `cargo fuzz list` gives for `n` seconds on the nightly toolchain [`NIGHTLY`], and fails on a
+//!   crash. cargo-fuzz writes the input in `<lane>/fuzz/artifacts/<target>/`.
+//!
+//! Each task prints one verdict line, which counts what it did, then a summary line. The commands
+//! run at the root, their output on stderr.
 
 use std::path::Path;
 
-use crate::verify::Verdict;
+use crate::verify::{Verdict, drive, program_output, root, run_command};
 
-/// The nightly toolchain of `cargo fuzz`.
+/// The name of `cargo xtask fuzz-check` and of its stage in `verify`.
+pub const CHECK: &str = "fuzz-check";
+
+/// The nightly toolchain of `cargo fuzz`: the same in `.github/workflows/nightly.yml` and in
+/// `.devcontainer/Dockerfile` (checked by `xtask/tests/ci_pins.rs`).
 pub const NIGHTLY: &str = "nightly-2026-12-15";
 
-/// The fuzz workspaces under `root`.
+/// The fuzz workspaces under `root`, as `<dir>/fuzz`, sorted: one for each top-level directory
+/// `<dir>` that holds `fuzz/Cargo.toml`. A hidden directory is no lane: `.git`, or the worktree
+/// of another branch.
 ///
 /// # Errors
 ///
-/// When `root` cannot be read.
+/// When `root` cannot be read; the message says why.
 pub fn workspaces(root: &Path) -> Result<Vec<String>, String> {
-    todo!("{}", root.display())
+    let unreadable = |error| format!("could not read {}: {error}", root.display());
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(root).map_err(unreadable)? {
+        let name = entry.map_err(unreadable)?.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with('.') && root.join(&*name).join("fuzz/Cargo.toml").is_file() {
+            found.push(format!("{name}/fuzz"));
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
-/// Checks each fuzz workspace under `root`.
-pub fn check(root: &Path, offline: bool, run: &mut dyn FnMut(&[String]) -> Verdict) -> Verdict {
-    todo!("{} {offline} {:p}", root.display(), run)
+/// What keeps the fuzz workspace `dir` under `root` from its checks. A `Cargo.toml` without
+/// `[workspace]` is no workspace of its own: cargo takes it into the root workspace when the root
+/// lists it, and refuses it otherwise. The other way round, a root that lists a fuzz workspace
+/// with its own `[workspace]`, cargo refuses before `cargo xtask` starts (multiple workspace
+/// roots).
+fn layout(root: &Path, dir: &str) -> Vec<&'static str> {
+    let manifest = std::fs::read_to_string(root.join(dir).join("Cargo.toml")).unwrap_or_default();
+    let mut wrong = Vec::new();
+    if !manifest.lines().any(|line| line.trim() == "[workspace]") {
+        wrong.push(
+            "no [workspace] in its Cargo.toml, so cargo would take it into the root workspace",
+        );
+    }
+    if !root.join(dir).join("Cargo.lock").is_file() {
+        wrong.push("no Cargo.lock");
+    }
+    wrong
 }
 
-/// Runs each target of each fuzz workspace under `root` for `seconds`.
+/// The checks of the fuzz workspace `dir`, by name, with their command lines. cargo-deny reads a
+/// relative `--config` from the directory where it runs, the root.
+fn check_commands(dir: &str, offline: bool) -> [(&'static str, String); 4] {
+    let manifest = format!("--manifest-path {dir}/Cargo.toml");
+    let flag = |flag: &str| {
+        if offline {
+            format!(" {flag}")
+        } else {
+            String::new()
+        }
+    };
+    let (cargo, audit) = (flag("--offline"), flag("--no-fetch"));
+    let lints = "-- -D warnings";
+    [
+        ("fmt", format!("cargo fmt {manifest} --check")),
+        (
+            "clippy",
+            format!("cargo clippy {manifest} --all-targets --all-features --locked{cargo} {lints}"),
+        ),
+        (
+            "deny",
+            format!("cargo deny {manifest} --config deny.toml{cargo} --locked check"),
+        ),
+        (
+            "audit",
+            format!("cargo audit{audit} --file {dir}/Cargo.lock"),
+        ),
+    ]
+}
+
+/// The words of a command line written with spaces.
+fn split(line: &str) -> Vec<&str> {
+    line.split(' ').collect()
+}
+
+/// Checks each fuzz workspace under `root`, each command line run by `run`. A pass counts the
+/// workspaces; a failure names each workspace with what failed in it.
+pub fn check(root: &Path, offline: bool, run: &mut dyn FnMut(&[&str]) -> Verdict) -> Verdict {
+    let dirs = match workspaces(root) {
+        Ok(dirs) => dirs,
+        Err(reason) => return Verdict::Fail(Some(reason)),
+    };
+    let mut failures = Vec::new();
+    for dir in &dirs {
+        let mut failed = layout(root, dir);
+        if failed.is_empty() {
+            for (name, line) in check_commands(dir, offline) {
+                if run(&split(&line)) != Verdict::Pass(None) {
+                    failed.push(name);
+                }
+            }
+        }
+        if !failed.is_empty() {
+            failures.push(format!("{dir}: {}", failed.join(", ")));
+        }
+    }
+    verdict(&failures, workspace_count(dirs.len()))
+}
+
+/// The pass of the `fuzz-check` stage, as `verify` prints it: like the line of
+/// `cargo xtask fuzz-check`, it counts the fuzz workspaces under `root`, so a pass without any
+/// says so.
+#[must_use]
+pub fn stage_passed(root: &Path) -> Verdict {
+    match workspaces(root) {
+        Ok(dirs) => Verdict::Pass(Some(workspace_count(dirs.len()))),
+        Err(reason) => Verdict::Fail(Some(reason)),
+    }
+}
+
+fn workspace_count(n: usize) -> String {
+    count(n, "fuzz workspace")
+}
+
+/// Runs each target of each fuzz workspace under `root` for `seconds`: `list` returns the stdout
+/// of `cargo fuzz list`, `run` the verdict of `cargo fuzz run`. New inputs go to the corpus of the
+/// target, which git ignores; its seeds are read and never written. A pass counts the targets; a
+/// failure names each workspace or target that failed.
 pub fn fuzz(
     root: &Path,
     seconds: u32,
-    list: &mut dyn FnMut(&[String]) -> Result<String, String>,
-    run: &mut dyn FnMut(&[String]) -> Verdict,
+    list: &mut dyn FnMut(&[&str]) -> Result<String, String>,
+    run: &mut dyn FnMut(&[&str]) -> Verdict,
 ) -> Verdict {
-    todo!("{} {seconds} {:p} {:p}", root.display(), list, run)
+    let dirs = match workspaces(root) {
+        Ok(dirs) => dirs,
+        Err(reason) => return Verdict::Fail(Some(reason)),
+    };
+    let mut targets = 0;
+    let mut failures = Vec::new();
+    for dir in &dirs {
+        let line = format!("cargo +{NIGHTLY} fuzz list --fuzz-dir {dir}");
+        let names = match list(&split(&line)) {
+            Ok(names) => names,
+            Err(reason) => {
+                failures.push(format!("{dir}: {reason}"));
+                continue;
+            }
+        };
+        for target in names.split_whitespace() {
+            targets += 1;
+            let seeds = format!("{dir}/seeds/{target}");
+            if !std::fs::read_dir(root.join(&seeds)).is_ok_and(|mut seed| seed.next().is_some()) {
+                failures.push(format!("no seeds in {seeds}"));
+                continue;
+            }
+            let corpus = format!("{dir}/corpus/{target}");
+            // A corpus that cannot be made fails the run of its target, which names it.
+            let _ = std::fs::create_dir_all(root.join(&corpus));
+            let line = format!(
+                "cargo +{NIGHTLY} fuzz run --fuzz-dir {dir} {target} {corpus} {seeds} -- \
+                 -max_total_time={seconds}"
+            );
+            if run(&split(&line)) != Verdict::Pass(None) {
+                failures.push(format!("{dir} {target}"));
+            }
+        }
+    }
+    let note = format!("{}, {seconds} s each", count(targets, "fuzz target"));
+    verdict(&failures, note)
 }
 
-/// `cargo xtask fuzz-check`.
+/// A pass with `note`, or a failure that lists `failures`.
+fn verdict(failures: &[String], note: String) -> Verdict {
+    if failures.is_empty() {
+        Verdict::Pass(Some(note))
+    } else {
+        Verdict::Fail(Some(failures.join("; ")))
+    }
+}
+
+/// `n` and `noun`, plural unless `n` is 1.
+fn count(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
+}
+
+/// `cargo xtask fuzz-check`: prints its verdict and returns 1 when it fails.
 #[must_use]
 pub fn run_check(offline: bool) -> u8 {
-    todo!("{offline}")
+    let root = root();
+    let verdict = check(root, offline, &mut |argv| run_command(root, argv));
+    drive(CHECK, [(CHECK, verdict)], &mut std::io::stdout())
 }
 
-/// `cargo xtask fuzz`.
+/// `cargo xtask fuzz`: prints its verdict and returns 1 when it fails.
 #[must_use]
 pub fn run_fuzz(seconds: u32) -> u8 {
-    todo!("{seconds}")
+    let root = root();
+    let verdict = fuzz(
+        root,
+        seconds,
+        &mut |argv| program_output(root, argv[0], &argv[1..]),
+        &mut |argv| run_command(root, argv),
+    );
+    drive("fuzz", [("fuzz", verdict)], &mut std::io::stdout())
 }
 
 #[cfg(test)]

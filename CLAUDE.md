@@ -12,7 +12,8 @@ l'utilisateur dans la demande en cours l'emporte.
 ## État du projet
 
 **Jalon 0, vague 0 en cours.** En place : `ci-gate`, commitlint, `cargo xtask verify` (Rust,
-scripts du dépôt, workflows, audit npm, `--mutants`), la CI Rust, le devcontainer, et les
+scripts du dépôt, workflows, audit npm, `--mutants`), la CI Rust, l'étape et la nightly du fuzz
+(`fuzz-check`, `nightly.yml`), le devcontainer, et les
 contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
 l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
 ([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Les couloirs core

@@ -181,8 +181,8 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
   - ils sont eux-mêmes testés par `node --test`.
 - **Les jobs** :
   - Rust : fmt, clippy `-D warnings`, nextest, doctests, graines du fuzz, `cargo deny` et
-    `cargo audit` bloquants (avec des exceptions identiques dans les deux), un job MSRV, et la
-    mutation du diff ;
+    `cargo audit` bloquants (avec des exceptions identiques dans les deux), les mêmes contrôles
+    dans chaque workspace de fuzz (`fuzz-check`), un job MSRV, et la mutation du diff ;
   - web : types, Vitest, Stryker sur le diff, build, Playwright ; Bombadil en avertissement ;
   - Android : `./gradlew verify`, puis :
     - Pitest sur `android/core`, avec tuer ou justifier ;
@@ -208,7 +208,7 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
   SHA), des permissions minimales, et Dependabot une fois par semaine avec ses mises à jour
   groupées.
 - **La nuit** (jamais un contrôle de merge, comme dans LiveChat) :
-  - le fuzz, 45 s par cible ;
+  - le fuzz, 45 s par cible (`nightly.yml`) ;
   - la mutation par zone, mesurée contre la baseline ;
   - les tests ignorés inventoriés ;
   - les budgets chiffrés ;

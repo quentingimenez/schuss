@@ -17,12 +17,16 @@ RUN rustup component add rustfmt clippy
 # xtask/tests/ci_pins.rs).
 RUN rustup target add x86_64-unknown-linux-gnu wasm32-unknown-unknown aarch64-apple-ios \
         aarch64-apple-ios-sim aarch64-linux-android x86_64-linux-android
+# The nightly of `cargo xtask fuzz`, xtask::fuzz::NIGHTLY, as in .github/workflows/nightly.yml
+# (checked by xtask/tests/ci_pins.rs). The stable toolchain stays the default.
+RUN rustup toolchain install nightly-2026-12-15 --profile minimal
 
 RUN cargo install --locked \
         cargo-nextest@0.9.154 \
         cargo-deny@0.22.3 \
         cargo-audit@0.23.0 \
         cargo-mutants@27.1.0 \
+        cargo-fuzz@0.13.2 \
     && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
 
 # actionlint and shellcheck: same versions and checksums as .github/workflows/repo.yml

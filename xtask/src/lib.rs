@@ -41,12 +41,12 @@ pub enum Task {
         /// Keep cargo off the network.
         offline: bool,
     },
-    /// `fuzz-check`, the checks of the fuzz workspaces.
+    /// `fuzz-check`, the checks of the fuzz workspaces on the stable toolchain.
     FuzzCheck {
         /// Keep cargo and its tools off the network.
         offline: bool,
     },
-    /// `fuzz`, each fuzz target in turn.
+    /// `fuzz`, each fuzz target in turn, on the nightly toolchain.
     Fuzz {
         /// How long each target runs.
         seconds: u32,
@@ -62,12 +62,21 @@ pub fn parse(args: &[String]) -> Result<Task, String> {
     let Some((task, flags)) = args.split_first() else {
         return Err("missing task".to_owned());
     };
+    if task == "fuzz" {
+        return match flags {
+            [flag, seconds] if flag == "--seconds" => match seconds.parse() {
+                Ok(seconds) if seconds > 0 => Ok(Task::Fuzz { seconds }),
+                _ => Err(format!("--seconds takes a number above 0: {seconds}")),
+            },
+            _ => Err("fuzz takes --seconds <n>".to_owned()),
+        };
+    }
     let mut options = verify::Options::default();
     for flag in flags {
         match (task.as_str(), flag.as_str()) {
-            ("verify" | "mutants" | "no-std", "--offline") => options.offline = true,
+            ("verify" | "mutants" | "no-std" | "fuzz-check", "--offline") => options.offline = true,
             ("verify", "--mutants") => options.mutants = true,
-            ("verify" | "mutants" | "no-std", other) => {
+            ("verify" | "mutants" | "no-std" | "fuzz-check", other) => {
                 return Err(format!("unknown flag for {task}: {other}"));
             }
             _ => return Err(format!("unknown task: {task}")),
@@ -79,6 +88,9 @@ pub fn parse(args: &[String]) -> Result<Task, String> {
             offline: options.offline,
         }),
         "no-std" => Ok(Task::NoStd {
+            offline: options.offline,
+        }),
+        "fuzz-check" => Ok(Task::FuzzCheck {
             offline: options.offline,
         }),
         _ => Err(format!("unknown task: {task}")),

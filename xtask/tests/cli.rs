@@ -212,7 +212,13 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "node scripts/ci/npm-audit.mjs",
         ])
     );
-    let expected = format!("{}verify: 14 passed, 0 failed\n", verdicts("PASS"));
+    // The pass of fuzz-check counts the fuzz workspaces, as `cargo xtask fuzz-check` does: a pass
+    // without any says so.
+    let fuzz_check = String::from_utf8(xtask_with(&dir, &["fuzz-check"]).stdout).unwrap();
+    let line = fuzz_check.lines().next().unwrap();
+    assert!(line.starts_with("PASS fuzz-check ("), "{fuzz_check}");
+    let passed = verdicts("PASS").replace("PASS fuzz-check\n", &format!("{line}\n"));
+    let expected = format!("{passed}verify: 14 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }

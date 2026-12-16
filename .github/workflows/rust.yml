@@ -78,6 +78,21 @@ jobs:
       - run: cargo deny --locked check
       - run: cargo audit
 
+  fuzz-check:
+    name: rust fuzz check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: ${{ env.CARGO_SUPPLY_CHAIN }}
+      # rustfmt, clippy, cargo deny and cargo audit in each <lane>/fuzz/, a cargo workspace of its
+      # own, on the stable toolchain (xtask/src/fuzz.rs).
+      - run: cargo xtask fuzz-check
+
   mutants:
     name: rust mutants
     runs-on: ubuntu-24.04

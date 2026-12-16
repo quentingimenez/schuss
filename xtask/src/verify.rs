@@ -18,6 +18,9 @@
 //! needs caches filled by an online run, and it reads the local advisory database, which can be
 //! older than the CI's: an offline run is a fallback, not the final check.
 //!
+//! The pass of the fuzz-check stage counts the fuzz workspaces, as `cargo xtask fuzz-check` does
+//! ([`crate::fuzz::stage_passed`]).
+//!
 //! The commands write their output to stderr; stdout carries only the verdict lines. The battery
 //! runs in the Coder workspace (Linux), which has the tools of `.devcontainer`.
 
@@ -156,6 +159,13 @@ pub const STAGES: &[Stage] = &[
         command: &["cargo", "audit"],
         offline: Some((2, "--no-fetch")),
     },
+    // Each fuzz workspace of the lanes, on the stable toolchain (see `crate::fuzz`).
+    Stage {
+        name: crate::fuzz::CHECK,
+        workflow: Workflow::Rust,
+        command: &["cargo", "xtask", "fuzz-check"],
+        offline: Some((3, "--offline")),
+    },
     Stage {
         name: "npm",
         workflow: Workflow::Repo,
@@ -253,7 +263,12 @@ impl Step {
     fn run(self, offline: bool) -> Verdict {
         let root = root();
         match self {
-            Step::Stage(stage) => run_command(root, &stage.argv(offline)),
+            Step::Stage(stage) => match run_command(root, &stage.argv(offline)) {
+                Verdict::Pass(None) if stage.name == crate::fuzz::CHECK => {
+                    crate::fuzz::stage_passed(root)
+                }
+                verdict => verdict,
+            },
             Step::Commits => run_commits(root),
             Step::Mutants => run_mutants(root, offline),
         }
