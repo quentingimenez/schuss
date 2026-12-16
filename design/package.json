@@ -1,0 +1,31 @@
+{
+  "name": "schuss-design",
+  "private": true,
+  "description": "The identity tokens of Schuss, the themes generated from them, and their contrast gate",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check",
+    "test": "node --test tests/*.test.mjs",
+    "test:mutation": "stryker run"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "style-dictionary": "5.8.0"
+  },
+  "overrides": {
+    "@stryker-mutator/core": {
+      "minimatch": "11.0.13",
+      "typed-rest-client": {
+        "qs": "6.17.2"
+      }
+    },
+    "@bundled-es-modules/glob": {
+      "glob": "14.0.9"
+    }
+  }
+}

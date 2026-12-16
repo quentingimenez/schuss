@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Audit of the npm dependencies of the repository, run by the repo checks and by
-// `cargo xtask verify`.
+// `cargo xtask verify`. With the name of a directory at the root (`design`), it audits the
+// lockfile of that lane instead, against its own allow list, npm-audit-allow-<name>.json.
 //
 // Why a script: `npm audit` cannot accept an advisory, so one with no fixed version would block
 // every PR. This one fails on each advisory of moderate severity or more, except those that
@@ -19,6 +20,7 @@ import { readFileSync } from 'node:fs';
 
 export const NPM_AUDIT = ['audit', '--json', '--include=dev', '--offline=false', '--registry=https://registry.npmjs.org/'];
 export const ALLOW_FILE = 'scripts/ci/npm-audit-allow.json';
+const LANE = /^[a-z][a-z0-9-]*$/;
 const PASSING = new Set(['info', 'low']);
 const blocking = (severity) => !PASSING.has(severity);
 
@@ -78,7 +80,7 @@ export function advisories(report) {
 
 // What fails the audit: each blocking advisory outside the allow list, and each entry of the
 // list without a reason or no longer reported.
-export function problems(found, allowed) {
+export function problems(found, allowed, file) {
   const list = [];
   for (const advisory of found) {
     if (blocking(advisory.severity) && !Object.hasOwn(allowed, advisory.id)) {
@@ -87,19 +89,25 @@ export function problems(found, allowed) {
   }
   for (const [id, reason] of Object.entries(allowed)) {
     if (typeof reason !== 'string' || reason.trim() === '') {
-      list.push(`${id}: no reason in ${ALLOW_FILE}`);
+      list.push(`${id}: no reason in ${file}`);
     } else if (!found.some((advisory) => advisory.id === id)) {
-      list.push(`${id}: in ${ALLOW_FILE}, but npm audit no longer reports it`);
+      list.push(`${id}: in ${file}, but npm audit no longer reports it`);
     }
   }
   return list;
 }
 
 // The command line: prints the verdict and returns the exit code. An audit error prints its
-// message alone; anything else is a bug of the script and prints its stack.
-export function main({ runImpl = run, allowed, log = console.log, error = console.error } = {}) {
+// message alone; anything else is a bug of the script and prints its stack. `dir` names the
+// directory of a lane at the root; without it, the audit is that of the root.
+export function main({ dir = '', runImpl = run, allowed, log = console.log, error = console.error } = {}) {
   try {
-    const result = runImpl('npm', NPM_AUDIT);
+    if (dir !== '' && !LANE.test(dir)) {
+      throw new AuditError(`npm audit takes a directory of the root by its name, not ${JSON.stringify(dir)}`);
+    }
+    const lane = dir === '' ? [] : ['--prefix', dir];
+    const file = dir === '' ? ALLOW_FILE : `scripts/ci/npm-audit-allow-${dir}.json`;
+    const result = runImpl('npm', [...NPM_AUDIT, ...lane]);
     if (result.error) throw new AuditError(`could not run npm: ${result.error.message}`);
     let report;
     try {
@@ -108,7 +116,7 @@ export function main({ runImpl = run, allowed, log = console.log, error = consol
       throw new AuditError(`npm audit printed no report: ${result.stderr.trim()}`);
     }
     const found = advisories(report);
-    const failures = problems(found, allowed ?? readAllowed());
+    const failures = problems(found, allowed ?? readAllowed(new URL(`../../${file}`, import.meta.url)), file);
     if (failures.length > 0) {
       throw new AuditError(`npm audit: ${failures.length} problem(s)\n${failures.join('\n')}`);
     }
@@ -121,5 +129,5 @@ export function main({ runImpl = run, allowed, log = console.log, error = consol
 }
 
 if (import.meta.main) {
-  process.exitCode = main();
+  process.exitCode = main({ dir: process.argv[2] });
 }

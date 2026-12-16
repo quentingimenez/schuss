@@ -1,0 +1,59 @@
+name: design
+
+# The checks of the design lane: the tests of design/ (the contrast gate on the decided tokens,
+# the colour maths, the build), the committed design/dist/ against what the build writes, byte
+# for byte and without writing over it, the npm audit of the design lockfile, and on a PR the
+# mutation testing of design/ (design/stryker.config.mjs: every mutant killed, or justified next
+# to the code). `cargo xtask verify` replays these command lines verbatim: every single-line
+# `run:` here is a stage of xtask/src/verify.rs.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "design/**"
+      - "scripts/ci/npm-audit.mjs"
+      - "scripts/ci/npm-audit-allow-design.json"
+      - ".github/workflows/design.yml"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: design-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  design:
+    name: design
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: design/package-lock.json
+
+      - name: Install tooling
+        run: npm --prefix design ci --ignore-scripts
+
+      - name: Tests and contrast gate
+        run: npm --prefix design test
+
+      - name: Committed dist against the build
+        run: npm --prefix design run check
+
+      - name: npm audit of design
+        run: node scripts/ci/npm-audit.mjs design
+
+      # On main the diff is merged and checked: the mutation runs on PRs only.
+      - name: Mutation testing
+        if: github.event_name == 'pull_request'
+        run: npm --prefix design run test:mutation

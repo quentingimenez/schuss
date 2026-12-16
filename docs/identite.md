@@ -89,7 +89,7 @@ l'identique. L'identité de Schuss reste la sienne.
 ## Livrables dans le dépôt
 
 - `design/tokens.json` : la source unique des couleurs, polices, tailles et espacements. Elle
-  génère les variables CSS pour le web, `SchussTheme.swift` et `SchussTheme.kt` (avec Style
+  génère les variables CSS pour le web, `SchussTokens.swift` et `SchussTokens.kt` (avec Style
   Dictionary), dans `design/dist/`.
 - `design/` : le logo, les pictogrammes et les sources des icônes.
 - Les icônes d'app :

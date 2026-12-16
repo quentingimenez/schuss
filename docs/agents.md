@@ -195,7 +195,8 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
     - build, XCTest, captures, Muter ;
     - l'`.ipa` en artefact ;
   - contrats : schémas valides, fixtures dorées intactes, fichiers générés à jour ;
-  - design : le test de contraste ;
+  - design (`design.yml`) : le test de contraste, `design/dist/` à jour, l'audit npm de son
+    lockfile, et sur une PR, Stryker ;
   - commitlint, `actionlint`, et l'audit des dépendances npm, bloquant (avec sa liste
     d'exceptions justifiées).
 - **La vitesse** :
