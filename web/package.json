@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings 0",
-    "typecheck": "tsc",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src",
     "test": "vitest run",
     "e2e": "node scripts/e2e.mjs",
     "test:mutation": "node scripts/mutate-diff.mjs"

@@ -44,7 +44,11 @@ export function apply(root: HTMLElement, { theme, scheme }: Appearance): void {
   root.setAttribute('data-scheme', scheme);
 }
 
-// The scheme of the device, as `matchMedia('(prefers-color-scheme: dark)')` gives it.
+// The query of the scheme of the device, for matchMedia, which jsdom does not have.
+// Stryker disable next-line StringLiteral: the end-to-end tests emulate a dark device, read by it
+export const DEVICE_DARK = '(prefers-color-scheme: dark)';
+
+// The scheme of the device, as `matchMedia(DEVICE_DARK)` gives it.
 export interface DeviceScheme {
   readonly matches: boolean;
   addEventListener(type: 'change', listener: () => void): void;

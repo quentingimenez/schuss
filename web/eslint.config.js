@@ -10,9 +10,25 @@ export default defineConfig(
   {
     extends: [js.configs.recommended, tseslint.configs.strictTypeChecked],
     languageOptions: {
-      globals: { ...globals.browser, ...globals.node },
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      // The app runs in the browser: src/tsconfig.json has no types of Node either.
+      globals: globals.browser,
+      parserOptions: {
+        project: ['./src/tsconfig.json', './tsconfig.json'],
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
+  },
+  // Node runs the rest: the tests, the configs and the scripts of the lane.
+  {
+    files: [
+      '*.{js,mjs,ts}',
+      'scripts/**',
+      'tests/**',
+      'e2e/**',
+      'src/**/*.test.{ts,tsx}',
+      'src/test/**',
+    ],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
   },
   // The JavaScript of the lane (its configs and scripts) is not in the TypeScript project.
   { files: ['**/*.{js,mjs}'], extends: [tseslint.configs.disableTypeChecked] },

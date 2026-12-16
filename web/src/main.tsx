@@ -3,17 +3,12 @@ import { createRoot } from 'react-dom/client';
 
 import { App } from './App';
 import './index.css';
-import { STORAGE_KEY, follow } from './lib/theme';
+import { rootOf } from './lib/page';
+import { DEVICE_DARK, STORAGE_KEY, follow } from './lib/theme';
 
-follow(
-  document.documentElement,
-  () => localStorage.getItem(STORAGE_KEY),
-  matchMedia('(prefers-color-scheme: dark)'),
-);
+follow(document.documentElement, () => localStorage.getItem(STORAGE_KEY), matchMedia(DEVICE_DARK));
 
-const root = document.getElementById('root');
-if (root === null) throw new Error('index.html has no #root');
-createRoot(root).render(
+createRoot(rootOf(document)).render(
   <StrictMode>
     <App />
   </StrictMode>,
