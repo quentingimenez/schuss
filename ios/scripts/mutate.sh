@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Muter (MUTER_VERSION) on the Swift files of the sources of SchussKit that changed since the
-# merge base with the branch the PR merges into. It passes when Muter kills every mutant, or when
-# no such file changed. Muter mutates whole files: stricter than the changed lines. A survivor is
+# merge base with the branch the PR merges into. It passes when Muter reports each of these files
+# and kills every mutant (muter-verdict.sh), or when no such file changed. Muter mutates whole files: stricter than the changed lines. A survivor is
 # killed by a new test, or justified next to the code (ios/CLAUDE.md).
 #
 # The command line of schuss-texts is left out: its tests are the build of the app, which runs it
@@ -46,16 +46,5 @@ rm -f "$report"
   "$binary" run --skip-update-check --skip-coverage --format json --output "$report" \
     "${arguments[@]}")
 
-# Killed: a test failed, the tests crashed, or they ran out of time.
-killed='.testSuiteOutcome | IN("failed", "runtimeError", "timeout")'
-total=$(jq '[.fileReports[].appliedOperators[]] | length' "$report")
-jq -r '.fileReports[].appliedOperators[].testSuiteOutcome' "$report" | sort | uniq -c
-left=$(jq "[.fileReports[].appliedOperators[] | select($killed | not)] | length" "$report")
-if [ "$left" -ne 0 ]; then
-  echo "mutate.sh: $left of $total mutants not killed:" >&2
-  jq -c ".fileReports[] | .fileName as \$file | .appliedOperators[] | select($killed | not)
-    | {file: \$file, outcome: .testSuiteOutcome, point: .mutationPoint,
-       mutant: .mutationSnapshot}" "$report" >&2
-  exit 1
-fi
-echo "mutate.sh: $total mutants tested, all killed, in ${files[*]}"
+# Muter must report exactly the files it was given, with every mutant killed.
+bash ios/scripts/muter-verdict.sh "$report" "${files[@]}"

@@ -23,6 +23,7 @@ const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 const CARGO_TOML: &str = include_str!("../../Cargo.toml");
 const FR_JSON: &str = include_str!("../../strings/fr.json");
 const PROJECT_YML: &str = include_str!("../../ios/project.yml");
+const MUTATE_SH: &str = include_str!("../../ios/scripts/mutate.sh");
 
 /// The text of the nightly workflow.
 fn nightly_yml() -> String {
@@ -650,4 +651,124 @@ fn the_app_is_named_and_versioned_as_the_contract_and_the_core() {
         Some(workspace_version()),
         "the version of the app in ios/project.yml"
     );
+}
+
+/// mutate.sh takes the verdict of muter-verdict.sh, on the files it gave Muter.
+#[test]
+fn mutate_sh_takes_the_verdict_on_the_files_it_gave_muter() {
+    let verdict = "bash ios/scripts/muter-verdict.sh \"$report\" \"${files[@]}\"\n";
+    assert_eq!(
+        MUTATE_SH.matches(verdict).count(),
+        1,
+        "mutate.sh: {verdict}"
+    );
+    assert!(
+        MUTATE_SH.ends_with(verdict),
+        "mutate.sh does more after the verdict"
+    );
+}
+
+/// A JSON report of Muter: for each file, its path in the copy that Muter mutates and the outcome
+/// of the tests on each of its mutants.
+fn muter_report(files: &[(&str, &[&str])]) -> String {
+    let reports: Vec<String> = files
+        .iter()
+        .map(|(path, outcomes)| {
+            let operators: Vec<String> = outcomes
+                .iter()
+                .map(|outcome| {
+                    format!(
+                        r#"{{"testSuiteOutcome":"{outcome}","mutationPoint":{{"line":1}},"mutationSnapshot":{{}}}}"#
+                    )
+                })
+                .collect();
+            let name = path.rsplit('/').next().unwrap();
+            format!(
+                r#"{{"fileName":"{name}","path":"{path}","mutationScore":0,"appliedOperators":[{}]}}"#,
+                operators.join(",")
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"globalMutationScore":0,"fileReports":[{}]}}"#,
+        reports.join(",")
+    )
+}
+
+/// ios/scripts/muter-verdict.sh on `report`, for `files`: its exit code, its output and errors.
+fn muter_verdict(report: &str, files: &[&str]) -> (Option<i32>, String) {
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("muter-{run}.json"));
+    std::fs::write(&path, report).unwrap();
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ios/scripts/muter-verdict.sh"
+    );
+    let output = std::process::Command::new("bash")
+        .arg(script)
+        .arg(&path)
+        .args(files)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    (output.status.code(), text)
+}
+
+/// Muter passes when it reports exactly the files it was given, with every mutant killed: a test
+/// failed, the tests crashed or ran out of time. Anything else fails, a report of nothing first.
+#[test]
+fn muter_passes_only_on_every_given_file_with_every_mutant_killed() {
+    let appearance =
+        "/Users/runner/work/Sources/ios/SchussKit_mutated/Sources/SchussKit/Appearance.swift";
+    let texts =
+        "/Users/runner/work/Sources/ios/SchussKit_mutated/Sources/SchussTexts/TextsSource.swift";
+    let files = [
+        "Sources/SchussKit/Appearance.swift",
+        "Sources/SchussTexts/TextsSource.swift",
+    ];
+    let killed = muter_report(&[
+        (appearance, &["failed", "runtimeError"]),
+        (texts, &["timeout"]),
+    ]);
+    let (code, out) = muter_verdict(&killed, &files);
+    assert_eq!(code, Some(0), "{out}");
+    assert!(out.contains("3 mutants tested, all killed"), "{out}");
+    assert_eq!(muter_verdict(&killed, &[files[1], files[0]]).0, Some(0));
+    for outcome in ["passed", "buildError", "noCoverage", "skipped", ""] {
+        let report = muter_report(&[(appearance, &["failed", outcome]), (texts, &["timeout"])]);
+        let (code, out) = muter_verdict(&report, &files);
+        assert_eq!(code, Some(1), "{outcome:?}: {out}");
+        assert!(
+            out.contains("1 of 3 mutants not killed"),
+            "{outcome:?}: {out}"
+        );
+    }
+    let other = "Muter reports other files than it was given";
+    for (report, given) in [
+        (killed.clone(), &files[..1]),
+        (
+            killed.clone(),
+            &[
+                "Sources/SchussKit/Appearance.swift",
+                "Sources/SchussKit/Other.swift",
+            ][..],
+        ),
+        (muter_report(&[(appearance, &["failed"])]), &files[..]),
+        (muter_report(&[]), &files[..]),
+        (
+            muter_report(&[(appearance, &["failed"]), (appearance, &["failed"])]),
+            &files[..1],
+        ),
+        (
+            muter_report(&[("Appearance.swift", &["failed"])]),
+            &files[..1],
+        ),
+    ] {
+        let (code, out) = muter_verdict(&report, given);
+        assert_eq!(code, Some(1), "{given:?}: {out}");
+        assert!(out.contains(other), "{given:?}: {out}");
+    }
+    assert_eq!(muter_verdict(&killed, &[]).0, Some(1));
 }
