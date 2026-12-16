@@ -6,8 +6,9 @@
 > contraste), le couloir web (une coquille : format, lint, types, Vitest, build, Playwright avec
 > axe) et SchussKit (iOS, sous Linux) ; `--mutants` mute le diff Rust, les scripts de
 > `scripts/ci/`, le JavaScript de `design/` et les lignes changées de `web/`, et la CI mute le
-> diff Rust de chaque PR. L'app iOS se construit, se teste et se mute (Muter) en CI macOS
-> seulement ([décision 0014](decisions/0014-couloir-ios.md)).
+> diff Rust de chaque PR. L'app iOS se construit et se teste en CI macOS seulement ; Muter y
+> mute les fichiers source de SchussKit que la PR change
+> ([décision 0014](decisions/0014-couloir-ios.md)).
 > Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Android
 > arrive avec son couloir au jalon 0 ; tant qu'une étape n'existe pas, rien de ce
 > qu'elle couvrirait ne peut être présenté comme vérifié.

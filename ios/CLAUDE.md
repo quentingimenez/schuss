@@ -7,7 +7,8 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
 ## Ce que c'est
 
 - `SchussKit/` : un package Swift sans UIKit ni SwiftUI, sans dépendance. Toute la logique de
-  l'app y vit, testée sous Linux (Coder et le job `ios kit`) comme sous macOS :
+  l'app y vit, testée sous Linux (Coder et le job `ios kit`). Sous macOS, seule la passe de
+  référence de Muter lance ses tests, sur une PR qui change ses sources :
   - `SchussKit` : l'apparence (thème Givre ou Poudreuse, clair ou sombre), d'après les choix
     enregistrés et le schéma du système ;
   - `SchussTexts` et l'outil `schuss-texts` : `strings/fr.json` en Swift (`enum Texts`).

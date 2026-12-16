@@ -1,8 +1,8 @@
 // swift-tools-version: 6.0
 
 // The logic of the iPhone app, without UIKit or SwiftUI: `swift test` runs it on Linux (Coder and
-// the Linux job of .github/workflows/ios.yml) as well as on macOS. No dependency: the tests need
-// no network.
+// the Linux job of .github/workflows/ios.yml). On macOS, only the baseline run of Muter does, on a
+// PR that changes its sources. No dependency: the tests need no network.
 
 import PackageDescription
 
