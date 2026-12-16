@@ -50,8 +50,9 @@ const STAGES: [&str; 11] = [
     "actionlint",
 ];
 
-/// A directory of stand-ins for the programs `verify` starts. Each one appends its command line
-/// to `calls.log`, prints a line on stdout, and exits with `code`. The git stand-in prints a
+/// A directory of stand-ins for the programs `verify` starts. Each one appends its argv to
+/// `calls.log` (one call a line, arguments apart) and its directory to `cwd.log`, prints a line
+/// on stdout, and exits with `code`. The git stand-in prints a
 /// commit for `git merge-base`, the content of `untracked` for `git ls-files`, and nothing
 /// otherwise; it writes the content of `git.err` on stderr.
 #[cfg(unix)]
@@ -62,6 +63,7 @@ fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("calls.log");
+    let cwd = dir.join("cwd.log");
     for program in ["cargo", "npm", "npx", "git", "actionlint"] {
         let output = if program == "git" {
             format!(
@@ -73,8 +75,11 @@ fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
             format!("echo 'output of {program}'")
         };
         let script = format!(
-            "#!/bin/sh\necho \"{program} $*\" >> '{}'\n{output}\nexit {code}\n",
-            log.display()
+            "#!/bin/sh\nprintf '%s' '{program}' >> '{log}'\n\
+             for arg in \"$@\"; do printf '\\037%s' \"$arg\" >> '{log}'; done\n\
+             printf '\\n' >> '{log}'\npwd -P >> '{cwd}'\n{output}\nexit {code}\n",
+            log = log.display(),
+            cwd = cwd.display(),
         );
         let path = dir.join(program);
         std::fs::write(&path, script).unwrap();
@@ -104,13 +109,22 @@ fn verify_with(path: &std::path::Path, flags: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
+/// The argv of each call, arguments apart.
 #[cfg(unix)]
-fn calls(dir: &std::path::Path) -> Vec<String> {
+fn calls(dir: &std::path::Path) -> Vec<Vec<String>> {
     std::fs::read_to_string(dir.join("calls.log"))
         .unwrap()
         .lines()
-        // `echo "actionlint $*"` leaves a space when there is no argument.
-        .map(|line| line.trim_end().to_owned())
+        .map(|line| line.split('\u{1f}').map(str::to_owned).collect())
+        .collect()
+}
+
+/// Command lines written with spaces, as argvs: `"cargo deny --locked"` is three arguments.
+#[cfg(unix)]
+fn argvs(lines: &[&str]) -> Vec<Vec<String>> {
+    lines
+        .iter()
+        .map(|line| line.split(' ').map(str::to_owned).collect())
         .collect()
 }
 
@@ -121,7 +135,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
     let output = verify_with(&dir, &[]);
     assert_eq!(
         calls(&dir),
-        [
+        argvs(&[
             "cargo fmt --all --check",
             "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
             "cargo doc --workspace --no-deps --all-features --locked",
@@ -134,7 +148,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
             "npm run test:repo",
             "actionlint",
-        ]
+        ])
     );
     let expected = format!("{}verify: 11 passed, 0 failed\n", verdicts("PASS"));
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
@@ -148,7 +162,7 @@ fn verify_offline_adds_each_tools_offline_flag() {
     let output = verify_with(&dir, &["--offline"]);
     assert_eq!(
         calls(&dir),
-        [
+        argvs(&[
             "cargo fmt --all --check",
             "cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings",
             "cargo doc --workspace --no-deps --all-features --locked --offline",
@@ -161,9 +175,23 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
             "npm run test:repo",
             "actionlint",
-        ]
+        ])
     );
     assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_runs_every_command_at_the_root_of_the_repository() {
+    let dir = stand_ins("stand-ins-root", 0);
+    // Started from the stand-ins' directory, not from the root.
+    let _ = verify_with(&dir, &["--mutants"]);
+    let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
+    let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
+    assert_eq!(cwds.lines().count(), 17, "{cwds}");
+    for cwd in cwds.lines() {
+        assert_eq!(std::path::Path::new(cwd), root);
+    }
 }
 
 #[cfg(unix)]
@@ -228,13 +256,14 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let calls = calls(&dir);
     assert_eq!(
         calls[12..],
-        [
+        argvs(&[
             "git merge-base HEAD origin/main",
             "git ls-files --others --exclude-standard -- *.rs",
-            "git diff --output=target/mutants.diff 0123abc -- *.rs",
+            "git diff --no-color --no-ext-diff --no-relative --src-prefix=a/ --dst-prefix=b/ \
+             --output=target/mutants.diff 0123abc -- *.rs",
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest",
             "npm run test:mutation",
-        ]
+        ])
     );
     assert_eq!(calls.len(), 17, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -250,12 +279,11 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
 fn verify_mutants_offline_keeps_cargo_mutants_offline() {
     let dir = stand_ins("stand-ins-mutants-offline", 0);
     let output = verify_with(&dir, &["--offline", "--mutants"]);
-    assert!(
-        calls(&dir).contains(
-            &"cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--offline"
-                .to_owned()
-        )
-    );
+    assert!(calls(&dir).contains(
+        &argvs(&[
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--offline"
+        ])[0]
+    ));
     assert_eq!(output.status.code(), Some(0));
 }
 
@@ -280,7 +308,7 @@ fn verify_mutants_fails_when_a_rust_file_is_untracked() {
     assert!(
         !calls(&dir)
             .iter()
-            .any(|call| call.starts_with("cargo mutants")),
+            .any(|call| call.starts_with(&argvs(&["cargo mutants"])[0])),
         "cargo-mutants ran on a diff without the untracked files"
     );
     assert_eq!(output.status.code(), Some(1));

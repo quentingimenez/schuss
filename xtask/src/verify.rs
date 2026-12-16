@@ -230,12 +230,20 @@ impl Step {
     }
 
     fn run(self, offline: bool) -> Verdict {
+        let root = root();
         match self {
-            Step::Stage(stage) => run_command(Path::new("."), &stage.argv(offline)),
-            Step::Commits => run_commits(Path::new(".")),
-            Step::Mutants => run_mutants(Path::new("."), offline),
+            Step::Stage(stage) => run_command(root, &stage.argv(offline)),
+            Step::Commits => run_commits(root),
+            Step::Mutants => run_mutants(root, offline),
         }
     }
+}
+
+/// The root of the repository: every step runs there, wherever `cargo xtask` was started.
+#[must_use]
+pub fn root() -> &'static Path {
+    let xtask = Path::new(env!("CARGO_MANIFEST_DIR"));
+    xtask.parent().unwrap_or(xtask)
 }
 
 /// The steps in the order they run.
@@ -385,7 +393,21 @@ pub fn run_mutants(dir: &Path, offline: bool) -> Verdict {
         return Verdict::Fail(Some(format!("could not create target: {error}")));
     }
     let output = format!("--output={MUTANTS_DIFF}");
-    if let Err(reason) = git_output(dir, &["diff", &output, base.trim(), "--", "*.rs"]) {
+    // The diff cargo-mutants reads, whatever the user's git config says about colours, external
+    // diff tools, relative paths or prefixes.
+    let diff = [
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-relative",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        &output,
+        base.trim(),
+        "--",
+        "*.rs",
+    ];
+    if let Err(reason) = git_output(dir, &diff) {
         return Verdict::Fail(Some(reason));
     }
     run_command(dir, &mutants_command(offline))
@@ -422,7 +444,7 @@ mod tests {
         COMMITS, MUTATION_STAGES, Options, STAGES, Verdict, Workflow, commits_command, drive,
         git_output, mutants_command, run_command, run_commits, stage_names, verdict_line,
     };
-    use crate::workflow::{Step, env_names, steps};
+    use crate::workflow::{self, Step};
 
     const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
     const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
@@ -439,15 +461,22 @@ mod tests {
     const NOT_REPLAYED: [(&str, &str); 1] =
         [("ci-gate.yml", "it waits for the checks of a PR on GitHub")];
 
-    /// The multi-line runs, by workflow and step name: each one installs a tool.
-    const INSTALL_BLOCKS: [(&str, &str); 1] = [("repo.yml", "Install actionlint and shellcheck")];
+    /// The keys a replayed workflow, its jobs and its steps may have. What is left out could
+    /// change a command or its verdict without the stages seeing it: `defaults` (a shell or a
+    /// directory), `if` on a job (a job skipped on PRs), `continue-on-error`, `container`,
+    /// `services`, `strategy`, `working-directory`, `shell`.
+    const WORKFLOW_KEYS: [&str; 6] = ["name", "on", "permissions", "concurrency", "env", "jobs"];
+    const JOB_KEYS: [&str; 5] = ["name", "runs-on", "timeout-minutes", "env", "steps"];
+    const STEP_KEYS: [&str; 6] = ["name", "uses", "with", "run", "env", "if"];
+    const PULL_REQUEST_KEYS: [&str; 2] = ["types", "paths"];
 
-    /// The actions a workflow may use: each one only sets up a tool or a cache.
-    const SETUP_ACTIONS: [&str; 4] = [
-        "actions/checkout@",
-        "actions/setup-node@",
-        "taiki-e/install-action@",
-        "Swatinem/rust-cache@",
+    /// The actions a replayed workflow may use, pinned by commit, and the inputs each may take.
+    /// Each one only sets up a tool or a cache: none can change a command.
+    const ACTIONS: [(&str, &[&str]); 4] = [
+        ("actions/checkout", &["persist-credentials", "fetch-depth"]),
+        ("actions/setup-node", &["node-version", "cache"]),
+        ("taiki-e/install-action", &["tool"]),
+        ("Swatinem/rust-cache", &["save-if"]),
     ];
 
     /// The environment the workflows may set, and why none of it changes a verdict: tool pins
@@ -470,6 +499,25 @@ mod tests {
     /// `verify` always has one.
     const ALLOWED_IF: &str = "github.event_name == 'pull_request'";
 
+    /// The multi-line runs, by workflow and step name, with their exact text: each one installs
+    /// a tool, whose versions and checksums `ci_pins` compares with the Dockerfile.
+    const INSTALL_BLOCKS: [(&str, &str, &str); 1] = [(
+        "repo.yml",
+        "Install actionlint and shellcheck",
+        r#"curl -sSfL -o "$RUNNER_TEMP/actionlint.tgz" \
+  "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c -
+curl -sSfL -o "$RUNNER_TEMP/shellcheck.txz" \
+  "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+echo "${SHELLCHECK_SHA256}  $RUNNER_TEMP/shellcheck.txz" | sha256sum -c -
+mkdir -p "$RUNNER_TEMP/bin"
+tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP/bin" actionlint
+tar -xJf "$RUNNER_TEMP/shellcheck.txz" -C "$RUNNER_TEMP/bin" --strip-components=1 \
+  "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+"#,
+    )];
+
     fn workflow_text(workflow: Workflow) -> &'static str {
         match workflow {
             Workflow::Rust => RUST_YML,
@@ -482,8 +530,28 @@ mod tests {
         STAGES.iter().chain(MUTATION_STAGES)
     }
 
-    fn commands(workflow: &str) -> Vec<&str> {
-        steps(workflow).iter().filter_map(|step| step.run).collect()
+    fn steps(text: &str) -> Vec<Step> {
+        workflow::read(text)
+            .unwrap()
+            .jobs
+            .into_iter()
+            .flat_map(|job| job.steps)
+            .collect()
+    }
+
+    /// The words of each single-line run, as the shell splits them: an argument with a space
+    /// in it can never match one.
+    fn commands(text: &str) -> Vec<Vec<String>> {
+        steps(text)
+            .into_iter()
+            .filter_map(|step| step.run)
+            .filter(|run| !run.contains('\n'))
+            .map(|run| run.split_whitespace().map(str::to_owned).collect())
+            .collect()
+    }
+
+    fn words(argv: &[&str]) -> Vec<String> {
+        argv.iter().map(|word| (*word).to_owned()).collect()
     }
 
     fn drive_to_string(results: Vec<(&'static str, Verdict)>) -> (String, u8) {
@@ -538,29 +606,29 @@ mod tests {
     #[test]
     fn every_stage_runs_a_command_line_of_its_workflow() {
         for stage in every_stage() {
-            let command = stage.argv(false).join(" ");
             let lines = commands(workflow_text(stage.workflow));
             assert!(
-                lines.contains(&command.as_str()),
-                "stage {} runs `{command}`, which {:?} does not run: {lines:?}",
+                lines.contains(&words(&stage.argv(false))),
+                "stage {} runs {:?}, which {:?} does not run: {lines:?}",
                 stage.name,
+                stage.argv(false),
                 stage.workflow
             );
         }
-        assert!(commands(REPO_YML).contains(&COMMITS.join(" ").as_str()));
+        assert!(commands(REPO_YML).contains(&words(COMMITS)));
     }
 
     #[test]
     fn every_check_of_the_workflows_is_a_stage() {
-        let mut replayed: Vec<String> = every_stage()
-            .map(|stage| stage.argv(false).join(" "))
+        let mut replayed: Vec<Vec<String>> = every_stage()
+            .map(|stage| words(&stage.argv(false)))
             .collect();
-        replayed.push(COMMITS.join(" "));
+        replayed.push(words(COMMITS));
         for (name, text) in REPLAYED {
             for line in commands(text) {
                 assert!(
-                    replayed.iter().any(|command| command == line),
-                    "{name} runs `{line}`, which no stage of `cargo xtask verify` replays"
+                    replayed.contains(&line),
+                    "{name} runs {line:?}, which no stage of `cargo xtask verify` replays"
                 );
             }
         }
@@ -569,59 +637,178 @@ mod tests {
     #[test]
     fn the_workflows_hide_no_command_from_the_stages() {
         for (name, text) in REPLAYED {
-            for step in steps(text) {
-                check_step(name, &step);
-            }
-            for env in env_names(text) {
-                assert!(ALLOWED_ENV.contains(&env), "{name} sets {env}");
-            }
-            // Every `run:` and `uses:` key belongs to a step the reader saw.
-            let keys = text
-                .lines()
-                .map(|line| line.trim_start().trim_start_matches('-').trim_start())
-                .filter(|line| line.starts_with("run:") || line.starts_with("uses:"))
-                .count();
-            let read = steps(text)
-                .iter()
-                .filter(|step| step.run.is_some() || step.block || step.uses.is_some())
-                .count();
-            assert_eq!(keys, read, "{name} has a run or uses the reader missed");
-            for line in text.lines().map(str::trim) {
-                for key in [
-                    "defaults:",
-                    "working-directory:",
-                    "shell:",
-                    "continue-on-error:",
-                    "container:",
-                    "services:",
-                ] {
-                    assert!(!line.starts_with(key), "{name}: {line}");
-                }
+            check_workflow(name, &workflow::read(text).unwrap());
+        }
+    }
+
+    fn check_workflow(name: &str, read: &workflow::Workflow) {
+        only(name, "the workflow", &read.keys, &WORKFLOW_KEYS);
+        only(
+            name,
+            "on.pull_request",
+            &read.pull_request,
+            &PULL_REQUEST_KEYS,
+        );
+        only(name, "env", &read.env, &ALLOWED_ENV);
+        for job in &read.jobs {
+            only(name, &job.id, &job.keys, &JOB_KEYS);
+            only(name, &job.id, &job.env, &ALLOWED_ENV);
+            for step in &job.steps {
+                check_step(name, step);
             }
         }
     }
 
-    fn check_step(workflow: &str, step: &Step<'_>) {
-        if step.block {
+    /// Panics, naming them, when `found` holds a name outside `allowed`.
+    fn only(workflow: &str, place: &str, found: &[String], allowed: &[&str]) {
+        for name in found {
             assert!(
-                step.name
-                    .is_some_and(|name| INSTALL_BLOCKS.contains(&(workflow, name))),
-                "{workflow}: a multi-line run that is not a known install: {step:?}"
+                allowed.contains(&name.as_str()),
+                "{workflow}: {place} has {name}, outside {allowed:?}"
             );
         }
-        if let Some(uses) = step.uses {
-            assert!(
-                SETUP_ACTIONS.iter().any(|action| uses.starts_with(action)),
-                "{workflow} uses {uses}"
-            );
+    }
+
+    fn check_step(workflow: &str, step: &Step) {
+        only(workflow, "a step", &step.keys, &STEP_KEYS);
+        only(workflow, "a step", &step.env, &ALLOWED_ENV);
+        if let Some(condition) = &step.condition {
+            assert_eq!(condition, ALLOWED_IF, "{workflow}: {step:?}");
         }
-        for (key, value) in &step.other {
-            match *key {
-                "with" => assert!(step.uses.is_some(), "{workflow}: {step:?}"),
-                "env" => {}
-                "if" => assert_eq!(*value, ALLOWED_IF, "{workflow}: {step:?}"),
-                other => panic!("{workflow}: a step has the key {other}: {step:?}"),
+        match (&step.uses, &step.run) {
+            (Some(uses), None) => check_action(workflow, uses, step),
+            (None, Some(run)) => {
+                assert!(step.with.is_empty(), "{workflow}: {step:?}");
+                if run.contains('\n') {
+                    let block = INSTALL_BLOCKS
+                        .iter()
+                        .find(|(file, name, _)| {
+                            *file == workflow && step.name.as_deref() == Some(*name)
+                        })
+                        .map(|(_, _, block)| *block);
+                    assert_eq!(
+                        Some(run.as_str()),
+                        block,
+                        "{workflow}: a multi-line run that is not a known install"
+                    );
+                }
             }
+            _ => panic!("{workflow}: a step needs one of uses and run: {step:?}"),
+        }
+    }
+
+    fn check_action(workflow: &str, uses: &str, step: &Step) {
+        let (action, commit) = uses.split_once('@').unwrap_or((uses, ""));
+        assert!(
+            commit.len() == 40 && commit.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
+            "{workflow}: {uses} is not pinned by commit"
+        );
+        let inputs = ACTIONS
+            .iter()
+            .find(|(known, _)| *known == action)
+            .map_or_else(|| panic!("{workflow} uses {action}"), |(_, inputs)| *inputs);
+        for (input, value) in &step.with {
+            assert!(
+                inputs.contains(&input.as_str()),
+                "{workflow}: {action} with {input}"
+            );
+            let fixed = match input.as_str() {
+                "persist-credentials" => Some("false"),
+                "fetch-depth" => Some("0"),
+                "cache" => Some("npm"),
+                "save-if" => Some("${{ github.ref == 'refs/heads/main' }}"),
+                _ => None,
+            };
+            if let Some(fixed) = fixed {
+                assert_eq!(value, fixed, "{workflow}: {action} with {input}");
+            }
+            if input == "tool" {
+                // A pin of the workflow's env, which ci_pins compares with the Dockerfile.
+                let name = value
+                    .strip_prefix("${{ env.")
+                    .and_then(|rest| rest.strip_suffix(" }}"));
+                assert!(
+                    name.is_some_and(
+                        |name| name.starts_with("CARGO_") && ALLOWED_ENV.contains(&name)
+                    ),
+                    "{workflow}: {action} with tool {value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_drift_tests_refuse_what_could_hide_a_command() {
+        let job = |step: &str| format!("jobs:\n  a:\n    steps:\n      - {step}\n");
+        let commit = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+        let cases = [
+            (
+                "jobs:\n  a:\n    if: false\n    steps: []\n".to_owned(),
+                "a has if",
+            ),
+            (
+                "defaults:\n  run:\n    shell: bash\njobs: {}\n".to_owned(),
+                "the workflow has defaults",
+            ),
+            (
+                job("run: x\n        continue-on-error: true"),
+                "a step has continue-on-error",
+            ),
+            (
+                "env:\n  RUSTFLAGS: --cfg x\njobs: {}\n".to_owned(),
+                "env has RUSTFLAGS",
+            ),
+            (
+                "on:\n  pull_request:\n    paths-ignore: [a]\n".to_owned(),
+                "on.pull_request has paths-ignore",
+            ),
+            (
+                job("run: x\n        if: always()"),
+                "github.event_name == 'pull_request'",
+            ),
+            (
+                job("uses: actions/checkout@v7"),
+                "actions/checkout@v7 is not pinned by commit",
+            ),
+            (
+                job(&format!("uses: evil/checkout@{commit}")),
+                "uses evil/checkout",
+            ),
+            (
+                job(&format!(
+                    "uses: actions/checkout@{commit}\n        with:\n          ref: x"
+                )),
+                "actions/checkout with ref",
+            ),
+            (
+                job(&format!(
+                    "uses: actions/checkout@{commit}\n        with:\n          persist-credentials: true"
+                )),
+                "actions/checkout with persist-credentials",
+            ),
+            (
+                job(&format!(
+                    "uses: taiki-e/install-action@{commit}\n        with:\n          tool: nextest"
+                )),
+                "with tool nextest",
+            ),
+            (
+                job("run: x\n        with:\n          a: b"),
+                "repo.yml: Step",
+            ),
+            (
+                job("name: Install actionlint and shellcheck\n        run: |\n          true"),
+                "a multi-line run that is not a known install",
+            ),
+            (job("name: x"), "a step needs one of uses and run"),
+        ];
+        for (text, expected) in cases {
+            let read = workflow::read(&text).unwrap();
+            let message = std::panic::catch_unwind(|| check_workflow("repo.yml", &read))
+                .err()
+                .and_then(|payload| payload.downcast::<String>().ok())
+                .map_or_else(String::new, |message| *message);
+            assert!(message.contains(expected), "{text}: {message:?}");
         }
     }
 

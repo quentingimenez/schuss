@@ -205,8 +205,11 @@ devient un test.
 ## Mutants justifiés
 
 Format d'une entrée : `fichier:ligne` — mutant — catégorie (équivalent, hors contrat…) — risque
-résiduel. En JavaScript, la ligne porte aussi un commentaire `// Stryker disable next-line
-<mutateur>: <raison>`, sans quoi Stryker compte le mutant comme manqué.
+résiduel. Le mutant est aussi écarté dans l'outil, sans quoi l'étape le compte comme manqué :
+- en JavaScript, la ligne porte un commentaire `// Stryker disable next-line <mutateur>:
+  <raison>` ;
+- en Rust, `.cargo/mutants.toml` reçoit une entrée `exclude_re` qui ne décrit que ce mutant,
+  avec un commentaire qui renvoie à cette section. Aucune n'existe encore.
 
 - `scripts/ci/gate.mjs:100` (lecture du corps d'une réponse en erreur, `.catch(() => '')`) —
   ArrowFunction `() => undefined` — équivalent : un corps `undefined` est faux comme `''`, et

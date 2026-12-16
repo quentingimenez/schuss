@@ -1,4 +1,5 @@
-# Schuss development and CI image: the Coder workspace and the Linux CI jobs use it.
+# Schuss development image, for the Coder workspace. The CI installs the same versions instead
+# (docs/decisions/0004-ci-sans-image-commune.md).
 # Versions are pinned: Rust matches rust-toolchain.toml, Node matches the CI workflows,
 # cargo tools match the commands of `cargo xtask verify`. Images are pinned by the digest of
 # their multi-platform index (checked by xtask/tests/ci_pins.rs).

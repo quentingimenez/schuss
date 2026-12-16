@@ -137,7 +137,12 @@ fn normalize(path: &str) -> String {
 
 #[test]
 fn the_rust_ci_runs_when_a_file_the_tests_read_changes() {
-    let patterns = xtask::workflow::paths(RUST_YML);
+    let patterns = xtask::workflow::read(RUST_YML).unwrap().paths;
+    // GitHub reads the patterns in order and a later `!pattern` wins: refuse any.
+    assert!(
+        patterns.iter().all(|pattern| !pattern.starts_with('!')),
+        "{patterns:?}"
+    );
     let mut read = embedded_files();
     assert!(
         read.contains(&".devcontainer/Dockerfile".to_owned()),
@@ -161,26 +166,67 @@ fn normalize_resolves_parent_directories() {
     assert_eq!(normalize("xtask/src/x.rs"), "xtask/src/x.rs");
 }
 
+/// Whether `image` names an image by the digest of its index.
+fn pinned(image: &str) -> bool {
+    image.split_once("@sha256:").is_some_and(|(_, digest)| {
+        digest.len() == 64 && digest.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    })
+}
+
+/// The images the Dockerfile pulls: every `FROM`, in any case, and every `COPY --from=` that
+/// names an image rather than a stage of the build.
+fn pulled_images(dockerfile: &str) -> Vec<&str> {
+    let mut stages = Vec::new();
+    let mut images = Vec::new();
+    for line in dockerfile.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words
+            .first()
+            .map(|word| word.to_ascii_uppercase())
+            .as_deref()
+        {
+            Some("FROM") => {
+                images.extend(words.get(1).copied());
+                if let [.., keyword, stage] = words.as_slice()
+                    && keyword.eq_ignore_ascii_case("as")
+                {
+                    stages.push(*stage);
+                }
+            }
+            Some("COPY" | "ADD") => {
+                for word in &words {
+                    if let Some(source) = word.strip_prefix("--from=")
+                        && !stages.contains(&source)
+                    {
+                        images.push(source);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    images
+}
+
 #[test]
 fn the_workspace_images_are_pinned_by_digest() {
-    let froms: Vec<&str> = DOCKERFILE
-        .lines()
-        .filter(|line| line.starts_with("FROM "))
-        .collect();
-    assert_eq!(froms.len(), 2, "{froms:?}");
-    for from in froms {
-        let digest = from
-            .split_whitespace()
-            .nth(1)
-            .and_then(|image| image.split_once("@sha256:"))
-            .map(|(_, digest)| digest);
-        assert!(
-            digest.is_some_and(
-                |digest| digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit())
-            ),
-            "{from}"
-        );
+    let images = pulled_images(DOCKERFILE);
+    assert_eq!(images.len(), 2, "{images:?}");
+    for image in images {
+        assert!(pinned(image), "{image}");
     }
+}
+
+#[test]
+fn pulled_images_sees_every_way_to_pull_an_image() {
+    let dockerfile = "from a:1 AS base\nCOPY --from=base /x /x\nCOPY --from=b:2 /y /y\n\
+                      ADD --from=c:3 /z /z\nFROM d:4\nRUN echo FROM e\n";
+    assert_eq!(pulled_images(dockerfile), ["a:1", "b:2", "c:3", "d:4"]);
+    let digest = "0123456789abcdef".repeat(4);
+    assert!(pinned(&format!("rust:1@sha256:{digest}")));
+    assert!(!pinned("rust:1"));
+    assert!(!pinned(&format!("rust:1@sha256:{}", &digest[1..])));
+    assert!(!pinned(&format!("rust:1@sha256:{}", digest.to_uppercase())));
 }
 
 #[test]
