@@ -597,3 +597,27 @@ fn generated_at_is_a_date_that_exists_and_a_time_with_its_offset() {
     all.extend(string_cases(date, &refused, "Malformed"));
     assert_reads(&all);
 }
+
+/// The `reason` of an error is for the logs (contracts/README.md): it says what is wrong, and
+/// where, so that whoever reads the logs finds it in the bundle.
+#[test]
+fn the_reason_of_an_error_says_what_is_wrong_and_where() {
+    let cases = [
+        (r#"{"format": }"#.to_owned(), "JSON"),
+        (
+            minimal_with(r#""country": "AR""#, r#""country": "ar""#),
+            "/resort/country",
+        ),
+        (
+            minimal_with(r#""id": "n-cumbre""#, r#""id": "n-base""#),
+            "n-base",
+        ),
+    ];
+    for (document, said) in cases {
+        let reason = match open_bundle(document.as_bytes()) {
+            Err(BundleError::Malformed { reason } | BundleError::Inconsistent { reason }) => reason,
+            other => panic!("an error with a reason, not {other:?}"),
+        };
+        assert!(reason.contains(said), "{said} not in {reason:?}");
+    }
+}
