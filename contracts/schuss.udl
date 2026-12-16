@@ -1,0 +1,49 @@
+// The API of the Schuss core, as Swift, Kotlin and the web see it.
+// Contract version 0.1.0 (contracts/README.md). UniFFI reads this file; wasm-bindgen exposes the
+// same functions and types by hand, and the ffi lane checks that both stay equal.
+// Units are SI: metres and seconds.
+
+namespace schuss {
+  // The version of the core library (its Cargo.toml).
+  string core_version();
+
+  // Reads a resort bundle (contracts/bundle.schema.json), as the bytes of its JSON file.
+  [Throws=BundleError]
+  Resort open_bundle(bytes data);
+};
+
+[Error]
+interface BundleError {
+  // Not JSON, or JSON that does not follow the bundle format; the message says where.
+  Malformed(string message);
+  // A format_version this core does not read.
+  UnsupportedVersion(u32 found);
+  // A broken graph: a duplicate id, or a segment, lift or place that names a missing node.
+  InvalidGraph(string message);
+};
+
+dictionary ResortSummary {
+  string id;
+  string name;
+  // ISO 3166-1 alpha-2.
+  string country;
+  u32 runs;
+  u32 lifts;
+  u32 pois;
+};
+
+// How much of the resort a skier can ride and come back from (docs/specs/connexite.md).
+dictionary Connectivity {
+  u32 runs;
+  u32 connected_runs;
+  u32 lifts;
+  u32 connected_lifts;
+  // Ids of the elements that are not connected, sorted.
+  sequence<string> unconnected_runs;
+  sequence<string> unconnected_lifts;
+};
+
+interface Resort {
+  ResortSummary summary();
+  Connectivity connectivity();
+};

@@ -1,0 +1,8 @@
+{
+  "runs": 7,
+  "connected_runs": 6,
+  "lifts": 4,
+  "connected_lifts": 3,
+  "unconnected_runs": ["r-sauvage"],
+  "unconnected_lifts": ["l-tapis-des-oursons"]
+}

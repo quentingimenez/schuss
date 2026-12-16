@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:schuss:contract:bundle:0.1.0",
+  "title": "Schuss resort bundle, format 0",
+  "description": "The data of one ski resort, written by the pipeline and read by the core. Positions are WGS 84 [longitude, latitude, elevation], the elevation null when unknown; every quantity is in SI units (metres, seconds). Nothing in the format is specific to one country (decision 0005).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "format_version", "generated_at", "license", "attribution", "resort", "nodes", "runs", "lifts", "pois"],
+  "properties": {
+    "format": { "const": "schuss.bundle" },
+    "format_version": {
+      "description": "The major version of the format. A reader refuses a version it does not know.",
+      "const": 0
+    },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "license": {
+      "description": "SPDX identifier of the data licence: bundles derive from OpenStreetMap.",
+      "const": "ODbL-1.0"
+    },
+    "attribution": {
+      "description": "The credit line the apps show on the map, as is.",
+      "type": "string",
+      "minLength": 1
+    },
+    "resort": { "$ref": "#/$defs/resort" },
+    "nodes": {
+      "description": "The vertices of the graph: the ends of run segments and lifts, and their junctions.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "runs": { "type": "array", "items": { "$ref": "#/$defs/run" } },
+    "lifts": { "type": "array", "items": { "$ref": "#/$defs/lift" } },
+    "pois": { "type": "array", "items": { "$ref": "#/$defs/poi" } },
+    "tiles": {
+      "description": "The offline map tiles of the resort, in a file next to the bundle. Absent while the pipeline does not produce them.",
+      "$ref": "#/$defs/tiles"
+    }
+  },
+  "$defs": {
+    "id": {
+      "description": "A stable identifier, unique within its list. The pipeline derives it from the source (OpenSkiMap or OpenStreetMap ids).",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._:/-]{0,127}$"
+    },
+    "name": {
+      "description": "A name as the source gives it, in the local language. Null when the source has none.",
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+    "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+    "elevation": {
+      "description": "Metres above sea level. Null when unknown.",
+      "type": ["number", "null"],
+      "minimum": -500,
+      "maximum": 9000
+    },
+    "position": {
+      "description": "[longitude, latitude, elevation].",
+      "type": "array",
+      "prefixItems": [
+        { "$ref": "#/$defs/longitude" },
+        { "$ref": "#/$defs/latitude" },
+        { "$ref": "#/$defs/elevation" }
+      ],
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "line": {
+      "description": "A path from its first position to its last, in the direction of travel.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/position" },
+      "minItems": 2
+    },
+    "opening_hours": {
+      "description": "OpenStreetMap opening_hours syntax, as the source gives it. Null when unknown.",
+      "type": ["string", "null"],
+      "minLength": 1
+    },
+    "resort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "country", "timezone", "emergency_number", "difficulty_convention", "bbox"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "country": {
+          "description": "ISO 3166-1 alpha-2 code of the country.",
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "timezone": {
+          "description": "IANA time zone, for opening hours and the last lift.",
+          "type": "string",
+          "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+)+$|^UTC$"
+        },
+        "emergency_number": {
+          "description": "The number to call for help in this country, as dialled.",
+          "type": "string",
+          "pattern": "^[0-9]{2,6}$"
+        },
+        "difficulty_convention": {
+          "description": "How the country shows difficulty: europe (green, blue, red, black), north_america (green circle, blue square, black diamond, double black diamond) or japan.",
+          "enum": ["europe", "north_america", "japan"]
+        },
+        "bbox": {
+          "description": "[west, south, east, north] around every element of the bundle.",
+          "type": "array",
+          "prefixItems": [
+            { "$ref": "#/$defs/longitude" },
+            { "$ref": "#/$defs/latitude" },
+            { "$ref": "#/$defs/longitude" },
+            { "$ref": "#/$defs/latitude" }
+          ],
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "website": { "type": ["string", "null"], "format": "uri" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "lon", "lat", "ele"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "lon": { "$ref": "#/$defs/longitude" },
+        "lat": { "$ref": "#/$defs/latitude" },
+        "ele": { "$ref": "#/$defs/elevation" },
+        "name": { "$ref": "#/$defs/name" }
+      }
+    },
+    "segment": {
+      "description": "One edge of the graph. Its line starts at the position of node `from` and ends at the position of node `to`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "line"],
+      "properties": {
+        "from": { "$ref": "#/$defs/id" },
+        "to": { "$ref": "#/$defs/id" },
+        "line": { "$ref": "#/$defs/line" }
+      }
+    },
+    "run": {
+      "description": "A piste. Its segments go downhill, from `from` to `to`; together they may branch and join.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "ref", "kind", "difficulty", "segments"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/name" },
+        "ref": {
+          "description": "The number or code on the resort's signs. Null when there is none.",
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "kind": {
+          "description": "OpenStreetMap piste:type. The first versions of the apps show downhill runs only.",
+          "enum": ["downhill", "nordic", "skitour", "sled", "snow_park", "hike", "playground", "connection"]
+        },
+        "difficulty": {
+          "description": "OpenStreetMap piste:difficulty, read with the resort's difficulty_convention. Null when unknown.",
+          "enum": ["novice", "easy", "intermediate", "advanced", "expert", "freeride", "extreme", null]
+        },
+        "segments": { "type": "array", "items": { "$ref": "#/$defs/segment" }, "minItems": 1 }
+      }
+    },
+    "lift": {
+      "description": "A lift, from its bottom station `from` to its top station `to`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "ref", "kind", "from", "to", "line", "allows_descent"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "$ref": "#/$defs/name" },
+        "ref": { "type": ["string", "null"], "minLength": 1 },
+        "kind": {
+          "enum": ["cable_car", "gondola", "mixed_lift", "chair_lift", "drag_lift", "t_bar", "j_bar", "platter", "rope_tow", "magic_carpet", "funicular", "other"]
+        },
+        "from": { "$ref": "#/$defs/id" },
+        "to": { "$ref": "#/$defs/id" },
+        "line": { "$ref": "#/$defs/line" },
+        "allows_descent": {
+          "description": "True when skiers may also ride it down.",
+          "type": "boolean"
+        },
+        "occupancy": {
+          "description": "Seats per chair or cabin. Null when unknown.",
+          "type": ["integer", "null"],
+          "minimum": 1
+        },
+        "duration_s": {
+          "description": "Time of one ride, in seconds. Null when unknown.",
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0
+        },
+        "bubble": { "description": "A chair lift with a weather cover.", "type": ["boolean", "null"] },
+        "heated": { "type": ["boolean", "null"] },
+        "opening_hours": { "$ref": "#/$defs/opening_hours" }
+      }
+    },
+    "poi": {
+      "description": "A place in the resort. `node` is the graph node to route to, when the pipeline found one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "lon", "lat", "ele"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": {
+          "enum": [
+            "restaurant", "bar", "alpine_hut", "toilets", "first_aid", "ticket_office", "ski_school",
+            "meeting_point", "ski_rental", "parking", "bus_stop", "viewpoint", "beginner_area", "peak"
+          ]
+        },
+        "name": { "$ref": "#/$defs/name" },
+        "lon": { "$ref": "#/$defs/longitude" },
+        "lat": { "$ref": "#/$defs/latitude" },
+        "ele": { "$ref": "#/$defs/elevation" },
+        "node": { "oneOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] },
+        "opening_hours": { "$ref": "#/$defs/opening_hours" }
+      }
+    },
+    "tiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bytes", "sha256", "min_zoom", "max_zoom"],
+      "properties": {
+        "path": { "description": "Relative to the bundle file.", "type": "string", "pattern": "^[a-z0-9._-]+\\.pmtiles$" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "min_zoom": { "type": "integer", "minimum": 0, "maximum": 22 },
+        "max_zoom": { "type": "integer", "minimum": 0, "maximum": 22 }
+      }
+    }
+  }
+}
