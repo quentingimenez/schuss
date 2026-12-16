@@ -2,6 +2,7 @@ import { test as base, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 import type { Appearance } from '../src/lib/theme';
+import { inPreview } from './origin';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -48,7 +49,7 @@ export const test = base.extend<{ errors: string[] }>({
       page.on('pageerror', (error) => errors.push(error.message));
       await page.route('**/*', async (route) => {
         const url = route.request().url();
-        if (baseURL !== undefined && url.startsWith(baseURL)) return route.continue();
+        if (baseURL !== undefined && inPreview(url, baseURL)) return route.continue();
         errors.push(`request outside the preview: ${url}`);
         return route.abort();
       });
