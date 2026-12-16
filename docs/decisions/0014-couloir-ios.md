@@ -17,9 +17,12 @@ compilent iOS : seule la CI macOS de GitHub le fait.
 aucune dépendance : `swift test` le lance dans Coder et dans le job Linux de `ios.yml`, avec le
 même Swift, 6.4.4 (l'archive de swift.org pour Debian 12 dans l'image, pour Ubuntu 24.04 en CI,
 chacune vérifiée par son SHA-256 ; leurs signatures GPG ont été vérifiées une fois, avec la clé
-« Swift 6.x Release Signing Key »). `verify` rejoue deux étapes : `ios-format`
-(`swift format lint --strict`, le swift-format livré avec Swift) et `ios-kit` (`swift test`, les
-avertissements en erreurs). Le premier vrai code : le choix de l'apparence (Givre par défaut,
+« Swift 6.x Release Signing Key »). `verify` rejoue trois étapes : `ios-format`
+(`swift format lint --strict`, le swift-format livré avec Swift), `ios-kit` (`swift test`, les
+avertissements en erreurs) et `ios-shellcheck` (shellcheck sur les scripts de `ios/scripts/`, que
+seuls les jobs macOS lancent). Dans l'image, seul `swift` est sur le `PATH`, lié dans
+`/usr/local/bin` : le clang, le lld et les outils LLVM de la chaîne n'y sont pas, comme sur
+l'Ubuntu de la CI. Le premier vrai code : le choix de l'apparence (Givre par défaut,
 dans le schéma du système, sauf choix enregistré), testé sur toutes les valeurs enregistrées
 voisines des bonnes.
 
@@ -60,8 +63,10 @@ couloirs, [agents](../agents.md)), `Cargo.toml` (la version que donne `coreVersi
 **Muter ne tourne que sur la CI macOS.** Il n'a ni binaire ni essai de bout en bout sous Linux,
 et nous n'avons pas trouvé d'autre outil de mutation de Swift qui en ait. Muter 17 mute, sur une
 PR, chaque fichier des sources de SchussKit changé depuis la base : c'est plus strict que les
-lignes changées, que Muter ne sait pas viser. `ios/scripts/mutate.sh` échoue dès qu'un mutant n'est pas tué (survivant, sans
-couverture ou erreur de compilation). L'outil `schuss-texts` en est exclu : son test est la
+lignes changées, que Muter ne sait pas viser. `ios/scripts/mutate.sh` échoue dès qu'un mutant
+n'est pas tué (survivant, sans couverture ou erreur de compilation), ou que Muter ne rapporte pas
+exactement les fichiers qu'il a reçus : `ios/scripts/muter-verdict.sh` en juge, testé par
+`ci_pins` sur des rapports fabriqués. L'outil `schuss-texts` en est exclu : son test est la
 construction de l'app, qui le lance sur `strings/fr.json`, puis les tests d'interface, qui lisent
 ce qu'il a écrit. Le job de mutation est donc la porte de mutation d'iOS, hors de
 `verify --mutants`.
@@ -76,7 +81,11 @@ rien et ne change aucun verdict ; ses chemins sont une liste fermée. La règle 
 car iOS garde aussi les captures et l'`.ipa` d'un run vert. `ci_pins` vérifie que
 Xcode, le simulateur, XcodeGen et Muter ne sont épinglés qu'une fois, dans l'`env` de `ios.yml`,
 que les scripts les lisent sans en écrire la valeur, et que les jobs macOS tournent sur l'image
-de leur Xcode. actionlint 1.7.12 ne connaît pas l'étiquette `xcode-27` :
+de leur Xcode. Il épingle aussi ce que font ces scripts : `test.sh` teste le schéma `Schuss`, dont
+le test lance `SchussTests` et `SchussUITests`, sans test écarté ; `ipa.sh` construit sans
+signer, et rien ne donne au projet d'équipe, de profil ni de droit. Le nom de l'app sur l'écran
+d'accueil et sa version, dans `project.yml`, sont `app.name` de `strings/fr.json` et la version
+du cœur (`[workspace.package]` de `Cargo.toml`). actionlint 1.7.12 ne connaît pas l'étiquette `xcode-27` :
 `.github/actionlint.yaml` la déclare, et elle seule.
 
 ## Ce qui tourne où
@@ -85,6 +94,8 @@ de leur Xcode. actionlint 1.7.12 ne connaît pas l'étiquette `xcode-27` :
 |---|---|---|---|
 | Format du Swift de `ios/` | `ios-format` | `ios kit` | |
 | Tests de SchussKit | `ios-kit` | `ios kit` | |
+| shellcheck des scripts de `ios/scripts/` | `ios-shellcheck` | `ios kit` | |
+| Options des scripts macOS, nom et version de l'app, verdict de Muter | `tests` (`ci_pins`) | `rust` | |
 | Bibliothèques statiques du crate ffi | `ios`, `ios-sim` | `ffi ios` | `ios app` |
 | Build de l'app, tests unitaires, captures, tests d'interface et audit | | | `ios app` |
 | `.ipa` non signé | | | `ios app` |
