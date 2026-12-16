@@ -19,7 +19,7 @@ struct ShellView: View {
             Text(Texts.mapLoading)
                 .font(.body)
                 .foregroundStyle(palette.text2)
-            Text(version)
+            Text(Texts.appVersion(version: version))
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(palette.text2)
                 .accessibilityIdentifier("core-version")
