@@ -59,7 +59,9 @@ dans la [feuille de route](roadmap.md).
 | Accueil | Un accueil guidé qui règle l'app : « à la maison » ou « sur les pistes », la station, le sport (ski, snowboard, les deux), le niveau (de « Tranquille » à « Tout est permis »), l'autorisation de position expliquée avec une image, une démo sur la vraie carte, puis un récapitulatif « Ta station est prête » | J1 |
 | Accueil | Avertissement : « Schuss est une aide ; si les panneaux sur place disent autre chose, suis les panneaux » | J1 |
 | Réglages | Choix du thème : Givre (par défaut) ou Poudreuse, chacun en clair ou en sombre selon l'appareil | J1 |
+| Réglages | Accessibilité : les pictogrammes de difficulté aussi sur la carte, désactivés par défaut. Sans l'option, la couleur dit la difficulté et la légende montre les pictogrammes ([décision 0018](decisions/0018-pictogrammes-de-la-carte.md)) | J1 |
 | Séjour | Dates du séjour, rappel la veille au soir (notification locale, possible sans push), carte hors-ligne téléchargée automatiquement | J1 |
+| Séjour | Prévention des zones blanches : avant les dates du séjour, une alerte si la carte de la station manque ou n'est plus à jour, avec son téléchargement proposé ; et selon ta position, quand le téléphone approche d'une station dont la carte manque, tant que le réseau passe ([décision 0017](decisions/0017-zones-blanches-et-bluetooth.md)) | J1 |
 | Carte | Domaines de toute la France, recherche par station ou par ville | J1 |
 | Carte | Pistes colorées par difficulté (vert, bleu, rouge, noir), itinéraires balisés et freeride, nom et numéro | J1 |
 | Carte | Remontées par type (télécabine, télésiège, téléski, tapis, téléphérique, funiculaire), avec le sens de montée | J1 |
@@ -88,6 +90,7 @@ dans la [feuille de route](roadmap.md).
 | Conditions | Météo, enneigement, isotherme 0 °C, vent en altitude | J4 |
 | Conditions | Neige au sommet, estimée par Open-Meteo à l'altitude du sommet et affichée comme une estimation | J4 |
 | Amis | Groupes par code d'invitation, positions en direct, point de rendez-vous | J5 |
+| Amis | Positions partagées par Bluetooth entre téléphones proches, sans réseau, en plus du serveur ; chaque position montre son âge ([décision 0017](decisions/0017-zones-blanches-et-bluetooth.md)) | J5 |
 | Amis | Partager une journée par un lien web | J5 |
 | Carte | Relief 3D (web) | plus tard |
 | Suivi | Pistes déjà faites (« 80 % des rouges de la station ») | plus tard |

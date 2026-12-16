@@ -64,7 +64,8 @@ remettre l'architecture en cause.
 
 Tout ce qui est marqué J1 dans le cadrage, sur les trois plateformes, avec l'identité et le
 style de carte : l'accueil guidé, la carte de toute la France, les fiches piste et remontée,
-les lieux, la position, le hors-ligne et l'écran SOS.
+les lieux, la position, le hors-ligne, la prévention des zones blanches (avant le séjour et à
+l'approche d'une station) et l'écran SOS.
 
 À partir de J1, chaque fonctionnalité a sa spec (`docs/specs/<fonction>.md`), puis une tâche par
 plateforme, plus le cœur ou le pipeline si besoin, toutes en parallèle. Par exemple : l'accueil
@@ -91,7 +92,8 @@ du terrain, et les autres activités (ski de fond, raquettes, luge, ski de rando
 ## J5 : entre amis
 
 Le serveur (Rust, axum, Postgres, hébergé dans l'UE), les groupes par code d'invitation, les
-positions en direct, le point de rendez-vous et le partage d'une journée par un lien web. Un
+positions en direct, par le serveur et, sans réseau, par Bluetooth entre téléphones proches, le
+point de rendez-vous et le partage d'une journée par un lien web. Un
 canary précède chaque déploiement, jamais sans ton go explicite.
 
 ## Plus tard

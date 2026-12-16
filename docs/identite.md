@@ -13,6 +13,9 @@ essais techniques du jalon 0. Ce document est le brief ; il deviendra le guide d
   qu'aux pistes. La couleur d'accent de la marque ne doit jamais s'y confondre, y compris pour
   une personne daltonienne.
 - **Daltonisme** : la difficulté se lit aussi sans la couleur (pictogramme ou motif en plus).
+  Sur la carte, la couleur porte la difficulté : ses pictogrammes sont dans la légende, la fiche
+  piste et les listes, et une option d'accessibilité, désactivée par défaut, les montre aussi sur
+  la carte ([décision 0018](decisions/0018-pictogrammes-de-la-carte.md)).
 - **Thème de l'appareil** : l'app, la carte et le web suivent le réglage clair ou sombre du
   système (`prefers-color-scheme` sur le web, l'apparence système sur iOS et Android). Si
   l'appareil ne donne pas de réglage, c'est le thème clair. Les deux thèmes sont conçus avec le
@@ -85,6 +88,13 @@ l'identique. L'identité de Schuss reste la sienne.
    - des maquettes des écrans clés : le parcours d'accueil, la carte, la fiche piste, le suivi ;
    - le style de carte MapLibre (`style/` et ses sprites) ;
    - le ton des textes (en français, simple et direct).
+
+   **Choix du 16 décembre 2026** ([décision 0018](decisions/0018-pictogrammes-de-la-carte.md)),
+   faits sur des planches rendues côte à côte :
+   - l'icône d'app en Givre, et le mot « Schuss » du logo en Archivo 800, largeur 75 ;
+   - des pictogrammes qui dessinent l'objet lui-même, vu de côté, reconnaissables sans leur nom à
+     24 px ; les premiers, trop abstraits, ont été refusés ;
+   - sur la carte, seuls les lieux et les types de remontées ont un pictogramme.
 
 ## Livrables dans le dépôt
 
