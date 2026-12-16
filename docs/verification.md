@@ -239,7 +239,8 @@ dépendance, dès le niveau modéré pour npm. Une alerte se corrige d'abord : m
 `overrides` dans `package.json`, limité au paquet qui tire la version touchée. Un override
 garde un test qui échoue dès que sa raison change (`scripts/tests/dependencies.test.mjs`, et
 `design/tests/dependencies.test.mjs`, `style/tests/dependencies.test.mjs` et
-`web/tests/dependencies.test.ts` pour les lockfiles de ces couloirs) : il part quand le paquet demande enfin une version saine.
+`web/tests/dependencies.test.ts` pour les lockfiles de ces couloirs) : il part quand le paquet
+demande enfin une version saine.
 
 Quand aucune version corrigée n'existe, l'alerte entre dans la liste d'exceptions, avec sa
 raison : ce qui est touché, pourquoi le risque est acceptable ici, et ce qu'on attend pour la
