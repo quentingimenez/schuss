@@ -973,6 +973,48 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         );
     }
 
+    /// Every lockfile of npm in the repository, but those of installed packages, is audited by a
+    /// stage of `verify` and by the same command line in its workflow: a lane that brings its own
+    /// lockfile brings its own audit.
+    #[test]
+    fn every_lockfile_of_npm_is_audited_by_a_stage_and_its_workflow() {
+        let listed = git_output(
+            root(),
+            &[
+                "ls-files",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "--",
+                ":(glob)**/package-lock.json",
+            ],
+        )
+        .unwrap();
+        let lockfiles: Vec<&str> = listed
+            .lines()
+            .filter(|path| !path.split('/').any(|part| part == "node_modules"))
+            .collect();
+        assert!(
+            lockfiles.contains(&"package-lock.json")
+                && lockfiles.contains(&"design/package-lock.json"),
+            "{lockfiles:?}"
+        );
+        for lockfile in lockfiles {
+            let mut audit = vec!["node", "scripts/ci/npm-audit.mjs"];
+            if let Some(dir) = lockfile.strip_suffix("/package-lock.json") {
+                audit.push(dir);
+            }
+            let Some(stage) = every_stage().find(|stage| stage.argv(false) == audit) else {
+                panic!("no stage of verify audits {lockfile} with {audit:?}");
+            };
+            assert!(
+                commands(workflow_text(stage.workflow)).contains(&words(&audit)),
+                "{:?} does not run {audit:?}",
+                stage.workflow
+            );
+        }
+    }
+
     /// On `main` the diff is empty: the job that mutates it installs, caches and runs nothing.
     #[test]
     fn the_mutation_job_runs_on_a_pr_only() {
