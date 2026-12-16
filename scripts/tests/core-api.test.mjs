@@ -12,8 +12,9 @@ import { parseStrict } from './lib/json.mjs';
 const at = (path) => new URL(`../../${path}`, import.meta.url);
 const read = (path) => readFileSync(at(path), 'utf8');
 const UDL_FILE = read('contracts/schuss.udl');
-// The UDL without its comments. No string of the UDL holds `//` or `/*`.
-const UDL = UDL_FILE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+// The UDL without its comments, in one pass: the leftmost comment wins, so a `/*` inside a `//`
+// comment stays in it. No string of the UDL holds `//` or `/*`.
+const UDL = UDL_FILE.replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '');
 const README = read('contracts/README.md');
 const CONNECTIVITY_SPEC = read('docs/specs/connexite.md');
 const TEXTS_FILE = read('strings/fr.json');
@@ -23,14 +24,15 @@ const TEXTS = JSON.parse(TEXTS_FILE);
 // in lowerCamelCase (uniffi-rs #2938).
 const THROWABLE = ['message', 'cause', 'localizedMessage', 'stackTrace', 'suppressed'];
 
-// The members of a `name(type name, …)` list: [{ type, name }].
+// The members of a `name(type name, …)` list: [{ type, name }]. The name is the last word, and
+// the type all before it (`optional string message` is a `message`).
 const parameters = (list) =>
   list
     .split(',')
     .map((field) => field.trim())
     .filter(Boolean)
     .map((field) => {
-      const [type, name] = field.split(/\s+/);
+      const [, type, name] = /^(.+?)\s+(\w+)$/s.exec(field) ?? [undefined, field, undefined];
       return { type, name };
     });
 
@@ -108,7 +110,7 @@ function table(markdown, heading) {
 }
 
 // The start of a sentence, in a text.
-const START = String.raw`(?:^|[.!?…:;]\s+)`;
+const START = String.raw`(?:^|[.!?…:;—–]\s+)`;
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter, at) => (at === 0 ? '' : '_') + letter.toLowerCase());
 const pascal = (name) => name.replace(/(^|_)([a-z])/g, (_, __, letter) => letter.toUpperCase());
@@ -221,11 +223,11 @@ test('the API changes only with its version', () => {
   const [, version] = /\| \[`schuss\.udl`\]\(schuss\.udl\) \| API (\d+) \|/.exec(README);
   assert.match(UDL_FILE, new RegExp(`^// .*: version ${version}$`, 'm'));
   // The fingerprint of each version is a golden fixture, never edited once merged.
-  assert.ok(!existsSync(at(`fixtures/golden-v${Number(version) + 1}/api.sha256`)), 'a newer API than the README says');
+  assert.ok(!existsSync(at(`fixtures/golden/api-v${Number(version) + 1}.sha256`)), 'a newer API than the README says');
   const fingerprint = createHash('sha256').update(UDL.replace(/\s+/g, ' ').trim()).digest('hex');
   assert.equal(
     fingerprint,
-    read(`fixtures/golden-v${version}/api.sha256`).trim(),
+    read(`fixtures/golden/api-v${version}.sha256`).trim(),
     'the API changed: give it a new version, its note, and its golden fingerprint',
   );
 });
@@ -238,7 +240,8 @@ test('every text has a dotted lowercase key and a trimmed, non-empty value', () 
     assert.notEqual(value.trim(), '', key);
     assert.equal(value, value.trim(), key);
     assert.equal(value, value.normalize('NFC'), key);
-    assert.doesNotMatch(value, /\p{Cc}/u, key);
+    // No control or invisible character, and no line or paragraph separator.
+    assert.doesNotMatch(value, /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u, key);
   }
 });
 
@@ -272,9 +275,10 @@ test('the texts say tu, never vous', () => {
 test('no sentence of the texts starts with an infinitive', () => {
   // French words that end in -er or -ir without being an infinitive.
   const nouns = new Set([
-    'atelier', 'avenir', 'cher', 'clavier', 'courrier', 'danger', 'dernier', 'désir', 'dossier',
-    'escalier', 'fer', 'fichier', 'fier', 'glacier', 'hier', 'hiver', 'léger', 'loisir', 'mer',
-    'papier', 'plaisir', 'premier', 'quartier', 'rocher', 'sentier', 'super',
+    'atelier', 'avenir', 'cher', 'clavier', 'comptoir', 'couloir', 'courrier', 'danger',
+    'dernier', 'désir', 'dossier', 'escalier', 'espoir', 'fer', 'fichier', 'fier', 'février',
+    'glacier', 'hier', 'hiver', 'janvier', 'léger', 'loisir', 'mer', 'miroir', 'noir', 'papier',
+    'plaisir', 'premier', 'quartier', 'rocher', 'sentier', 'soir', 'super', 'tiroir', 'trottoir',
   ]);
   // Infinitives in -re, which nothing tells from the many nouns that end the same way.
   const verbs = new Set([
@@ -283,8 +287,10 @@ test('no sentence of the texts starts with an infinitive', () => {
     'permettre', 'prendre', 'redescendre', 'refaire', 'rejoindre', 'remettre', 'rendre',
     'reprendre', 'répondre', 'suivre', 'vivre', 'écrire', 'éteindre',
   ]);
+  // The verb after a negation or a reflexive pronoun: « Ne pas déranger », « Se connecter ».
+  const sentence = new RegExp(`${START}(?:ne\\s+(?:pas|plus|jamais)\\s+)?(?:se\\s+|s’)?(\\p{L}+)`, 'giu');
   for (const [key, value] of Object.entries(TEXTS)) {
-    for (const [, word] of value.matchAll(new RegExp(`${START}(\\p{L}+)`, 'giu'))) {
+    for (const [, word] of value.matchAll(sentence)) {
       const lower = word.toLowerCase();
       assert.ok(!/(er|ir)$/.test(lower) || nouns.has(lower), `${key}: ${word}`);
       assert.ok(!verbs.has(lower), `${key}: ${word}`);
@@ -295,7 +301,7 @@ test('no sentence of the texts starts with an infinitive', () => {
 test('the texts follow French typography: non-breaking spaces and the ’ apostrophe', () => {
   for (const [key, value] of Object.entries(TEXTS)) {
     assert.doesNotMatch(value, /(?<![\u00a0\u202f])[:;!?»]|«(?![\u00a0\u202f])/u, key);
-    assert.doesNotMatch(value, /'/, key);
+    assert.doesNotMatch(value, /['‘´`ʼ′]/u, key);
   }
 });
 
@@ -304,9 +310,9 @@ test('the variables of the texts are lowercase names in braces, each described i
   const summary = new Map(fields('ResortSummary').map(({ type, name }) => [name, type]));
   for (const [name, meaning] of described) {
     assert.match(name, /^\{[a-z][a-z0-9_]*\}$/, name);
-    // A field that can be null would leave the variable empty.
+    // A text or a whole number that is never null: anything else cannot fill a sentence.
     const [, field] = /`ResortSummary\.(\w+)`/.exec(meaning) ?? [];
-    assert.ok(summary.has(field) && !summary.get(field).endsWith('?'), `${name}: ${meaning}`);
+    assert.match(summary.get(field) ?? '', /^(string|[ui](8|16|32|64))$/, `${name}: ${meaning}`);
   }
   const used = new Set();
   for (const [key, value] of Object.entries(TEXTS)) {

@@ -185,7 +185,7 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 |---|---|---|---|
 | Avant prod | Unité, intégration, doctests | `cargo xtask verify` | bloquant |
 | Avant prod | Propriétés : proptest dans `core/tests/properties.rs`, kotest-property dans `android/core`, fast-check sur le web | dans `verify` | bloquant |
-| Avant prod | **Contrats gelés** : le format de paquet et l'API du cœur ont des fixtures dorées versionnées (`fixtures/golden-v1/`), intouchables, comme le protocole v2 de LiveChat. **Parité** : les mêmes scénarios tournent en Rust, Swift, Kotlin et sur le web | dans `verify` et la CI iOS | bloquant |
+| Avant prod | **Contrats gelés** : le format de paquet et l'API du cœur ont des fixtures dorées versionnées (`fixtures/golden/`, une par contrat et par version), intouchables, comme le protocole v2 de LiveChat. **Parité** : les mêmes scénarios tournent en Rust, Swift, Kotlin et sur le web | dans `verify` et la CI iOS | bloquant |
 | Avant prod | Fuzz des parseurs (GPX, paquet, GeoJSON) | graines et résultats dorés à chaque PR ; `cargo fuzz run` pendant 45 s par cible chaque nuit | graines bloquantes ; la nuit, un signal |
 | Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` avec son rapport, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
 | Avant prod | Mutation par zone, la nuit, mesurée contre `scripts/mutants-baseline.json` (`caught_pct`, `min_mutants` comme plancher, zone « provisoire » avant sa première mesure) | nightly | score ≥ baseline |

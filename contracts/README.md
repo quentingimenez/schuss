@@ -100,7 +100,7 @@ cœur avant de le publier.
 - Sa version monte à chaque changement qu'une app voit : fonction, type, champ, variante. Les
   trois apps se construisent depuis le même commit que le cœur : la version sert à tracer le
   changement et sa note, pas à négocier entre versions. L'empreinte de chaque version de l'UDL
-  sans ses commentaires est une fixture dorée, `fixtures/golden-v<version>/api.sha256` : un
+  sans ses commentaires est une fixture dorée, `fixtures/golden/api-v<version>.sha256` : un
   changement sans nouvelle version fait échouer un test.
 - L'API 1 couvre ce dont la vague 1 a besoin : ouvrir un paquet, son résumé et sa connexité. Ce
   que la carte dessine (la géométrie et la difficulté des pistes, les remontées, les lieux, les
@@ -133,11 +133,11 @@ cœur avant de le publier.
   de phrase, où il serait l'impératif de « se rendre ».
 - L'impératif en « tu », boutons compris : « Démarre l’enregistrement », comme « Choisis ta
   station » dans [`docs/identite.md`](../docs/identite.md). Jamais d'infinitif en tête de
-  phrase, après un point ou un deux-points.
+  phrase : après un point, un deux-points ou un tiret, ni derrière « ne pas » ou « se ».
 - La typographie française : une espace insécable (U+00A0, ou l'espace fine U+202F) avant `:`,
   `;`, `!`, `?` et `»`, et après `«`, pour que la ponctuation ne passe jamais seule à la
-  ligne ; l'apostrophe `’`, jamais `'`.
-- Du texte en NFC, sans caractère de contrôle.
+  ligne ; l'apostrophe `’`, jamais `'` ni une autre (`‘`, `´`, `ʼ`).
+- Du texte en NFC, sans caractère de contrôle ou invisible ni séparateur de ligne.
 - Rien qui ne vaille que pour un appareil quand le texte sert aussi sur le web : « cet
   appareil », pas « ton téléphone ».
 - `poi.kind.<type>` : le nom de chaque type de lieu du schéma, pour la légende de la carte.
@@ -145,7 +145,8 @@ cœur avant de le publier.
 ### Les variables
 
 Entre accolades, en minuscules. Chacune a sa ligne ici, et l'app la remplit avec le champ du
-résumé qu'elle nomme : jamais un champ qui peut être nul, qui laisserait la variable vide.
+résumé qu'elle nomme : un texte ou un nombre entier, jamais un champ qui peut être nul ou qui
+n'est pas du texte.
 
 | Variable | Ce qu'elle contient |
 |---|---|
