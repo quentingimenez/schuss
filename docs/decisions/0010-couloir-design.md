@@ -28,9 +28,10 @@ ceux du couloir (`build.mjs`), pour une sortie stable : ni date, ni chemin absol
   Poudreuse par `data-theme="poudreuse"` sur la racine ; le sombre suit `prefers-color-scheme`,
   et `data-scheme="light"` ou `"dark"` le force. Chaque palette pose aussi `color-scheme`, pour
   les contrôles et les barres de défilement du navigateur.
-- `SchussTokens.swift` (SwiftUI) et `SchussTokens.kt` (Compose, paquet `schuss.design`, tant que
-  l'app Android n'a pas d'identifiant) : une structure de palette `SchussPalette`, publique avec
-  son init en Swift, et ses quatre valeurs dans `SchussTokens`. Le nom laisse `SchussTheme` à
+- `SchussTokens.swift` (SwiftUI) et `SchussTokens.kt` (Compose, paquet
+  `io.github.quentingimenez.schuss.design`, sous l'identifiant de l'app choisi par l'utilisateur
+  le 16 décembre 2026) : une structure de palette `SchussPalette`, publique avec son init en
+  Swift, et ses quatre valeurs dans `SchussTokens`. Le nom laisse `SchussTheme` à
   la fonction de thème de chaque app, comme `MaterialTheme` en Compose.
 - Les couleurs des pistes, des secours et du bandeau sont dans chaque palette, en clair ou en
   sombre, pour qu'une app n'ait qu'une palette à choisir.

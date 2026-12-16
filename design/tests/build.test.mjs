@@ -265,6 +265,15 @@ test('the apps name the tokens SchussTokens, apart from the theme of their own i
   for (const text of files.values()) assert.doesNotMatch(text, /SchussTheme/);
 });
 
+test('the Compose tokens are in the package of the app, under its identifier', async () => {
+  // The identifier of the app on iOS and Android, chosen by the user on 16 December 2026
+  // (docs/cadrage.md).
+  const kotlin = (await outputs(TOKENS)).get('SchussTokens.kt');
+  const lines = kotlin.split('\n');
+  assert.deepEqual(lines.slice(1, 4), ['', 'package io.github.quentingimenez.schuss.design', '']);
+  assert.equal(lines.filter((line) => line.startsWith('package ')).length, 1);
+});
+
 test('a SwiftUI app can make a palette of its own: SchussPalette has a public init', async () => {
   // The memberwise init of a public struct is internal to its module.
   const swift = (await outputs(TOKENS)).get('SchussTokens.swift');
