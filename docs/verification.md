@@ -148,7 +148,7 @@ Les étapes en place :
 | deny | `cargo deny --locked check` | `rust.yml` |
 | audit | `cargo audit` | `rust.yml` |
 | fuzz-check | `cargo xtask fuzz-check` : dans chaque `<couloir>/fuzz/`, chaque cible est un `[[bin]]` avec ses graines non vides, puis rustfmt, clippy, `cargo deny` avec le `deny.toml` de la racine et `cargo audit` sur son `Cargo.lock`, sur la toolchain stable ; une crate de fuzz ailleurs échoue ([décision 0008](decisions/0008-fuzz-avant-la-vague-1.md)). Les graines, un test de chaque couloir les rejoue (étape tests) | `rust.yml` |
-| bindings | `cargo xtask bindings` : construit `schuss-ffi` et `schuss-wasm`, régénère leurs liaisons (uniffi-bindgen, wasm-bindgen) dans `target/bindings/` et les compare octet pour octet à `ffi/bindings/` et `wasm/bindings/` ([décision 0009](decisions/0009-couloir-ffi.md)) | `ffi.yml` |
+| bindings | `cargo xtask bindings` : construit `schuss-ffi` et `schuss-wasm`, régénère leurs liaisons (uniffi-bindgen, wasm-bindgen) dans `target/bindings/` (le dossier cible de `cargo metadata`), appelle sous Node la colle JavaScript générée (`wasm/tests/glue.mjs`), et compare les liaisons octet pour octet à `ffi/bindings/` et `wasm/bindings/` ([décision 0009](decisions/0009-couloir-ffi.md)) | `ffi.yml` |
 | wasm-tests | `cargo test -p schuss-wasm --target wasm32-unknown-unknown --locked`, sous Node | `ffi.yml` |
 | ios, ios-sim | `cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios[-sim] --locked` | `ffi.yml` |
 | npm | `npm ci --ignore-scripts` | `repo.yml` |

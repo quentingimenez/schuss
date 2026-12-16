@@ -901,6 +901,7 @@ fn bindings_generates_each_set_into_the_target_directory_then_compares_it() {
             "wasm-bindgen --target web --out-dir {t}/bindings/wasm \
              {t}/wasm32-unknown-unknown/debug/schuss_wasm.wasm"
         ),
+        format!("node wasm/tests/glue.mjs {t}/bindings/wasm"),
     ];
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     assert_eq!(calls(&dir), argvs(&lines));

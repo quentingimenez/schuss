@@ -4,7 +4,9 @@
 //! The apps build against the committed files: a change of the API without them fails here.
 //!
 //! Each set is generated into `<target>/bindings/<set>`, emptied first, where it stays: when the
-//! API changes, its files replace the committed ones (`ffi/CLAUDE.md`). The task prints one
+//! API changes, its files replace the committed ones (`ffi/CLAUDE.md`). `<target>` is cargo's
+//! target directory, from `cargo metadata`. Node then calls the JavaScript glue of the wasm set,
+//! as the web app does (`wasm/tests/glue.mjs`). The task prints one
 //! verdict line per set, with the files that differ, then a summary line. Its exit code is the
 //! number of failed sets.
 
@@ -69,7 +71,8 @@ fn check(
 }
 
 /// The command lines that generate the set `name` into `<target>/bindings/<name>`, `target` being
-/// cargo's target directory: the library first, then its bindings.
+/// cargo's target directory: the library first, then its bindings, then, for the wasm set, the
+/// test of its glue under Node.
 #[must_use]
 pub fn commands(name: &str, target: &str, offline: bool) -> Vec<Vec<String>> {
     let out = format!("{target}/bindings/{name}");
@@ -100,7 +103,12 @@ pub fn commands(name: &str, target: &str, offline: bool) -> Vec<Vec<String>> {
             generate.insert(3, "--offline".to_owned());
         }
     }
-    vec![build, generate]
+    let mut lines = vec![build, generate];
+    if name == "wasm" {
+        let glue = words("node wasm/tests/glue.mjs");
+        lines.push([glue, vec![format!("{target}/bindings/wasm")]].concat());
+    }
+    lines
 }
 
 /// Passes when `generated` holds the files of `root/committed`, byte for byte, and no other
@@ -178,12 +186,14 @@ mod tests {
                  /t/debug/libschuss_ffi.so /t/bindings/ffi"
             ]
         );
+        // The glue that wasm-bindgen writes, called under Node.
         assert_eq!(
             lines(&commands("wasm", "/t", false)),
             [
                 "cargo build --locked -p schuss-wasm --lib --target wasm32-unknown-unknown",
                 "wasm-bindgen --target web --out-dir /t/bindings/wasm \
-                 /t/wasm32-unknown-unknown/debug/schuss_wasm.wasm"
+                 /t/wasm32-unknown-unknown/debug/schuss_wasm.wasm",
+                "node wasm/tests/glue.mjs /t/bindings/wasm"
             ]
         );
     }
@@ -198,14 +208,15 @@ mod tests {
                  -- /t/debug/libschuss_ffi.so /t/bindings/ffi"
             ]
         );
-        // wasm-bindgen never goes on the network.
+        // wasm-bindgen and the glue test never go on the network.
         assert_eq!(
             lines(&commands("wasm", "/t", true)),
             [
                 "cargo build --locked --offline -p schuss-wasm --lib --target \
                  wasm32-unknown-unknown",
                 "wasm-bindgen --target web --out-dir /t/bindings/wasm \
-                 /t/wasm32-unknown-unknown/debug/schuss_wasm.wasm"
+                 /t/wasm32-unknown-unknown/debug/schuss_wasm.wasm",
+                "node wasm/tests/glue.mjs /t/bindings/wasm"
             ]
         );
     }

@@ -89,7 +89,8 @@ Linux construit sans Xcode.
 - Chaque conversion et chaque variante d'erreur a son test, dans chaque crate.
 - `wasm/tests/node.rs` tourne sous Node (`#![cfg(target_arch = "wasm32")]`) : il lit chaque
   valeur comme JavaScript la reçoit, par `js_sys::Reflect`. `wasm/tests/api.rs` teste le même
-  code sur l'hôte, où la mutation le voit.
+  code sur l'hôte, où la mutation le voit. `wasm/tests/glue.mjs` appelle la colle JavaScript
+  que génère wasm-bindgen, comme l'app web : `cargo xtask bindings` le lance sous Node.
 - La mutation du diff tourne dans `verify --mutants` (avec `--all-features`, pour
   `uniffi-bindgen`) et dans le job `rust mutants` de la CI. Chaque mutant manqué est tué par un
   test, ou justifié à côté du code : un commentaire donne la catégorie (équivalent, hors
