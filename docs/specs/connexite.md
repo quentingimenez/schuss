@@ -5,10 +5,17 @@ Jalon 0, couloir core. Contrat : `Resort.connectivity()` dans
 
 ## But
 
-Mesurer la part d'un domaine qu'un skieur peut parcourir et d'où il peut revenir. Au jalon 0,
-c'est la mesure de la qualité des données : une piste non reliée signale le plus souvent un trou
-dans OpenStreetMap ou une erreur du pipeline. Plus tard, les itinéraires (J3) s'appuient sur le
+Dire, pour chaque piste et chaque remontée, si un skieur qui la prend peut revenir à son départ
+par les pistes et les remontées. Au jalon 0, c'est la mesure de la qualité des données : une
+piste sans retour signale le plus souvent un trou dans OpenStreetMap ou une erreur du pipeline
+(une liaison qui manque, un sens inversé). Plus tard, les itinéraires (J3) s'appuient sur le
 même graphe.
+
+Cette mesure ne dit pas, à elle seule, si le domaine est d'un seul tenant : un trou qui coupe le
+domaine en deux îlots, chacun avec ses remontées, laisse toutes leurs pistes reliées. C'est le
+rôle de `areas`, le nombre de ces îlots. Un domaine d'un seul tenant en a un ; plus d'un
+signale un trou, ou des secteurs vraiment séparés, comme un jardin des neiges et son tapis au
+pied des pistes.
 
 ## Le graphe
 
@@ -25,20 +32,28 @@ même graphe.
 ## La règle
 
 - Un **segment** est relié quand ses deux extrémités sont dans la même composante fortement
-  connexe du graphe, et que cette composante contient au moins un arc de remontée. Autrement
-  dit : un skieur qui le parcourt peut revenir à son départ, en prenant au moins une remontée.
+  connexe du graphe, et que cette composante contient une remontée reliée. Autrement dit : un
+  skieur qui le parcourt peut revenir à son départ, en prenant au moins une remontée.
 - Une **piste** est reliée quand tous ses segments le sont.
 - Une **remontée** est reliée quand un skieur arrivé en haut peut revenir en bas : `from` et
   `to` sont dans la même composante.
+- Un **îlot** est une composante qui contient une remontée reliée. `areas` les compte.
+
+Le cœur ne calcule la connexité que d'un paquet qu'il a lu sans erreur : les identifiants y sont
+uniques, chaque `from` et `to` nomme un nœud, et une remontée relie deux nœuds différents
+(sinon, `Inconsistent`).
 
 ## Le résultat
 
-`Connectivity` donne :
-- `runs` : le nombre de pistes du graphe (descentes et liaisons), et `connected_runs` : celles
-  qui sont reliées ;
-- `lifts` et `connected_lifts`, de même pour les remontées ;
-- `unconnected_runs` et `unconnected_lifts` : les identifiants de celles qui ne sont pas
-  reliées, triés selon leurs octets UTF-8.
+| Champ | Type | Sens |
+|---|---|---|
+| `runs` | `u32` | Le nombre de pistes du graphe : descentes et liaisons |
+| `connected_runs` | `u32` | Celles qui sont reliées |
+| `lifts` | `u32` | Le nombre de remontées |
+| `connected_lifts` | `u32` | Celles qui sont reliées |
+| `areas` | `u32` | Le nombre d'îlots |
+| `unconnected_runs` | `sequence<string>` | Les identifiants des pistes du graphe non reliées, triés selon leurs octets UTF-8 |
+| `unconnected_lifts` | `sequence<string>` | De même pour les remontées |
 
 `ResortSummary.runs` compte, lui, toutes les pistes du paquet, quel que soit leur type.
 
@@ -47,10 +62,17 @@ même graphe.
 1. Une piste dont un seul segment n'est pas relié n'est pas reliée.
 2. Une boucle de descentes et de liaisons sans remontée n'est pas reliée, même si on peut la
    parcourir sans fin.
-3. Une remontée qui se descend (`allows_descent`) et qui est le seul chemin du retour rend la
+3. Une boucle de pistes qu'une remontée quitte sans retour n'est pas reliée : la remontée part
+   de la boucle, mais rien ne ramène de son sommet.
+4. Une remontée qui se descend (`allows_descent`) et qui est le seul chemin du retour rend la
    piste reliée ; sans `allows_descent`, la même piste ne l'est pas.
-4. Une piste d'un autre type qu'une descente ou une liaison ne change rien au résultat, même
+5. Un segment qui part et arrive au même nœud est relié exactement quand ce nœud est dans un
+   îlot.
+6. Une piste d'un autre type qu'une descente ou une liaison ne change rien au résultat, même
    quand elle referme une boucle.
-5. Un paquet sans piste ni remontée donne des comptes à zéro et des listes vides.
-6. Le résultat ne dépend pas de l'ordre des éléments dans le paquet.
-7. Les listes sont triées octet par octet : `r-2`, `r.1`, `r10`, `r9`, `r_1`, dans cet ordre.
+7. Deux secteurs qui ont chacun leurs remontées, sans piste ni remontée de l'un à l'autre,
+   donnent `areas` égal à 2, et leurs pistes restent reliées.
+8. Un paquet sans piste du graphe ni remontée (du ski de fond seul, par exemple) donne des
+   comptes à zéro, `areas` compris, et des listes vides.
+9. Le résultat ne dépend pas de l'ordre des éléments dans le paquet.
+10. Les listes sont triées octet par octet : `r-2`, `r.1`, `r10`, `r9`, `r_1`, dans cet ordre.

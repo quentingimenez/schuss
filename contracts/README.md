@@ -99,23 +99,53 @@ cœur avant de le publier.
 
 - Sa version monte à chaque changement qu'une app voit : fonction, type, champ, variante. Les
   trois apps se construisent depuis le même commit que le cœur : la version sert à tracer le
-  changement et sa note, pas à négocier entre versions.
-- Les erreurs gardent un champ `reason` pour les journaux, en anglais. Aucun champ d'erreur ne
-  s'appelle `message` ni `cause` : les exceptions Kotlin en ont déjà
-  ([uniffi-rs #2938](https://github.com/mozilla/uniffi-rs/issues/2938)).
-- `BundleError` a une variante par erreur du [lecteur de référence](#lordre-de-lecture), et
-  chacune son texte `bundle.error.<variante>` dans `strings/fr.json`.
-- `ResortSummary` reprend chaque champ de `resort` du paquet, plus `attribution` et les
-  nombres de pistes (tous types), de remontées et de lieux.
-- La connexité suit sa spec : [`docs/specs/connexite.md`](../docs/specs/connexite.md).
+  changement et sa note, pas à négocier entre versions. Un test garde l'empreinte de chaque
+  version de l'UDL sans ses commentaires : un changement sans nouvelle version échoue.
+- L'API 1 couvre ce dont la vague 1 a besoin : ouvrir un paquet, son résumé et sa connexité. Ce
+  que la carte dessine (la géométrie et la difficulté des pistes, les remontées, les lieux, les
+  tuiles) arrive avec l'API 2, avant la vague 2, quand la vague 1 aura montré comment chaque app
+  donne ses sources à MapLibre.
+- `open_bundle` reçoit les octets du fichier, pour que l'étape 1 de l'ordre de lecture (l'UTF-8)
+  se joue dans le cœur. Il lève `BundleError`.
+- `BundleError` a une variante par erreur du [lecteur de référence](#lordre-de-lecture). Chacune
+  a son texte `bundle.error.<variante>`, le nom de la variante passé en snake_case :
+  `bundle.error.unsupported_version`.
+- `Malformed` et `Inconsistent` gardent un champ `reason` pour les journaux, en anglais.
+  `UnsupportedVersion` donne la version trouvée, `found`, dans un entier assez grand pour toutes
+  celles du corpus.
+- Aucun champ d'erreur ne porte, une fois écrit en lowerCamelCase comme UniFFI le fait en
+  Kotlin, le nom d'un membre de `Throwable` : `message`, `cause`, `localizedMessage`,
+  `stackTrace`, `suppressed` ([uniffi-rs #2938](https://github.com/mozilla/uniffi-rs/issues/2938)).
+- `ResortSummary` reprend chaque champ de `resort` du paquet, plus `attribution` et les nombres
+  de pistes (tous types), de remontées et de lieux. Chaque champ a le type qui porte sa valeur,
+  avec `?` exactement quand le schéma admet `null`.
+- `Connectivity` donne les champs de sa spec, dans son ordre :
+  [`docs/specs/connexite.md`](../docs/specs/connexite.md).
+- Les commentaires `///` de l'UDL deviennent la documentation des liaisons Swift et Kotlin.
 
 ## Les textes
 
 - Une clé en minuscules à points (`map.offline.missing`), une seule fois dans le fichier.
-- Le tutoiement, des phrases courtes ; jamais de « vous » ni d'impératif en « -ez ».
-- Les variables entre accolades, en minuscules : `{resort}`.
+- Le tutoiement, des phrases courtes. Jamais de « vous », de « votre », ni d'impératif de
+  « vous » (« -ez », « faites », « dites ») ; « rendez-vous » reste permis.
+- L'impératif en « tu », boutons compris : « Démarre l'enregistrement », comme « Choisis ta
+  station » dans [`docs/identite.md`](../docs/identite.md). Jamais d'infinitif en tête de
+  phrase.
+- Une espace insécable (U+00A0, ou l'espace fine U+202F) avant `:`, `;`, `!`, `?` et `»`, et
+  après `«` : la ponctuation ne passe jamais seule à la ligne.
 - Rien qui ne vaille que pour un appareil quand le texte sert aussi sur le web : « cet
   appareil », pas « ton téléphone ».
+- `poi.kind.<type>` : le nom de chaque type de lieu du schéma, pour la légende de la carte.
+
+### Les variables
+
+Entre accolades, en minuscules. Chacune a sa ligne ici, et l'app la remplit avec le champ du
+résumé qu'elle nomme.
+
+| Variable | Ce qu'elle contient |
+|---|---|
+| `{resort}` | Le nom de la station (`ResortSummary.name`) |
+| `{number}` | Le numéro des secours, tel qu'on le compose (`ResortSummary.emergency_number`) |
 
 ## Les vérifications
 
@@ -129,5 +159,6 @@ CI.
   du schéma est retirée à son tour, et un cas du corpus doit alors changer de verdict. Un mutant
   équivalent se justifie dans ce test et dans [`docs/verification.md`](../docs/verification.md).
 - L'API du cœur et les textes (`scripts/tests/core-api.test.mjs`) : les erreurs contre le
-  lecteur de référence et contre leurs textes, le résumé contre le schéma, et les règles des
+  lecteur de référence et contre leurs textes, la signature d'`open_bundle`, le résumé contre le
+  schéma (types compris), la connexité contre sa spec, l'empreinte de l'API, et les règles des
   textes ci-dessus.
