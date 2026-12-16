@@ -533,7 +533,7 @@ fn verify_mutants_offline_keeps_cargo_mutants_offline() {
     assert!(calls(&dir).contains(
         &argvs(&[
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-             --cargo-arg=--locked --cargo-arg=--offline"
+             --copy-vcs=true --cargo-arg=--locked --cargo-arg=--offline"
         ])[0]
     ));
     assert_eq!(output.status.code(), Some(0));
@@ -593,7 +593,7 @@ const MUTATION_CALLS: [&str; 4] = [
     "git diff --no-color --no-ext-diff --no-relative --src-prefix=a/ --dst-prefix=b/ \
      --output=target/mutants.diff 0123abc -- *.rs",
     "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-     --cargo-arg=--locked",
+     --copy-vcs=true --cargo-arg=--locked",
 ];
 
 #[cfg(unix)]
@@ -624,7 +624,7 @@ fn mutants_offline_keeps_cargo_mutants_offline() {
         calls(&dir).last(),
         argvs(&[
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-             --cargo-arg=--locked --cargo-arg=--offline"
+             --copy-vcs=true --cargo-arg=--locked --cargo-arg=--offline"
         ])
         .first()
     );

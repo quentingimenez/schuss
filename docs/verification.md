@@ -164,7 +164,7 @@ Les étapes en place :
 | repo-tests | `npm run test:repo` | `repo.yml` |
 | actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
 | npm-audit | `node scripts/ci/npm-audit.mjs` : `npm audit --json --include=dev --offline=false --registry=https://registry.npmjs.org/`, puis la liste d'exceptions | `repo.yml` |
-| mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features --cargo-arg=--locked` | `rust.yml` (`cargo xtask mutants`) |
+| mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features --copy-vcs=true --cargo-arg=--locked` (la copie garde `.git`, que des tests de `xtask` lisent) | `rust.yml` (`cargo xtask mutants`) |
 | gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |
 | design-npm | `npm --prefix design ci --ignore-scripts` : le lockfile du couloir design | `design.yml` |
 | design-tests | `npm --prefix design test` : le contraste WCAG de chaque paire de `design/checks.json` dans les quatre palettes (Givre et Poudreuse, en clair et en sombre), l'écart CIEDE2000 entre l'accent et chaque piste en vision normale et en daltonisme simulé (Machado 2009), la génération des jetons ([décision 0010](decisions/0010-couloir-design.md)) | `design.yml` |

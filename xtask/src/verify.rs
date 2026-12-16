@@ -523,6 +523,8 @@ pub fn mutants_command(offline: bool) -> Vec<&'static str> {
         "--test-tool",
         "nextest",
         "--all-features",
+        // The copy keeps .git: tests of xtask list the files of the repository with git.
+        "--copy-vcs=true",
         "--cargo-arg=--locked",
     ];
     if offline {
@@ -1018,12 +1020,12 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         assert_eq!(
             mutants_command(false).join(" "),
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-             --cargo-arg=--locked"
+             --copy-vcs=true --cargo-arg=--locked"
         );
         assert_eq!(
             mutants_command(true).join(" "),
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-             --cargo-arg=--locked --cargo-arg=--offline"
+             --copy-vcs=true --cargo-arg=--locked --cargo-arg=--offline"
         );
     }
 
