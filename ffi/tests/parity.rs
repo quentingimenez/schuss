@@ -98,6 +98,13 @@ fn from_udl(udl: &str) -> Vec<String> {
                 }
             }
             Metadata::Enum(item) if item.shape == EnumShape::Enum => {
+                for variant in &item.variants {
+                    let name = format!("{}::{}", item.name, variant.name);
+                    assert!(
+                        variant.fields.is_empty(),
+                        "the variant {name} has fields: map it"
+                    );
+                }
                 let variants = item.variants.iter().map(|variant| variant.name.clone());
                 found.push(union(&item.name, variants));
             }
@@ -288,6 +295,18 @@ fn a_web_api_that_strays_from_the_contract_breaks_the_parity() {
 fn the_reader_refuses_a_declaration_it_does_not_know() {
     let read = std::panic::catch_unwind(|| from_dts("export const x = 1;\n"));
     assert!(read.is_err());
+}
+
+#[test]
+fn from_udl_refuses_an_enum_whose_variants_have_fields() {
+    // A union of names would drop `radius`: the parity has no mapping for it yet.
+    let udl = "namespace n {}; [Enum] interface Shape { Circle(f64 radius); Square(); };";
+    let read = std::panic::catch_unwind(|| from_udl(udl));
+    let message = read.err().and_then(|panic| panic.downcast::<String>().ok());
+    assert_eq!(
+        message.as_deref().map(String::as_str),
+        Some("the variant Shape::Circle has fields: map it")
+    );
 }
 
 #[test]
