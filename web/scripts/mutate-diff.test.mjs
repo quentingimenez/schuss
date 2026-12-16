@@ -265,17 +265,30 @@ test('the diff of git, read from web/, gives the changed lines and the new files
   expect(lines).toEqual(['mutate-diff: stryker failed: exit code 3']);
 });
 
-test('the command runs main and exits with its code', () => {
+// The command, as npm runs it, with a stryker that passes, fails, stops on a signal, or is missing.
+test.each([
+  ['pass', /^output of stryker\nmutate-diff: 2 mutants tested\n$/, 0],
+  ['fail', /^output of stryker\nmutate-diff: stryker failed: exit code 3\n$/, 3],
+  ['stop', /^output of stryker\nmutate-diff: stryker failed: SIGTERM\n$/, 1],
+  ['missing', /^mutate-diff: could not start stryker: .*ENOENT\n$/, 2],
+])('the command runs main and exits with its code: stryker %s', (does, stdout, status) => {
   const { web } = changed();
-  const bin = standIns({ stryker: STRYKER });
+  const bin = does === 'missing' ? scratch() : standIns({ stryker: STRYKER });
+  const fixture = join(scratch(), 'report.json');
+  writeFileSync(fixture, JSON.stringify(report('Killed', 'Ignored', 'Survived')));
   const run = spawnSync(process.execPath, [SCRIPT], {
     cwd: web,
-    env: { PATH: `${bin}:${process.env.PATH ?? ''}`, STRYKER_DOES: 'fail', ...activeMutant() },
+    env: {
+      PATH: `${bin}:${process.env.PATH ?? ''}`,
+      STRYKER_DOES: does,
+      STRYKER_REPORT: fixture,
+      ...activeMutant(),
+    },
     encoding: 'utf8',
   });
   // The output of Stryker goes through, as it comes.
-  expect(run.stdout).toBe('output of stryker\nmutate-diff: stryker failed: exit code 3\n');
-  expect(run.status).toBe(3);
+  expect(run.stdout).toMatch(stdout);
+  expect(run.status).toBe(status);
 });
 
 test('importing the script runs nothing', () => {
