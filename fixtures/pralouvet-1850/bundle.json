@@ -1,0 +1,273 @@
+{
+  "format": "schuss.bundle",
+  "format_version": 1,
+  "generated_at": "2026-12-16T00:00:00Z",
+  "license": "ODbL-1.0",
+  "attribution": "© OpenStreetMap contributors, OpenSkiMap",
+  "resort": {
+    "id": "pralouvet-1850",
+    "name": "Pralouvet 1850",
+    "country": "FR",
+    "timezone": "Europe/Paris",
+    "emergency_number": "112",
+    "difficulty_convention": "europe",
+    "bbox": [6.788, 45.335, 6.8405, 45.361],
+    "website": null
+  },
+  "nodes": [
+    { "id": "n-village", "lon": 6.8, "lat": 45.35, "ele": 1850, "name": "Front de neige" },
+    { "id": "n-plan-du-loup", "lon": 6.812, "lat": 45.342, "ele": 2280, "name": "Plan du Loup" },
+    { "id": "n-combe-bas", "lon": 6.82, "lat": 45.346, "ele": 2150, "name": null },
+    { "id": "n-crete", "lon": 6.83, "lat": 45.338, "ele": 2600, "name": "Crête des Louves" },
+    { "id": "n-jonction-du-loup", "lon": 6.815, "lat": 45.347, "ele": 2100, "name": null },
+    { "id": "n-granges", "lon": 6.825, "lat": 45.356, "ele": 1900, "name": "Hameau des Granges" },
+    { "id": "n-marmottons-bas", "lon": 6.7985, "lat": 45.351, "ele": 1855, "name": null },
+    { "id": "n-marmottons-haut", "lon": 6.796, "lat": 45.3535, "ele": 1945, "name": null },
+    { "id": "n-oursons-bas", "lon": 6.801, "lat": 45.3495, "ele": 1851, "name": null },
+    { "id": "n-oursons-haut", "lon": 6.8016, "lat": 45.3492, "ele": 1862, "name": null },
+    { "id": "n-bois-bas", "lon": 6.788, "lat": 45.361, "ele": 1600, "name": "Les Bois" },
+    { "id": "n-bois-replat", "lon": 6.792, "lat": 45.3575, "ele": 1700, "name": null },
+    { "id": "n-bois-haut", "lon": 6.7955, "lat": 45.3595, "ele": 1800, "name": null },
+    { "id": "n-plateau-haut", "lon": 6.836, "lat": 45.3525, "ele": 1900, "name": "Plateau des Lacs" },
+    { "id": "n-plateau-bas", "lon": 6.839, "lat": 45.3505, "ele": 1880, "name": null },
+    { "id": "n-plateau-belvedere", "lon": 6.8405, "lat": 45.348, "ele": 1925, "name": null }
+  ],
+  "runs": [
+    {
+      "id": "r-chemin-des-bergers",
+      "name": "Le Chemin des Bergers",
+      "ref": "1",
+      "kind": "downhill",
+      "difficulty": "novice",
+      "segments": [
+        { "from": "n-plan-du-loup", "to": "n-village", "line": [[6.812, 45.342, 2280], [6.809, 45.345, 2150], [6.805, 45.347, 2020], [6.8, 45.35, 1850]] }
+      ]
+    },
+    {
+      "id": "r-marmottons",
+      "name": "Les Marmottons",
+      "ref": "2",
+      "kind": "downhill",
+      "difficulty": "novice",
+      "segments": [
+        { "from": "n-marmottons-haut", "to": "n-marmottons-bas", "line": [[6.796, 45.3535, 1945], [6.797, 45.352, 1900], [6.7985, 45.351, 1855]] }
+      ]
+    },
+    {
+      "id": "r-choucas",
+      "name": "Les Choucas",
+      "ref": "3",
+      "kind": "downhill",
+      "difficulty": "easy",
+      "segments": [
+        { "from": "n-plan-du-loup", "to": "n-combe-bas", "line": [[6.812, 45.342, 2280], [6.816, 45.344, 2210], [6.82, 45.346, 2150]] }
+      ]
+    },
+    {
+      "id": "r-la-boucle",
+      "name": "La Boucle",
+      "ref": "4",
+      "kind": "downhill",
+      "difficulty": "easy",
+      "segments": [
+        { "from": "n-plateau-haut", "to": "n-plateau-bas", "line": [[6.836, 45.3525, 1900], [6.8375, 45.3515, 1890], [6.839, 45.3505, 1880]] }
+      ]
+    },
+    {
+      "id": "r-sous-bois",
+      "name": "Sous-Bois",
+      "ref": "5",
+      "kind": "downhill",
+      "difficulty": "intermediate",
+      "segments": [
+        { "from": "n-bois-haut", "to": "n-bois-replat", "line": [[6.7955, 45.3595, 1800], [6.794, 45.3585, 1750], [6.792, 45.3575, 1700]] }
+      ]
+    },
+    {
+      "id": "r-combe",
+      "name": "La Combe",
+      "ref": "7",
+      "kind": "downhill",
+      "difficulty": "intermediate",
+      "segments": [
+        { "from": "n-crete", "to": "n-combe-bas", "line": [[6.83, 45.338, 2600], [6.827, 45.341, 2450], [6.823, 45.344, 2280], [6.82, 45.346, 2150]] }
+      ]
+    },
+    {
+      "id": "r-mur-du-loup",
+      "name": "Le Mur du Loup",
+      "ref": "12",
+      "kind": "downhill",
+      "difficulty": "advanced",
+      "segments": [
+        { "from": "n-crete", "to": "n-jonction-du-loup", "line": [[6.83, 45.338, 2600], [6.823, 45.342, 2350], [6.815, 45.347, 2100]] },
+        { "from": "n-jonction-du-loup", "to": "n-village", "line": [[6.815, 45.347, 2100], [6.808, 45.349, 1980], [6.8, 45.35, 1850]] }
+      ]
+    },
+    {
+      "id": "r-sauvage",
+      "name": "La Sauvage",
+      "ref": "14",
+      "kind": "downhill",
+      "difficulty": "freeride",
+      "segments": [
+        { "from": "n-combe-bas", "to": "n-jonction-du-loup", "line": [[6.82, 45.346, 2150], [6.8175, 45.3465, 2125], [6.815, 45.347, 2100]] },
+        { "from": "n-jonction-du-loup", "to": "n-granges", "line": [[6.815, 45.347, 2100], [6.819, 45.351, 2010], [6.822, 45.354, 1950], [6.825, 45.356, 1900]] }
+      ]
+    },
+    {
+      "id": "r-liaison-du-plan",
+      "name": null,
+      "ref": null,
+      "kind": "connection",
+      "difficulty": null,
+      "segments": [
+        { "from": "n-plan-du-loup", "to": "n-jonction-du-loup", "line": [[6.812, 45.342, 2280], [6.815, 45.347, 2100]] }
+      ]
+    },
+    {
+      "id": "r-liaison-du-plateau",
+      "name": null,
+      "ref": null,
+      "kind": "connection",
+      "difficulty": null,
+      "segments": [
+        { "from": "n-plateau-bas", "to": "n-plateau-haut", "line": [[6.839, 45.3505, 1880], [6.8372, 45.3508, 1886], [6.836, 45.3525, 1900]] }
+      ]
+    },
+    {
+      "id": "r-piste-des-lacs",
+      "name": "Piste des Lacs",
+      "ref": null,
+      "kind": "nordic",
+      "difficulty": "easy",
+      "segments": [
+        { "from": "n-granges", "to": "n-village", "line": [[6.825, 45.356, 1900], [6.817, 45.355, 1880], [6.807, 45.352, 1860], [6.8, 45.35, 1850]] }
+      ]
+    }
+  ],
+  "lifts": [
+    {
+      "id": "l-telecabine-du-pralouvet",
+      "name": "Télécabine du Pralouvet",
+      "ref": "A",
+      "kind": "gondola",
+      "from": "n-village",
+      "to": "n-plan-du-loup",
+      "line": [[6.8, 45.35, 1850], [6.812, 45.342, 2280]],
+      "allows_descent": true,
+      "occupancy": 10,
+      "duration_s": 480,
+      "bubble": null,
+      "heated": false,
+      "opening_hours": "08:45-16:45"
+    },
+    {
+      "id": "l-telesiege-de-la-crete",
+      "name": "Télésiège de la Crête",
+      "ref": "B",
+      "kind": "chair_lift",
+      "from": "n-combe-bas",
+      "to": "n-crete",
+      "line": [[6.82, 45.346, 2150], [6.83, 45.338, 2600]],
+      "allows_descent": false,
+      "occupancy": 6,
+      "duration_s": 420,
+      "bubble": true,
+      "heated": true,
+      "opening_hours": "09:00-16:30"
+    },
+    {
+      "id": "l-telesiege-du-bois",
+      "name": "Télésiège du Bois",
+      "ref": "D",
+      "kind": "chair_lift",
+      "from": "n-bois-bas",
+      "to": "n-bois-replat",
+      "line": [[6.788, 45.361, 1600], [6.792, 45.3575, 1700]],
+      "allows_descent": true,
+      "occupancy": 4,
+      "duration_s": 300,
+      "bubble": false,
+      "heated": false,
+      "opening_hours": "09:00-16:00"
+    },
+    {
+      "id": "l-teleski-du-bois",
+      "name": "Téléski du Bois",
+      "ref": "E",
+      "kind": "platter",
+      "from": "n-bois-bas",
+      "to": "n-bois-haut",
+      "line": [[6.788, 45.361, 1600], [6.7955, 45.3595, 1800]],
+      "allows_descent": false,
+      "occupancy": 1,
+      "duration_s": 360,
+      "bubble": null,
+      "heated": null,
+      "opening_hours": "09:15-16:00"
+    },
+    {
+      "id": "l-teleski-des-marmottons",
+      "name": "Téléski des Marmottons",
+      "ref": null,
+      "kind": "t_bar",
+      "from": "n-marmottons-bas",
+      "to": "n-marmottons-haut",
+      "line": [[6.7985, 45.351, 1855], [6.796, 45.3535, 1945]],
+      "allows_descent": false,
+      "occupancy": 2,
+      "duration_s": 240,
+      "bubble": null,
+      "heated": null,
+      "opening_hours": null
+    },
+    {
+      "id": "l-tapis-des-oursons",
+      "name": "Tapis des Oursons",
+      "ref": null,
+      "kind": "magic_carpet",
+      "from": "n-oursons-bas",
+      "to": "n-oursons-haut",
+      "line": [[6.801, 45.3495, 1851], [6.8016, 45.3492, 1862]],
+      "allows_descent": false,
+      "occupancy": null,
+      "duration_s": 90,
+      "bubble": null,
+      "heated": null,
+      "opening_hours": null
+    },
+    {
+      "id": "l-fil-neige-du-plateau",
+      "name": "Fil-neige du Plateau",
+      "ref": null,
+      "kind": "rope_tow",
+      "from": "n-plateau-bas",
+      "to": "n-plateau-belvedere",
+      "line": [[6.839, 45.3505, 1880], [6.8405, 45.348, 1925]],
+      "allows_descent": false,
+      "occupancy": null,
+      "duration_s": null,
+      "bubble": null,
+      "heated": null,
+      "opening_hours": null
+    }
+  ],
+  "pois": [
+    { "id": "p-refuge-du-loup", "kind": "restaurant", "name": "Le Refuge du Loup", "lon": 6.8125, "lat": 45.3423, "ele": 2282, "node": "n-plan-du-loup", "opening_hours": "09:00-17:00" },
+    { "id": "p-comptoir-des-louves", "kind": "bar", "name": "Le Comptoir des Louves", "lon": 6.7995, "lat": 45.3503, "ele": 1851, "node": "n-village", "opening_hours": "11:00-19:00" },
+    { "id": "p-refuge-des-granges", "kind": "alpine_hut", "name": "Refuge des Granges", "lon": 6.8255, "lat": 45.3562, "ele": 1902, "node": "n-granges", "opening_hours": null },
+    { "id": "p-toilettes-plan-du-loup", "kind": "toilets", "name": null, "lon": 6.8118, "lat": 45.3419, "ele": 2279, "node": "n-plan-du-loup", "opening_hours": null },
+    { "id": "p-secours-plan-du-loup", "kind": "first_aid", "name": "Poste de secours du Plan du Loup", "lon": 6.8122, "lat": 45.3417, "ele": 2278, "node": "n-plan-du-loup", "opening_hours": null },
+    { "id": "p-caisses", "kind": "ticket_office", "name": "Caisses Pralouvet", "lon": 6.8004, "lat": 45.3502, "ele": 1849, "node": "n-village", "opening_hours": "08:30-17:00" },
+    { "id": "p-ecole-de-ski", "kind": "ski_school", "name": "École de ski de Pralouvet", "lon": 6.8006, "lat": 45.3497, "ele": 1850, "node": "n-village", "opening_hours": null },
+    { "id": "p-rendez-vous-oursons", "kind": "meeting_point", "name": "Rendez-vous des Oursons", "lon": 6.8012, "lat": 45.3496, "ele": 1851, "node": "n-oursons-bas", "opening_hours": null },
+    { "id": "p-louves-sport", "kind": "ski_rental", "name": "Louves Sport", "lon": 6.7998, "lat": 45.3506, "ele": 1852, "node": "n-village", "opening_hours": null },
+    { "id": "p-parking-front-de-neige", "kind": "parking", "name": "Parking du Front de neige", "lon": 6.7975, "lat": 45.3515, "ele": 1846, "node": null, "opening_hours": null },
+    { "id": "p-navette-centre", "kind": "bus_stop", "name": "Navette Pralouvet Centre", "lon": 6.798, "lat": 45.3512, "ele": 1847, "node": null, "opening_hours": null },
+    { "id": "p-belvedere-des-louves", "kind": "viewpoint", "name": "Belvédère des Louves", "lon": 6.8305, "lat": 45.3376, "ele": 2605, "node": "n-crete", "opening_hours": null },
+    { "id": "p-jardin-des-oursons", "kind": "beginner_area", "name": "Jardin des Oursons", "lon": 6.8013, "lat": 45.3494, "ele": 1851, "node": "n-oursons-bas", "opening_hours": null },
+    { "id": "p-pointe-de-pralouvet", "kind": "peak", "name": "Pointe de Pralouvet", "lon": 6.834, "lat": 45.335, "ele": 2712, "node": null, "opening_hours": null }
+  ],
+  "tiles": null
+}

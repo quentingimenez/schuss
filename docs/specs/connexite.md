@@ -78,3 +78,6 @@ uniques, chaque `from` et `to` nomme un nœud, et une remontée relie deux nœud
 10. Les listes sont triées octet par octet : `r-2`, `r.1`, `r10`, `r9`, `r_1`, dans cet ordre.
 11. Une remontée qui se descend (`allows_descent`), seule, sans piste à ses bouts, est reliée et
     forme un îlot : elle ramène elle-même le skieur en bas.
+12. La station de référence, [`fixtures/pralouvet-1850`](../../fixtures/pralouvet-1850/README.md),
+    donne exactement son `expected/connectivity.json`. Elle tient un cas des critères 1, 2, 3, 4,
+    6 et 7.

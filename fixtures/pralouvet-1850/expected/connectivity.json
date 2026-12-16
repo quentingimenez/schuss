@@ -1,0 +1,9 @@
+{
+  "runs": 10,
+  "connected_runs": 7,
+  "lifts": 7,
+  "connected_lifts": 5,
+  "areas": 3,
+  "unconnected_runs": ["r-la-boucle", "r-liaison-du-plateau", "r-sauvage"],
+  "unconnected_lifts": ["l-fil-neige-du-plateau", "l-tapis-des-oursons"]
+}

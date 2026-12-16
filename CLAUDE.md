@@ -12,9 +12,12 @@ l'utilisateur dans la demande en cours l'emporte.
 ## État du projet
 
 **Jalon 0, vague 0 en cours.** En place : `ci-gate`, commitlint, `cargo xtask verify` (Rust,
-scripts du dépôt, workflows, `--mutants`), la CI Rust et le devcontainer. Pas encore : les
-contrats, les couloirs et le code de l'app. Ne présente rien comme compilé, testé ou vérifié
-qu'une étape existante n'a pas lancé.
+scripts du dépôt, workflows, audit npm, `--mutants`), la CI Rust, le devcontainer, et les
+contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
+l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
+([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Pas encore : les couloirs et
+le code de l'app. Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a
+pas lancé.
 
 ## Où trouver quoi
 
