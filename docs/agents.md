@@ -160,9 +160,11 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
 ## Une CI stricte et rapide
 
 - **Le parallélisme** : un workflow par chaîne d'outils, filtré par chemins, et tous les jobs
-  partent en même temps. `rust.yml` suit tous les crates du workspace (core, pipeline, ffi,
-  wasm) ; ffi (bindgen et wasm), design, web, android et ios ont chacun le leur. Un changement
-  dans `contracts/` ou `fixtures/` relance tous les couloirs.
+  partent en même temps. `rust.yml` couvre tous les crates du workspace (core, pipeline, ffi,
+  wasm) et tourne sur chaque PR, sans filtre : tous les couloirs lisent le cœur
+  ([décision 0007](decisions/0007-coeur-no-std.md)). ffi (bindgen et wasm), design, web,
+  android et ios ont chacun le leur. Un changement dans `contracts/` ou `fixtures/` relance tous
+  les couloirs.
 - **Un seul contrôle exigé, `ci-gate`**, repris tel quel de LiveChat :
   - il attend tous les contrôles réellement créés pour le dernier commit de la PR, et ne passe
     que s'ils sont tous terminés et verts ;

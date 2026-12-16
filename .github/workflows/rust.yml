@@ -2,23 +2,12 @@ name: rust
 
 # The Rust battery. `cargo xtask verify` replays these command lines verbatim: every single-line
 # `run:` here is a stage of xtask/src/verify.rs, and its tests fail when the two drift apart.
+# It runs on every PR, without a filter of paths: every lane reads the Rust core
+# (docs/decisions/0007-coeur-no-std.md).
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "**/*.rs"
-      - "**/Cargo.toml"
-      - Cargo.lock
-      - rust-toolchain.toml
-      - clippy.toml
-      - deny.toml
-      - .cargo/**
-      - .devcontainer/**
-      - contracts/**
-      - fixtures/**
-      # The xtask tests read every workflow.
-      - .github/workflows/**
   push:
     branches: [main]
 
@@ -52,6 +41,11 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo doc --workspace --no-deps --all-features --locked
+      # The targets of `cargo xtask no-std`, the same as .devcontainer/Dockerfile (checked by
+      # xtask/tests/ci_pins.rs). Only this job needs them.
+      - run: rustup target add x86_64-unknown-linux-gnu wasm32-unknown-unknown aarch64-apple-ios
+          aarch64-apple-ios-sim aarch64-linux-android x86_64-linux-android
+      - run: cargo xtask no-std
 
   test:
     name: rust tests

@@ -183,29 +183,9 @@ fn scalar(value: &Yaml, place: &str) -> Result<String, String> {
     }
 }
 
-/// Whether a `paths:` pattern covers `file`, a path from the root of the repository. Reads the
-/// three shapes the workflows use: `dir/**`, `**/name` or `**/*.ext`, and an exact path. Any
-/// other pattern covers nothing, so that a test refuses it rather than trust it.
-#[must_use]
-pub fn path_matches(pattern: &str, file: &str) -> bool {
-    if let Some(dir) = pattern.strip_suffix("/**") {
-        return !dir.contains('*')
-            && file
-                .strip_prefix(dir)
-                .is_some_and(|rest| rest.len() > 1 && rest.starts_with('/'));
-    }
-    if let Some(name) = pattern.strip_prefix("**/") {
-        if let Some(extension) = name.strip_prefix('*') {
-            return !extension.contains(['*', '/']) && file.ends_with(extension);
-        }
-        return !name.contains('*') && (file == name || file.ends_with(&format!("/{name}")));
-    }
-    !pattern.contains('*') && pattern == file
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Job, Step, Workflow, path_matches, read};
+    use super::{Job, Step, Workflow, read};
 
     const SAMPLE: &str = "\
 name: sample
@@ -378,33 +358,5 @@ jobs:
             read("on:\n  push:\n    paths: [a]\n").map(|workflow| workflow.paths),
             Ok(Vec::new())
         );
-    }
-
-    #[test]
-    fn path_matches_reads_the_three_shapes() {
-        assert!(path_matches("**/*.rs", "xtask/src/lib.rs"));
-        assert!(path_matches("**/*.rs", "build.rs"));
-        assert!(!path_matches("**/*.rs", "notes.rst"));
-        assert!(path_matches("**/Cargo.toml", "Cargo.toml"));
-        assert!(path_matches("**/Cargo.toml", "xtask/Cargo.toml"));
-        assert!(!path_matches("**/Cargo.toml", "xtask/NotCargo.toml"));
-        assert!(path_matches(
-            ".github/workflows/**",
-            ".github/workflows/rust.yml"
-        ));
-        assert!(!path_matches(
-            ".github/workflows/**",
-            ".github/workflows-old/rust.yml"
-        ));
-        assert!(!path_matches(".github/workflows/**", ".github/workflows"));
-        assert!(!path_matches(".github/workflows/**", ".github/workflows/"));
-        assert!(!path_matches("a*/**", "ab/c"));
-        assert!(!path_matches("**/*.r*", "a.rs"));
-        assert!(!path_matches("**/*/x.rs", "a/x.rs"));
-        assert!(!path_matches("**/a*", "a"));
-        assert!(path_matches("Cargo.lock", "Cargo.lock"));
-        assert!(!path_matches("Cargo.lock", "xtask/Cargo.lock"));
-        assert!(!path_matches("!Cargo.lock", "Cargo.lock"));
-        assert!(!path_matches("*.lock", "*.lock"));
     }
 }

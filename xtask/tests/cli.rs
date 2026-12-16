@@ -14,7 +14,7 @@ use std::process::Command;
 
 #[test]
 fn a_usage_error_exits_with_64_and_prints_the_usage() {
-    let cases: [(&[&str], &str); 4] = [
+    let cases: [(&[&str], &str); 5] = [
         (&[], "xtask: missing task\n"),
         (&["build"], "xtask: unknown task: build\n"),
         (
@@ -24,6 +24,10 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
         (
             &["mutants", "--mutants"],
             "xtask: unknown flag for mutants: --mutants\n",
+        ),
+        (
+            &["no-std", "--mutants"],
+            "xtask: unknown flag for no-std: --mutants\n",
         ),
     ];
     for (args, reason) in cases {
@@ -36,7 +40,8 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
             String::from_utf8(output.stderr).unwrap(),
             format!(
                 "{reason}usage: cargo xtask verify [--offline] [--mutants]\n       \
-                 cargo xtask mutants [--offline]\n"
+                 cargo xtask mutants [--offline]\n       \
+                 cargo xtask no-std [--offline]\n"
             ),
             "{args:?}"
         );
@@ -44,10 +49,11 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 12] = [
+const STAGES: [&str; 13] = [
     "fmt",
     "clippy",
     "doc",
+    "no-std",
     "tests",
     "doctests",
     "deny",
@@ -59,11 +65,12 @@ const STAGES: [&str; 12] = [
     "npm-audit",
 ];
 
-/// A directory of stand-ins for the programs `verify` starts. Each one appends its argv to
-/// `calls.log` (one call a line, arguments apart) and its directory to `cwd.log`, prints a line
-/// on stdout, then the content of `<program>.out` when there is one, and exits with `code`. The
+/// A directory of stand-ins for the programs `verify` and `no-std` start. Each one appends its
+/// argv to `calls.log` (one call a line, arguments apart), its directory to `cwd.log` and its
+/// `CARGO_ENCODED_RUSTFLAGS` to `flags.log`, prints a line on stdout, and exits with `code`. The
 /// git stand-in prints a commit for `git merge-base`, the content of `untracked` for
-/// `git ls-files`, and nothing otherwise; it writes the content of `git.err` on stderr.
+/// `git ls-files`, and nothing otherwise; it writes the content of `git.err` on stderr. The rustc
+/// stand-in prints `toolchain`, in the directory, as the sysroot.
 #[cfg(unix)]
 fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
     stand_ins_with(name, code, &[])
@@ -79,7 +86,8 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("calls.log");
     let cwd = dir.join("cwd.log");
-    for program in ["cargo", "npm", "npx", "node", "git", "actionlint"] {
+    let flags = dir.join("flags.log");
+    for program in ["cargo", "npm", "npx", "node", "git", "actionlint", "rustc"] {
         let code = codes
             .iter()
             .find(|(named, _)| *named == program)
@@ -90,6 +98,8 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
                  2>/dev/null ;; esac\n[ -f '{0}/git.err' ] && /bin/cat '{0}/git.err' >&2",
                 dir.display()
             )
+        } else if program == "rustc" {
+            format!("echo '{}/toolchain'", dir.display())
         } else {
             format!(
                 "echo 'output of {program}'\n/bin/cat '{}/{program}.out' 2>/dev/null",
@@ -99,9 +109,11 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
         let script = format!(
             "#!/bin/sh\nprintf '%s' '{program}' >> '{log}'\n\
              for arg in \"$@\"; do printf '\\037%s' \"$arg\" >> '{log}'; done\n\
-             printf '\\n' >> '{log}'\npwd -P >> '{cwd}'\n{output}\nexit {code}\n",
+             printf '\\n' >> '{log}'\npwd -P >> '{cwd}'\n\
+             printf '%s\\n' \"$CARGO_ENCODED_RUSTFLAGS\" >> '{flags}'\n{output}\nexit {code}\n",
             log = log.display(),
             cwd = cwd.display(),
+            flags = flags.display(),
         );
         let path = dir.join(program);
         std::fs::write(&path, script).unwrap();
@@ -178,6 +190,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "cargo fmt --all --check",
             "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
             "cargo doc --workspace --no-deps --all-features --locked",
+            "cargo xtask no-std",
             "cargo nextest run --workspace --all-features --locked --no-fail-fast",
             "cargo test --workspace --doc --all-features --locked",
             "cargo deny --locked check",
@@ -190,7 +203,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "node scripts/ci/npm-audit.mjs",
         ])
     );
-    let expected = format!("{}verify: 12 passed, 0 failed\n", verdicts("PASS"));
+    let expected = format!("{}verify: 13 passed, 0 failed\n", verdicts("PASS"));
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -206,6 +219,7 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "cargo fmt --all --check",
             "cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings",
             "cargo doc --workspace --no-deps --all-features --locked --offline",
+            "cargo xtask no-std --offline",
             "cargo nextest run --workspace --all-features --locked --offline --no-fail-fast",
             "cargo test --workspace --doc --all-features --locked --offline",
             "cargo deny --offline --locked check",
@@ -229,7 +243,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 18, "{cwds}");
+    assert_eq!(cwds.lines().count(), 19, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -259,7 +273,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 12 failed ({})\n",
+        "{}verify: 0 passed, 13 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -267,7 +281,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(12));
+    assert_eq!(output.status.code(), Some(13));
 }
 
 #[cfg(unix)]
@@ -286,7 +300,7 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL commits (could not start git: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(12));
+    assert_eq!(output.status.code(), Some(13));
 }
 
 #[cfg(unix)]
@@ -296,14 +310,17 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[13..],
+        calls[14..],
         argvs(&[&MUTATION_CALLS[..], &["npm run test:mutation"]].concat())
     );
-    assert_eq!(calls.len(), 18, "{calls:?}");
+    assert_eq!(calls.len(), 19, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
-            "PASS mutants (0 mutants tested)\nPASS gate-mutation\nverify: 14 passed, 0 failed\n"
+            "PASS mutants (0 mutants tested)
+PASS gate-mutation
+verify: 15 passed, 0 failed
+"
         ),
         "{stdout}"
     );
@@ -320,11 +337,12 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     assert!(
         stdout.ends_with(
             "FAIL mutants\nPASS gate-mutation\n\
-             verify: 6 passed, 8 failed (fmt, clippy, doc, tests, doctests, deny, audit, mutants)\n"
+             verify: 6 passed, 9 failed \
+             (fmt, clippy, doc, no-std, tests, doctests, deny, audit, mutants)\n"
         ),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(8));
+    assert_eq!(output.status.code(), Some(9));
 }
 
 #[cfg(unix)]
@@ -538,4 +556,159 @@ fn mutants_diffs_against_main_when_github_base_ref_is_empty() {
     let output = xtask_with_env(&dir, &["mutants"], &[("GITHUB_BASE_REF", "")]);
     assert_eq!(calls(&dir), argvs(&MUTATION_CALLS));
     assert_eq!(output.status.code(), Some(0));
+}
+
+/// Fills the `toolchain` of the stand-ins with the crates of a sysroot, `std` included, for
+/// `targets`. Each file holds its target.
+#[cfg(unix)]
+fn toolchain(dir: &std::path::Path, targets: &[&str]) {
+    for target in targets {
+        let lib = dir.join("toolchain/lib/rustlib").join(target).join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        for name in [
+            "libcore-1.rlib",
+            "liballoc-1.rlib",
+            "libcompiler_builtins-1.rlib",
+            "libstd-1.rlib",
+        ] {
+            std::fs::write(lib.join(name), target).unwrap();
+        }
+    }
+}
+
+/// `cargo xtask no-std` with the stand-ins, whose cargo target directory is `target` in theirs.
+#[cfg(unix)]
+fn no_std_with(dir: &std::path::Path, flags: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .arg("no-std")
+        .args(flags)
+        .current_dir(dir)
+        .env("PATH", dir)
+        .env("CARGO_TARGET_DIR", dir.join("target"))
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn no_std_builds_the_core_for_each_target_and_profile_against_a_sysroot_without_std() {
+    let dir = stand_ins("stand-ins-no-std", 0);
+    toolchain(&dir, &xtask::no_std::TARGETS);
+    let output = no_std_with(&dir, &[]);
+    let no_std = dir.join("target/no-std");
+    let mut expected = vec!["rustc --print sysroot".to_owned()];
+    for target in xtask::no_std::TARGETS {
+        for profile in ["dev", "release"] {
+            expected.push(format!(
+                "cargo build -p schuss-core --locked --target {target} --profile {profile} \
+                 --target-dir {}/build",
+                no_std.display()
+            ));
+        }
+    }
+    let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+    assert_eq!(calls(&dir), argvs(&expected));
+    let flags = std::fs::read_to_string(dir.join("flags.log")).unwrap();
+    let sysroot = format!("--sysroot={}/sysroot\u{1f}-Funsafe_code", no_std.display());
+    assert_eq!(
+        flags.lines().collect::<Vec<_>>()[1..],
+        [sysroot.as_str(); 12]
+    );
+    for target in xtask::no_std::TARGETS {
+        let lib = no_std.join("sysroot/lib/rustlib").join(target).join("lib");
+        let mut names: Vec<String> = std::fs::read_dir(&lib)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "liballoc-1.rlib",
+                "libcompiler_builtins-1.rlib",
+                "libcore-1.rlib"
+            ]
+        );
+        let core = std::fs::read_to_string(lib.join("libcore-1.rlib")).unwrap();
+        assert_eq!(core, target);
+    }
+    let passed = xtask::no_std::TARGETS
+        .iter()
+        .map(|target| format!("PASS {target}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{passed}no-std: 6 passed, 0 failed\n")
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_std_fails_each_target_with_the_profiles_whose_build_failed() {
+    let dir = stand_ins_with("stand-ins-no-std-failing", 0, &[("cargo", 101)]);
+    toolchain(&dir, &xtask::no_std::TARGETS);
+    let output = no_std_with(&dir, &["--offline"]);
+    assert!(
+        calls(&dir)[1..]
+            .iter()
+            .all(|call| call.last().unwrap() == "--offline")
+    );
+    let failed = xtask::no_std::TARGETS
+        .iter()
+        .map(|target| format!("FAIL {target} (dev, release)\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "{failed}no-std: 0 passed, 6 failed ({})\n",
+            xtask::no_std::TARGETS.join(", ")
+        )
+    );
+    assert_eq!(output.status.code(), Some(6));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_std_fails_a_target_that_is_not_installed_without_building_it() {
+    let dir = stand_ins("stand-ins-no-std-absent", 0);
+    let installed: Vec<&str> = xtask::no_std::TARGETS
+        .into_iter()
+        .filter(|target| *target != "aarch64-apple-ios")
+        .collect();
+    toolchain(&dir, &installed);
+    let output = no_std_with(&dir, &[]);
+    assert_eq!(calls(&dir).len(), 11);
+    assert!(
+        !calls(&dir)
+            .iter()
+            .any(|call| call.contains(&"aarch64-apple-ios".to_owned()))
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains(
+            "FAIL aarch64-apple-ios (aarch64-apple-ios is not installed: \
+             rustup target add aarch64-apple-ios)\nPASS aarch64-apple-ios-sim\n"
+        ),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_std_fails_every_target_when_rustc_gives_no_sysroot() {
+    let dir = stand_ins_with("stand-ins-no-std-rustc", 0, &[("rustc", 1)]);
+    let output = no_std_with(&dir, &[]);
+    assert_eq!(calls(&dir), argvs(&["rustc --print sysroot"]));
+    let failed = xtask::no_std::TARGETS
+        .iter()
+        .map(|target| format!("FAIL {target} (rustc --print sysroot failed: no message)\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.starts_with(&failed), "{stdout}");
+    assert_eq!(output.status.code(), Some(6));
 }

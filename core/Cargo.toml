@@ -1,0 +1,15 @@
+[package]
+name = "schuss-core"
+description = "The core of Schuss: the pure logic that the apps, the web and the pipeline share."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+# The core runs no code of its own at build time: a build script could read files and the
+# environment, or start a process (core/CLAUDE.md).
+build = false
+
+[lints]
+workspace = true

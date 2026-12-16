@@ -18,4 +18,10 @@ Thumbs.db
 /fuzz/artifacts/
 /fuzz/corpus/
 /fuzz/coverage/
+# The fuzz workspace of the core: its seeds (core/fuzz/seeds/) are committed, not what
+# cargo fuzz writes
+/core/fuzz/target/
+/core/fuzz/artifacts/
+/core/fuzz/corpus/
+/core/fuzz/coverage/
 /mutants.out*/
