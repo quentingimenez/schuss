@@ -26,19 +26,19 @@ valeurs.
 
 | Partie | Pistes et remontées | Connexité attendue |
 |---|---|---|
-| Le domaine principal | Télécabine A (qui se descend) et télésiège B ; Le Chemin des Bergers, Les Choucas, La Combe, Le Mur du Loup (deux segments), la Liaison du Plan | Tout est relié |
-| La Sauvage, dans le domaine principal | Un itinéraire hors-piste du bas de La Combe au Hameau des Granges, en deux segments | Pas reliée : le premier segment l'est, le second finit en cul-de-sac (critère 1) |
-| Le Plateau des Lacs | La Boucle et sa liaison qui remonte de 20 m ; un fil-neige qui part du bas de la boucle | Rien n'est relié : aucune remontée ne ramène dans la boucle (critère 2), et le fil-neige n'a pas de retour (critère 3) |
-| Les Bois | Télésiège D (qui se descend), téléski E, la piste Sous-Bois | Reliés, mais seulement par la descente de D (critère 4) |
+| Le domaine principal | Télécabine A (qui se descend) et télésiège B ; Le Chemin des Bergers, Les Choucas, La Combe, Le Mur du Loup (deux segments), la Liaison du Plan, seul chemin vers B | Tout est relié |
+| La Sauvage, dans le domaine principal | Un itinéraire hors-piste en trois segments : du bas de La Combe à la Jonction, puis au Hameau des Granges, et une variante de la Jonction au Front de neige | Pas reliée : le deuxième segment finit en cul-de-sac (critère 1) |
+| Le Plateau des Lacs | La Boucle et sa liaison qui remonte de 20 m ; La Traversée, qui y descend du Plan du Loup ; un fil-neige qui part du bas de la boucle | Rien n'est relié : aucune remontée ne ramène dans la boucle (critère 2), et le fil-neige n'a pas de retour (critère 3) |
+| Les Bois | Télésiège D (qui se descend), téléski E, la piste Sous-Bois | Reliés, mais seulement par la descente de D (critère 4). Aucune piste ni remontée ne va des Bois au domaine principal, ni l'inverse (critère 7) |
 | La Piste des Lacs | Du ski de fond, des Granges au Front de neige | Hors du graphe. Comptée, elle relierait La Sauvage (critère 6) |
-| Les Marmottons | Un téléski et sa piste verte, au pied des pistes | Reliés, en un îlot à part (critère 7) |
-| Le Raccord des Marmottons | Une liaison à sens unique des Marmottons au Front de neige | Pas relié : il va d'un îlot à un autre |
+| Les Marmottons | Un téléski et sa piste verte, au pied des pistes | Reliés, en un îlot à part |
+| Le Raccord des Marmottons, le téléski des Louveteaux | Une liaison et un téléski à sens unique, des Marmottons vers le domaine principal | Pas reliés : ils vont d'un îlot à un autre |
 | Les Oursons | Un tapis qui part du Front de neige, sans piste à son sommet | Pas relié : il quitte le domaine principal pour un cul-de-sac |
 
-Les Bois et le domaine principal n'ont aucune piste ni remontée de l'un à l'autre (critère 7).
-Le raccord et le tapis sont là pour qu'un cœur qui jugerait une piste ou une remontée sur un
-seul de ses bouts, ou qui compterait les îlots sans le sens des pistes, se trompe sur cette
-station.
+Le raccord, le téléski des Louveteaux, le tapis, La Traversée, la Liaison du Plan et la variante
+de La Sauvage sont là pour qu'un cœur qui lirait mal la spec se trompe sur cette station. Le test
+essaie quinze lectures fausses, chacune à une règle de la spec : aucune ne donne la connexité
+attendue.
 
 Le critère 10 ne s'y voit qu'en partie : le paquet ne range pas les pistes non reliées dans
 l'ordre de la liste attendue, mais aucun identifiant ne sépare l'ordre des octets d'un autre tri.
@@ -53,9 +53,10 @@ CI :
 - le résumé attendu a les champs de l'API et les valeurs du paquet ;
 - la connexité attendue, écrite à la main, est celle que le test recalcule à partir de la spec,
   avec son propre calcul des composantes fortement connexes ;
-- la station garde un cas de chaque critère du tableau, le raccord et le tapis compris ;
+- quinze lectures fausses de la spec, chacune à une règle de la bonne, ne la donnent pas ;
+- la station garde un cas de chaque critère du tableau ;
 - les remontées montent, les descentes ne montent jamais, une liaison monte de 30 m au plus, et
-  chaque difficulté est plus raide en moyenne que toutes les pistes de la difficulté du dessous ;
+  chaque piste est plus raide, sur sa longueur, que toutes celles de la difficulté du dessous ;
 - elle a un lieu de chaque type.
 
 Le paquet se modifie à la main. Chaque ligne commence et finit exactement sur ses nœuds, et la

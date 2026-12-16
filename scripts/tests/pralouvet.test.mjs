@@ -62,29 +62,36 @@ function components(nodes, arcs) {
   return component;
 }
 
+const KINDS = ['downhill', 'connection'];
+
 // The graph of the spec: downhill runs, connections, and lifts (both ways when they allow descent).
-function graph(bundle) {
-  const runs = bundle.runs.filter(({ kind }) => kind === 'downhill' || kind === 'connection');
+function graph(bundle, kinds = KINDS, descent = true) {
+  const runs = bundle.runs.filter(({ kind }) => kinds.includes(kind));
   const arcs = runs.flatMap(({ segments }) => segments.map(({ from, to }) => [from, to]));
-  for (const { from, to, allows_descent: descent } of bundle.lifts) {
-    arcs.push([from, to]);
-    if (descent) arcs.push([to, from]);
+  for (const lift of bundle.lifts) {
+    arcs.push([lift.from, lift.to]);
+    if (descent && lift.allows_descent) arcs.push([lift.to, lift.from]);
   }
   return { runs, arcs };
 }
 
-// What the spec says of each segment and lift.
-function analyse(bundle) {
-  const { runs, arcs } = graph(bundle);
+// What the spec says of each segment and lift. `wrong` replaces one of its rules by a wrong one,
+// to show that the resort tells a core that reads the spec so from a right one.
+function analyse(bundle, wrong = {}) {
+  const { runs } = graph(bundle);
+  const { arcs } = graph(bundle, wrong.kinds, !wrong.oneWay);
   const component = components(
     bundle.nodes.map(({ id }) => id),
     arcs,
   );
-  const lift = ({ from, to }) => component.get(from) === component.get(to);
-  const areas = new Set(bundle.lifts.filter(lift).map(({ from }) => component.get(from)));
-  const segment = ({ from, to }) => component.get(from) === component.get(to) && areas.has(component.get(from));
-  const run = ({ segments }) => segments.every(segment);
-  return { runs, component, areas, lift, segment, run };
+  const same = ({ from, to }) => component.get(from) === component.get(to);
+  const areas = new Set(bundle.lifts.filter(same).map(({ from }) => component.get(from)));
+  const inArea = (node) => areas.has(component.get(node));
+  const lift = wrong.lift?.(inArea) ?? same;
+  const segment = wrong.segment?.(inArea, same) ?? ((one) => same(one) && inArea(one.from));
+  const run = wrong.run?.(segment) ?? (({ segments }) => segments.every(segment));
+  const count = wrong.areas?.(bundle) ?? areas.size;
+  return { runs, component, areas, count, lift, segment, run };
 }
 
 // The parts of the graph with its arcs taken both ways: node → part number.
@@ -106,14 +113,14 @@ function metres([lon1, lat1], [lon2, lat2]) {
 
 const bytewise = (ids) => ids.toSorted((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 
-function connectivity(bundle) {
-  const { runs, areas, lift, run } = analyse(bundle);
+function connectivity(bundle, wrong = {}) {
+  const { runs, count, lift, run } = analyse(bundle, wrong);
   return {
     runs: runs.length,
     connected_runs: runs.filter(run).length,
     lifts: bundle.lifts.length,
     connected_lifts: bundle.lifts.filter(lift).length,
-    areas: areas.size,
+    areas: count,
     unconnected_runs: bytewise(runs.filter((one) => !run(one)).map(({ id }) => id)),
     unconnected_lifts: bytewise(bundle.lifts.filter((one) => !lift(one)).map(({ id }) => id)),
   };
@@ -157,14 +164,49 @@ test('its expected connectivity gives the fields of the API, and follows the spe
   assert.deepEqual(connectivity(BUNDLE), CONNECTIVITY);
 });
 
+// Wrong readings of the spec, each one rule away from it. A core that read the spec so must not
+// find the expected connectivity: the resort tells each of them from a right core.
+const WRONG = {
+  'nordic runs in the graph': { kinds: [...KINDS, 'nordic'] },
+  'connections left out of the graph': { kinds: ['downhill'] },
+  'a lift that allows descent taken one way': { oneWay: true },
+  'areas counted on the graph taken both ways, where a lift is': {
+    areas: (bundle) => new Set(bundle.lifts.map(({ from }) => parts(bundle).get(from))).size,
+  },
+  'a segment judged on its start': { segment: (inArea) => ({ from }) => inArea(from) },
+  'a segment judged on its end': { segment: (inArea) => ({ to }) => inArea(to) },
+  'a segment judged on both ends, in any areas': {
+    segment: (inArea) => ({ from, to }) => inArea(from) && inArea(to),
+  },
+  'a segment judged on one component, an area or not': { segment: (inArea, same) => same },
+  'a lift judged on its start': { lift: (inArea) => ({ from }) => inArea(from) },
+  'a lift judged on its top': { lift: (inArea) => ({ to }) => inArea(to) },
+  'a lift judged on both ends, in any areas': {
+    lift: (inArea) => ({ from, to }) => inArea(from) && inArea(to),
+  },
+  'a run judged on its first segment': { run: (segment) => ({ segments }) => segment(segments[0]) },
+  'a run judged on its last segment': { run: (segment) => ({ segments }) => segment(segments.at(-1)) },
+  'a run judged on any of its segments': { run: (segment) => ({ segments }) => segments.some(segment) },
+  'a run judged on its first start and its last end': {
+    run: (segment) => ({ segments }) => segment({ from: segments[0].from, to: segments.at(-1).to }),
+  },
+};
+
+test('its expected connectivity tells a core that reads the spec wrongly from a right one', () => {
+  for (const [name, wrong] of Object.entries(WRONG)) {
+    assert.notDeepEqual(connectivity(BUNDLE, wrong), CONNECTIVITY, name);
+  }
+});
+
 test('it holds a case of each criterion of the spec that a resort can show', () => {
   const { component, areas, lift, segment, run } = analyse(BUNDLE);
   const runs = (id) => find(BUNDLE.runs, id);
   const lifts = (id) => find(BUNDLE.lifts, id);
 
-  // 1. La Sauvage: its first segment is connected, the second ends in a dead end.
+  // 1. La Sauvage: its second segment ends in a dead end; the first, and the variant after it,
+  // are connected.
   const sauvage = runs('r-sauvage').segments;
-  assert.deepEqual(sauvage.map(segment), [true, false]);
+  assert.deepEqual(sauvage.map(segment), [true, false, true]);
 
   // 2. La Boucle and its climbing connection go round, and no lift brings a skier back into it.
   const loop = [runs('r-boucle'), runs('r-liaison-du-plateau')];
@@ -189,19 +231,22 @@ test('it holds a case of each criterion of the spec that a resort can show', () 
   const counted = analyse(changed((copy) => (find(copy.runs, 'r-piste-des-lacs').kind = 'downhill')));
   assert.ok(counted.run(runs('r-sauvage')));
 
-  // 7. Three areas: the main one, Les Marmottons and Les Bois. No run or lift goes between the
-  // main area and Les Bois, either way.
+  // 7. Three areas: the main one, Les Marmottons and Les Bois. Les Bois hold the criterion: no
+  // run or lift goes between them and the main area, either way.
   const islands = ['n-village', 'n-marmottons-bas', 'n-bois-bas'].map((node) => component.get(node));
   assert.equal(new Set(islands).size, 3);
   assert.deepEqual([...areas].sort(), islands.toSorted());
   const part = parts(BUNDLE);
   assert.notEqual(part.get('n-village'), part.get('n-bois-bas'));
 
-  // Arcs between areas and lifts out of an area: Les Marmottons join the village one way, and
-  // the carpet of Les Oursons leaves it for a dead end.
+  // Arcs between areas and lifts out of an area: Les Marmottons join the main area one way, by
+  // a connection and a T-bar, and the carpet of Les Oursons leaves it for a dead end.
   const link = runs('r-raccord-des-marmottons').segments[0];
   assert.ok(areas.has(component.get(link.from)) && areas.has(component.get(link.to)));
   assert.ok(!segment(link));
+  const tbar = lifts('l-teleski-des-louveteaux');
+  assert.ok(areas.has(component.get(tbar.from)) && areas.has(component.get(tbar.to)));
+  assert.ok(!lift(tbar));
   const carpet = lifts('l-tapis-des-oursons');
   assert.ok(areas.has(component.get(carpet.from)) && !lift(carpet));
 
@@ -232,7 +277,8 @@ test('its lines go the way their kind goes, and steeper as the difficulty rises'
     const length = lines.reduce((sum, line) => sum + along(line), 0);
     slopes.set(difficulty, [...(slopes.get(difficulty) ?? []), drop / length]);
   }
-  // Each European difficulty is steeper, on average, than every run of the one below.
+  // Each run of a European difficulty is steeper, over its length, than every run of the
+  // difficulty below.
   const levels = ['novice', 'easy', 'intermediate', 'advanced'].map((level) => slopes.get(level));
   assert.ok(levels.every((level) => level?.length > 0));
   for (const [index, level] of levels.slice(1).entries()) {
