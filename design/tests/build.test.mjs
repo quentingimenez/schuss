@@ -2,14 +2,15 @@
 // deterministic, and that `--check` finds a dist/ that is not what the build writes.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const { DIST, main, outputs } = await import('../build.mjs');
 const { resolve } = await import('../gate.mjs');
+const { ASSETS } = await import('./expected.mjs');
 
 const BUILD = fileURLToPath(new URL('../build.mjs', import.meta.url));
 const DESIGN = fileURLToPath(new URL('..', import.meta.url));
@@ -17,6 +18,11 @@ const TOKENS = JSON.parse(readFileSync(new URL('../tokens.json', import.meta.url
 const FILES = ['schuss-theme.css', 'SchussTokens.swift', 'SchussTokens.kt'];
 const temporary = () => mkdtempSync(join(tmpdir(), 'schuss-design-'));
 const capital = (word) => word[0].toUpperCase() + word.slice(1);
+// What the build makes of tokens.json, made once for every test that reads it.
+const BUILT = await outputs(TOKENS);
+// Every file of dist/, in the order of the build: the themes, then the marks (expected.mjs).
+const ALL = [...FILES, ...ASSETS.map(([name]) => name)];
+const listed = (dir) => readdirSync(dir, { recursive: true }).filter((name) => statSync(join(dir, name)).isFile()).map((name) => name.split(sep).join('/'));
 
 // The colours of a palette in tokens.json, name → hex, in order: those of the theme in the scheme,
 // then the runs and the rescue of the scheme, then the banner.
@@ -93,24 +99,26 @@ test('importing the build writes and checks nothing', () => {
 });
 
 test('the build writes the theme of the web, of SwiftUI and of Compose', async () => {
-  assert.deepEqual([...(await outputs(TOKENS)).keys()], FILES);
+  assert.deepEqual([...BUILT.keys()], FILES);
 });
 
 test('two builds from scratch give the same bytes, with no path of this machine and no date', async () => {
   const [first, second] = [temporary(), temporary()];
   for (const dir of [first, second]) assert.deepEqual(await run([dir]), { code: 0, out: [`wrote ${dir}`] });
-  assert.deepEqual(readdirSync(first).sort(), [...FILES].sort());
-  assert.deepEqual(readdirSync(second).sort(), [...FILES].sort());
-  for (const name of FILES) {
-    const text = readFileSync(join(first, name), 'utf8');
-    assert.ok(readFileSync(join(second, name)).equals(Buffer.from(text)), name);
+  assert.deepEqual(listed(first).sort(), [...ALL].sort());
+  assert.deepEqual(listed(second).sort(), [...ALL].sort());
+  for (const name of ALL) {
+    const bytes = readFileSync(join(first, name));
+    assert.ok(readFileSync(join(second, name)).equals(bytes), name);
+    if (/\.(png|ico)$/.test(name)) continue;
+    const text = bytes.toString('utf8');
     assert.ok(!text.includes(DESIGN) && !text.includes(tmpdir()), name);
     assert.doesNotMatch(text, /\b(19|20)\d\d-\d\d-\d\d|GMT|UTC/, name);
   }
 });
 
 test('the web theme: Givre by default, Poudreuse by data-theme, dark by the device or by data-scheme', async () => {
-  const css = (await outputs(TOKENS)).get('schuss-theme.css');
+  const css = BUILT.get('schuss-theme.css');
   // The structure of the file, with one colour per palette.
   const skeleton = css.split('\n').filter((line) => !/^\s+--schuss-(?!accent:|font|touch)/.test(line));
   assert.deepEqual(skeleton, [
@@ -167,7 +175,7 @@ test('the web theme: Givre by default, Poudreuse by data-theme, dark by the devi
 });
 
 test('the web theme gives the root the palette of its theme and scheme, in all 32 cases', async () => {
-  const sheet = rules((await outputs(TOKENS)).get('schuss-theme.css'));
+  const sheet = rules(BUILT.get('schuss-theme.css'));
   const kebab = (name) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
   let cases = 0;
   for (const device of ['light', 'dark']) {
@@ -194,7 +202,7 @@ test('the web theme gives the root the palette of its theme and scheme, in all 3
 });
 
 test('every colour of every palette is in SwiftUI and Compose, with its value in tokens.json', async () => {
-  const files = await outputs(TOKENS);
+  const files = BUILT;
   const channels = (hex) => [1, 3, 5].map((at) => (Number.parseInt(hex.slice(at, at + 2), 16) / 255).toFixed(3));
   const platforms = [
     // Swift takes no comma after the last argument.
@@ -223,7 +231,7 @@ test('every colour of every palette is in SwiftUI and Compose, with its value in
 });
 
 test('each palette of SwiftUI and Compose takes its own colours and those of its scheme', async () => {
-  const files = await outputs(TOKENS);
+  const files = BUILT;
   const swift = files.get('SchussTokens.swift');
   const kotlin = files.get('SchussTokens.kt');
   // Every palette, from its first line to the line after its last colour.
@@ -261,7 +269,7 @@ test('each palette of SwiftUI and Compose takes its own colours and those of its
 test('the apps name the tokens SchussTokens, apart from the theme of their own interface', async () => {
   // A Compose app calls its theme function SchussTheme, as MaterialTheme; the generated tokens
   // keep the same name on both platforms, and each file is named after what it declares.
-  const files = await outputs(TOKENS);
+  const files = BUILT;
   assert.ok(files.get('SchussTokens.swift').includes('\n/// The tokens of the identity. Givre is the default theme.\npublic enum SchussTokens {\n'));
   assert.ok(files.get('SchussTokens.kt').includes('\n/** The tokens of the identity. Givre is the default theme. */\nobject SchussTokens {\n'));
   for (const text of files.values()) assert.doesNotMatch(text, /SchussTheme/);
@@ -270,7 +278,7 @@ test('the apps name the tokens SchussTokens, apart from the theme of their own i
 test('the Compose tokens are in the package of the app, under its identifier', async () => {
   // The identifier of the app on iOS and Android, chosen by the user on 16 December 2026
   // (docs/cadrage.md).
-  const kotlin = (await outputs(TOKENS)).get('SchussTokens.kt');
+  const kotlin = BUILT.get('SchussTokens.kt');
   const lines = kotlin.split('\n');
   assert.deepEqual(lines.slice(1, 4), ['', 'package io.github.quentingimenez.schuss.design', '']);
   assert.equal(lines.filter((line) => line.startsWith('package ')).length, 1);
@@ -278,7 +286,7 @@ test('the Compose tokens are in the package of the app, under its identifier', a
 
 test('a SwiftUI app can make a palette of its own: SchussPalette has a public init', async () => {
   // The memberwise init of a public struct is internal to its module.
-  const swift = (await outputs(TOKENS)).get('SchussTokens.swift');
+  const swift = BUILT.get('SchussTokens.swift');
   const names = palette('givre', 'light').map(([name]) => name);
   const init = [
     '    public init(',
@@ -295,7 +303,7 @@ test('the fonts and the touch target are constants of every platform', async () 
   // with the 8 of variant A2, not built yet, and Atkinson Hyperlegible Mono until it is; all under
   // the SIL Open Font License 1.1. The apps carry the fonts and name the first; the web falls back
   // on the next ones, then on the fonts of the device, a monospace one for the figures.
-  const files = await outputs(TOKENS);
+  const files = BUILT;
   const constants = {
     'schuss-theme.css': [
       '  --schuss-font-text: "Archivo", system-ui, sans-serif;',
@@ -375,7 +383,7 @@ test('the type scale, the spacing and the radii are constants of every platform'
   // design/directions.html: the question of a screen in Archivo 800 at width 75 % (Givre), 36 pt
   // with a line height of 1.02 and a tracking of -0.005 em; the names on the map at 11.5 pt; the
   // margin of a screen, 20 pt; the pill, rounded all the way.
-  const files = await outputs(TOKENS);
+  const files = BUILT;
   const css = files.get('schuss-theme.css');
   const root = css.slice(css.indexOf(':root {'), css.indexOf('}'));
   // The sizes of the web are in rem, 16 px each, so that they follow the text size of the browser.
@@ -451,7 +459,7 @@ test('the type scale, the spacing and the radii are constants of every platform'
 test('every role in the figures font has tabular figures on every platform, and no other role', async () => {
   // A figure that changes (a speed, a time) keeps its width: font-variant-numeric on the web,
   // .monospacedDigit() in SwiftUI, the tnum feature in Compose.
-  const files = await outputs(TOKENS);
+  const files = BUILT;
   const roles = Object.keys(TOKENS.type).filter((key) => !key.startsWith('$'));
   const figures = roles.filter((role) => TOKENS.type[role].$value.fontFamily === '{font.digits}');
   assert.deepEqual(figures, ['display', 'figure', 'bodyFigure']);
@@ -469,7 +477,7 @@ test('every role scales with a text style of iOS, a larger role with a style as 
   // Apple, Human Interface Guidelines, "Typography", the sizes of iOS at the default (Large) text
   // size: Font.custom(_:size:relativeTo:) scales a role with the style that it names.
   const APPLE = { largeTitle: 34, title: 28, title2: 22, title3: 20, headline: 17, body: 17, callout: 16, subheadline: 15, footnote: 13, caption: 12, caption2: 11 };
-  const swift = (await outputs(TOKENS)).get('SchussTokens.swift');
+  const swift = BUILT.get('SchussTokens.swift');
   const roles = [...swift.matchAll(/\n {4}public static let type\w+ = SchussTextStyle\(family: "[^"]+", size: ([\d.]+), relativeTo: \.(\w+),/g)].map(([, size, style]) => [Number(size), style]);
   assert.equal(roles.length, 12);
   for (const [size, style] of roles) assert.ok(Object.hasOwn(APPLE, style), `${size}: ${style}`);
@@ -482,7 +490,7 @@ test('every role scales with a text style of iOS, a larger role with a style as 
 
 test('the colour roles of the contract keep their names (design/README.md)', async () => {
   const roles = 'bg card text text2 line accent onAccent pill onPill banner2 mapBase mapLo mapHi contour contourIdx label halo clabel lift poiBg poiFg runGreen runBlue runRed runBlack runCasing runCasingBlack sosBg sosText bannerBg bannerText';
-  const swift = (await outputs(TOKENS)).get('SchussTokens.swift');
+  const swift = BUILT.get('SchussTokens.swift');
   const fields = swift.slice(swift.indexOf('public struct SchussPalette'), swift.indexOf('public init(')).match(/public let \w+/g);
   assert.deepEqual(fields.map((field) => field.slice(11)), roles.split(' '));
 });
@@ -564,8 +572,12 @@ test('--check passes on a fresh build, and names each stale, missing and extra f
         'Run `npm --prefix design run build`.',
     ],
   });
+  // A dist/ that is missing: every file is, the themes then the marks.
   const none = join(dir, 'none');
-  assert.equal((await run(['--check', none])).out[0].split('\n').slice(1, 4).join(), FILES.map((name) => `${name}: missing`).join());
+  assert.deepEqual(await run(['--check', none]), {
+    code: 1,
+    out: [`error: ${none} is not what the build writes:\n${ALL.map((name) => `${name}: missing\n`).join('')}Run \`npm --prefix design run build\`.`],
+  });
 });
 
 test('the build writes into design/dist/ by default, where the apps read it', () => {
@@ -577,33 +589,25 @@ test('--check reads the committed dist/ by default', async () => {
   assert.deepEqual(await run(['--check']), { code: 0, out: [`${dist} is what the build writes`] });
 });
 
-test('the command line refuses an argument it does not know, with its usage, and writes nothing', () => {
+test('the command line exits with the code of main, and refuses an argument it does not know', async () => {
+  // One run of the command line: it exits with the code that main returns, its message on
+  // stderr. Then main itself with each other argument: in a directory of its own, each writes
+  // nothing there. "--check passes on a fresh build" gives main's code and message of a check.
+  const cwd = temporary();
+  const result = spawnSync(process.execPath, [BUILD, '--chek'], { cwd, encoding: 'utf8' });
+  assert.deepEqual([result.status, result.stdout, result.stderr, readdirSync(cwd)], [64, '', '--chek: not an argument of the build\nusage: node build.mjs [--check] [dir]\n', []]);
   for (const [args, wrong] of [
-    [['--chek'], '--chek'],
     [['-c'], '-c'],
     [['--check', '--x'], '--x'],
     [['a', 'b'], 'b'],
     [['--check', 'a', 'b'], 'b'],
     [['dir', '--check'], '--check'],
   ]) {
-    const cwd = temporary();
-    const result = spawnSync(process.execPath, [BUILD, ...args], { cwd, encoding: 'utf8' });
-    assert.deepEqual(
-      [result.status, result.stdout, result.stderr, readdirSync(cwd)],
-      [64, '', `${wrong}: not an argument of the build\nusage: node build.mjs [--check] [dir]\n`, []],
-      args.join(' '),
-    );
+    const dir = temporary();
+    const named = args.map((arg) => (arg.startsWith('-') ? arg : join(dir, arg)));
+    const out = await run(named);
+    assert.deepEqual([out.code, out.out.length, readdirSync(dir)], [64, 1, []], args.join(' '));
+    assert.equal(out.out[0], `error: ${wrong.startsWith('-') ? wrong : join(dir, wrong)}: not an argument of the build\nusage: node build.mjs [--check] [dir]`, args.join(' '));
   }
 });
 
-test('the command line exits with the verdict of the check', () => {
-  const none = join(temporary(), 'none');
-  const result = spawnSync(process.execPath, [BUILD, '--check', none], { encoding: 'utf8' });
-  assert.equal(result.status, 1);
-  assert.equal(result.stdout, '');
-  assert.equal(
-    result.stderr,
-    `${none} is not what the build writes:\n${FILES.map((name) => `${name}: missing\n`).join('')}` +
-      'Run `npm --prefix design run build`.\n',
-  );
-});

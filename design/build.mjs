@@ -1,14 +1,15 @@
 // Generates dist/ from tokens.json with Style Dictionary: the CSS custom properties of the web,
 // SchussTokens.swift for SwiftUI and SchussTokens.kt for Compose. Each palette, a theme in a
 // scheme, holds its own colours and the shared colours of its scheme (runs, rescue, banner).
+// The logo, the app icons and the pictograms come from marks.mjs, into dist/ as well.
 //
 //   node build.mjs [dir]           writes the themes into dir, dist/ by default
 //   node build.mjs --check [dir]   compares dir with what the build writes, byte for byte
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import StyleDictionary from 'style-dictionary';
+import { marks } from './marks.mjs';
 
 export const DIST = fileURLToPath(new URL('dist', import.meta.url));
 const TOKENS = new URL('tokens.json', import.meta.url);
@@ -255,6 +256,8 @@ const FILES = [
 // UTF-8.
 // Stryker disable next-line StringLiteral: equivalent, JSON.parse decodes a Buffer as UTF-8 too
 export async function outputs(tokens = JSON.parse(readFileSync(TOKENS, 'utf8'))) {
+  // Loaded here: the command line refuses its arguments without it.
+  const { default: StyleDictionary } = await import('style-dictionary');
   const dictionary = new StyleDictionary({
     tokens: structuredClone(tokens),
     log: { verbosity: 'silent' },
@@ -273,14 +276,25 @@ export async function outputs(tokens = JSON.parse(readFileSync(TOKENS, 'utf8')))
   return files;
 }
 
+// Every file that the build writes, name → a function that makes it: the themes, then the marks.
+// Like the marks, the themes of tokens.json are made once.
+let themes;
+const everything = async () => new Map([...[...(await (themes ??= outputs()))].map(([name, text]) => [name, () => text]), ...marks()]);
+
+// The files under `dir`, by their path from it with slashes.
+const listed = (dir) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join('/'));
+
 // What differs between `dir` and what the build writes, one line per file.
 async function stale(dir) {
-  const files = await outputs();
-  const found = existsSync(dir) ? readdirSync(dir) : [];
+  const files = await everything();
+  const found = existsSync(dir) ? listed(dir) : [];
   const problems = [];
-  for (const [name, text] of files) {
+  for (const [name, make] of files) {
     if (!found.includes(name)) problems.push(`${name}: missing`);
-    else if (!readFileSync(join(dir, name)).equals(Buffer.from(text))) problems.push(`${name}: not what the build writes`);
+    else if (!readFileSync(join(dir, name)).equals(Buffer.from(await make()))) problems.push(`${name}: not what the build writes`);
   }
   for (const name of found.filter((name) => !files.has(name)).sort()) problems.push(`${name}: not written by the build`);
   return problems;
@@ -298,8 +312,10 @@ export async function main(args, { log = console.log, error = console.error } = 
   }
   const dir = rest[0] ?? DIST;
   if (!check) {
-    mkdirSync(dir, { recursive: true });
-    for (const [name, text] of await outputs()) writeFileSync(join(dir, name), text);
+    for (const [name, make] of await everything()) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), await make());
+    }
     log(`wrote ${dir}`);
     return 0;
   }

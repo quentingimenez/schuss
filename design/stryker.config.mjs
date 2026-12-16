@@ -1,8 +1,10 @@
-// Mutation testing of the JavaScript of the design lane: the colour maths, the gate and the build.
+// Mutation testing of the JavaScript of the design lane: the colour maths, the gate, the build and
+// the marks.
 // node:test has no Stryker runner: the command runner runs the whole suite for each mutant, in one
-// process (--test-isolation=none). It leaves out the test that compares the committed dist/ with
-// the build: any change to what the build writes fails it, so it would hide the mutants that no
-// test of meaning kills. The CI runs it in design-tests, and design-dist compares dist/ too.
+// process (--test-isolation=none), so that the marks are drawn once for all the test files. It
+// leaves out the test that compares the committed dist/ with the build: any change to what the
+// build writes fails it, so it would hide the mutants that no test of meaning kills. The CI runs
+// it in design-tests, and design-dist compares dist/ too.
 export default {
   mutate: ['*.mjs', '!stryker.config.mjs'],
   testRunner: 'command',
