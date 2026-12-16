@@ -1,25 +1,41 @@
 // The bundle format (contracts/bundle.schema.json), read by the reference reader of the tests,
-// against the corpus that the core reads as well (fixtures/minimal/cases.json).
+// against the expanded corpus that the core reads as well (fixtures/minimal/corpus.jsonl).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BASE, CORPUS, SCHEMA, cases, classify, compile } from './lib/bundle.mjs';
+import {
+  BASE,
+  BASE_TEXT,
+  CORPUS,
+  EXPANDED_PATH,
+  SCHEMA,
+  cases,
+  classify,
+  compile,
+  readExpanded,
+  readText,
+  render,
+} from './lib/bundle.mjs';
 
 const validate = compile(SCHEMA);
-const ALL = cases(BASE, CORPUS);
+const ALL = readExpanded();
 
 function check(group) {
   const selected = ALL.filter((item) => item.group === group);
   assert.ok(selected.length > 0, `no ${group} case`);
-  for (const { name, text, expected } of selected) {
-    const { reason, ...result } = classify(text, validate);
+  for (const { name, bytes, expected } of selected) {
+    const { reason, ...result } = classify(bytes, validate);
     assert.deepEqual(result, expected, `${name}: ${reason ?? 'read'}`);
   }
 }
 
+test('the expanded corpus is up to date with cases.json (npm run fixtures)', () => {
+  assert.equal(readText(EXPANDED_PATH), render(cases(BASE, BASE_TEXT, CORPUS)));
+});
+
 test('the minimal bundle is valid', () => {
-  assert.deepEqual(classify(JSON.stringify(BASE), validate), { ok: true });
+  assert.deepEqual(classify(Buffer.from(BASE_TEXT), validate), { ok: true });
 });
 
 test('every valid case of the corpus reads', () => check('valid'));
@@ -30,8 +46,8 @@ test('a version the reader does not know is refused before anything else', () =>
 
 test('every rule between fields refuses its case, which the schema alone accepts', () => {
   check('inconsistent');
-  for (const { name, text } of ALL.filter((item) => item.group === 'inconsistent')) {
-    assert.ok(validate(JSON.parse(text)), name);
+  for (const { name, bytes } of ALL.filter((item) => item.group === 'inconsistent')) {
+    assert.ok(validate(JSON.parse(bytes)), name);
   }
 });
 

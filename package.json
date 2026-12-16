@@ -11,7 +11,8 @@
     "prepare": "husky",
     "test:ci": "node --test scripts/ci/tests/*.test.mjs",
     "test:repo": "node --test scripts/ci/tests/*.test.mjs scripts/tests/*.test.mjs",
-    "test:mutation": "stryker run"
+    "test:mutation": "stryker run",
+    "fixtures": "node scripts/tests/expand-corpus.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "21.3.0",

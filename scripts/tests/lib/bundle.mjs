@@ -1,27 +1,30 @@
-// The reference reader of the bundle format, in JavaScript. The core's `open_bundle` must read
-// every case of fixtures/minimal/cases.json the same way (contracts/README.md).
+// The reference reader of the bundle format, in JavaScript, and the case corpus it is checked
+// against. The core's `open_bundle` must read every case of fixtures/minimal/corpus.jsonl the
+// same way (contracts/README.md).
 
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 
-import { applyPatch, parseStrict } from './json.mjs';
+import { applyPatch, parseStrict, readContractJson } from './json.mjs';
 
-const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+const ROOT = new URL('../../../', import.meta.url);
 
-export function readJson(path) {
-  return parseStrict(readFileSync(ROOT + path, 'utf8'));
-}
+export const readText = (path) => readFileSync(new URL(path, ROOT), 'utf8');
+export const readJson = (path) => parseStrict(readText(path));
 
 export const SCHEMA = readJson('contracts/bundle.schema.json');
 export const CORPUS = readJson('fixtures/minimal/cases.json');
-export const BASE = readJson(`fixtures/minimal/${CORPUS.base}`);
+export const BASE_TEXT = readText(`fixtures/minimal/${CORPUS.base}`);
+export const BASE = parseStrict(BASE_TEXT);
+export const EXPANDED_PATH = 'fixtures/minimal/corpus.jsonl';
 
 const FORMAT = 'schuss.bundle';
 const VERSION = 1;
 const U32_MAX = 4294967295;
+// An integer as the contract writes it: digits only, no fraction, no exponent, no -0.
+const INTEGER = /^(0|-?[1-9]\d*)$/;
 
 // Strict for the real schema: an unknown keyword or format is an error, not a silent pass.
 export function compile(schema, { strict = true } = {}) {
@@ -32,28 +35,57 @@ export function compile(schema, { strict = true } = {}) {
 
 const malformed = (reason) => ({ error: 'Malformed', reason });
 
-// Reads the text of a bundle file in the order the core does: JSON, then the format and its
-// version, then the schema, then the rules between fields.
-export function classify(text, validate) {
-  let data;
+// Step 1 of the reading: the bytes as JSON, or the reason they are not.
+export function read(bytes) {
   try {
-    data = parseStrict(text);
+    return readContractJson(bytes);
   } catch (error) {
-    return malformed(error.message);
+    return { error: error.message };
   }
+}
+
+// Reads a bundle file in the order of contracts/README.md: JSON, the format, its version, the
+// schema, then the rules between fields. `validate` is the compiled schema.
+export function classify(bytes, validate) {
+  return judge(read(bytes), validate);
+}
+
+// The rest of the reading, from what `read` gave.
+export function judge({ value: data, numbers, error }, validate) {
+  if (error !== undefined) return malformed(error);
   if (data === null || typeof data !== 'object' || Array.isArray(data) || data.format !== FORMAT) {
     return malformed('not a Schuss bundle');
   }
-  const version = data.format_version;
-  if (!Number.isInteger(version) || version < 0 || version > U32_MAX) {
-    return malformed('format_version is not an integer from 0 to 4294967295');
+  const version = numbers.get('/format_version') ?? '';
+  if (!/^(0|[1-9]\d*)$/.test(version) || Number(version) > U32_MAX) {
+    return malformed('format_version is not an integer from 0 to 4294967295, written with digits only');
   }
-  if (version !== VERSION) return { error: 'UnsupportedVersion', found: version };
+  if (Number(version) !== VERSION) return { error: 'UnsupportedVersion', found: Number(version) };
   if (!validate(data)) {
     return malformed(validate.errors.map((error) => `${error.instancePath} ${error.message}`).join('; '));
   }
+  for (const pointer of integers(validate.schema, validate.schema, data, '')) {
+    if (!INTEGER.test(numbers.get(pointer))) return malformed(`${pointer} is an integer written ${numbers.get(pointer)}`);
+  }
   const reason = inconsistency(data);
   return reason === null ? { ok: true } : { error: 'Inconsistent', reason };
+}
+
+// The JSON pointers of `data` where `schema` asks for an integer.
+function* integers(root, schema, data, pointer) {
+  if (schema.$ref) yield* integers(root, root.$defs[schema.$ref.split('/').at(-1)], data, pointer);
+  if ([schema.type].flat().includes('integer') && typeof data === 'number') yield pointer;
+  for (const alternative of schema.anyOf ?? []) yield* integers(root, alternative, data, pointer);
+  if (Array.isArray(data)) {
+    for (const [i, item] of data.entries()) {
+      const child = schema.prefixItems?.[i] ?? schema.items;
+      if (child) yield* integers(root, child, item, `${pointer}/${i}`);
+    }
+  } else if (data !== null && typeof data === 'object') {
+    for (const [key, child] of Object.entries(schema.properties ?? {})) {
+      if (Object.hasOwn(data, key)) yield* integers(root, child, data[key], `${pointer}/${key}`);
+    }
+  }
 }
 
 const samePosition = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
@@ -103,43 +135,85 @@ export function inconsistency(bundle) {
   return null;
 }
 
-const OK = { ok: true };
-const MALFORMED = { error: 'Malformed' };
-const INCONSISTENT = { error: 'Inconsistent' };
+const EXPECTED = {
+  ok: { ok: true },
+  Malformed: { error: 'Malformed' },
+  Inconsistent: { error: 'Inconsistent' },
+};
+const GROUP = { ok: 'valid', Malformed: 'malformed', Inconsistent: 'inconsistent' };
 
-// Every case of a corpus: { group, name, text, expected }, `expected` without a reason.
-export function cases(base, corpus) {
+// Applies text edits to the base file: each `replace` must occur exactly `count` times (1 by
+// default), so that a typo fails instead of testing nothing.
+function edit(text, edits) {
+  return edits.reduce((result, { replace, with: by, count = 1 }) => {
+    const found = result.split(replace).length - 1;
+    if (found !== count) throw new Error(`${JSON.stringify(replace)} occurs ${found} times, not ${count}`);
+    return result.replaceAll(replace, by);
+  }, text);
+}
+
+// Every case of a corpus: { group, name, expected, bytes }, `expected` without a reason.
+export function cases(base, baseText, corpus) {
   const all = [];
-  const push = (group, name, expected, document) =>
-    all.push({ group, name, expected, text: JSON.stringify(document) });
+  const text = (group, name, expected, value) => all.push({ group, name, expected, bytes: Buffer.from(value) });
+  const json = (group, name, expected, document) => text(group, name, expected, JSON.stringify(document));
   const replace = (path, value) => applyPatch(base, [{ op: 'replace', path, value }]);
 
   for (const [path, values] of Object.entries(corpus.valid)) {
-    for (const value of values) push('valid', `${path} = ${JSON.stringify(value)}`, OK, replace(path, value));
+    for (const value of values) json('valid', `${path} = ${JSON.stringify(value)}`, EXPECTED.ok, replace(path, value));
   }
   for (const [path, values] of Object.entries(corpus.malformed)) {
     for (const value of values) {
-      push('malformed', `${path} = ${JSON.stringify(value)}`, MALFORMED, replace(path, value));
+      json('malformed', `${path} = ${JSON.stringify(value)}`, EXPECTED.Malformed, replace(path, value));
     }
   }
   for (const [path, keys] of Object.entries(corpus.required)) {
     for (const key of keys) {
-      push('malformed', `without ${path}/${key}`, MALFORMED, applyPatch(base, [{ op: 'remove', path: `${path}/${key}` }]));
+      const patch = [{ op: 'remove', path: `${path}/${key}` }];
+      json('malformed', `without ${path}/${key}`, EXPECTED.Malformed, applyPatch(base, patch));
     }
   }
   for (const path of corpus.closed) {
     const patch = [{ op: 'add', path: `${path}/unknown`, value: 0 }];
-    push('malformed', `${path}/unknown added`, MALFORMED, applyPatch(base, patch));
+    json('malformed', `${path}/unknown added`, EXPECTED.Malformed, applyPatch(base, patch));
   }
-  for (const text of corpus.malformed_documents) {
-    all.push({ group: 'malformed', name: JSON.stringify(text), expected: MALFORMED, text });
+  for (const document of corpus.malformed_documents) {
+    text('malformed', JSON.stringify(document), EXPECTED.Malformed, document);
   }
-  for (const { text, patch, found } of corpus.unsupported_versions) {
+  for (const { name, base64 } of corpus.malformed_bytes) {
+    all.push({ group: 'malformed', name, expected: EXPECTED.Malformed, bytes: Buffer.from(base64, 'base64') });
+  }
+  for (const { text: document, patch, found } of corpus.unsupported_versions) {
     const expected = { error: 'UnsupportedVersion', found };
-    if (text === undefined) push('unsupported', `the bundle as version ${found}`, expected, applyPatch(base, patch));
-    else all.push({ group: 'unsupported', name: text, expected, text });
+    if (document === undefined) json('unsupported', `the bundle as version ${found}`, expected, applyPatch(base, patch));
+    else text('unsupported', document.length > 80 ? `${document.slice(0, 77)}...` : document, expected, document);
   }
-  for (const { name, patch } of corpus.inconsistent) push('inconsistent', name, INCONSISTENT, applyPatch(base, patch));
-  for (const { name, patch } of corpus.valid_patches) push('valid', name, OK, applyPatch(base, patch));
+  for (const { name, patch } of corpus.inconsistent) json('inconsistent', name, EXPECTED.Inconsistent, applyPatch(base, patch));
+  for (const { name, patch } of corpus.valid_patches) json('valid', name, EXPECTED.ok, applyPatch(base, patch));
+  for (const { name, edits, expected } of corpus.text_edits) {
+    text(GROUP[expected], name, EXPECTED[expected], edit(baseText, edits));
+  }
   return all;
+}
+
+// The expanded corpus, one case a line: the file the core reads.
+export function render(all) {
+  return all
+    .map(({ group, name, expected, bytes }) => {
+      const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+      const content = Buffer.from(text).equals(bytes) ? { text } : { base64: bytes.toString('base64') };
+      return `${JSON.stringify({ group, name, expected, ...content })}\n`;
+    })
+    .join('');
+}
+
+// The expanded corpus as the core reads it.
+export function readExpanded() {
+  return readText(EXPANDED_PATH)
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      const { group, name, expected, text, base64 } = JSON.parse(line);
+      return { group, name, expected, bytes: text === undefined ? Buffer.from(base64, 'base64') : Buffer.from(text) };
+    });
 }

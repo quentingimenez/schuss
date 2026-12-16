@@ -240,7 +240,9 @@ résiduel. Le mutant est aussi écarté dans l'outil, sans quoi l'étape le comp
 - en Rust, `.cargo/mutants.toml` reçoit une entrée `exclude_re` qui ne décrit que ce mutant,
   avec un commentaire qui renvoie à cette section. Aucune n'existe encore ;
 - pour le schéma du paquet, que `scripts/tests/bundle-schema-mutation.test.mjs` mute contrainte
-  par contrainte, la liste `EQUIVALENT` de ce test reçoit le mutant et sa raison. Elle est vide.
+  par contrainte, la liste `EQUIVALENT` de ce test reçoit le mutant et sa raison. Elle en a
+  cinq : le type de la racine, `format` et `format_version`, que le lecteur vérifie avant le
+  schéma.
 
 - `scripts/ci/gate.mjs:100` (lecture du corps d'une réponse en erreur, `.catch(() => '')`) —
   ArrowFunction `() => undefined` — équivalent : un corps `undefined` est faux comme `''`, et

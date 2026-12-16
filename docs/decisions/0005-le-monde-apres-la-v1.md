@@ -32,9 +32,13 @@ et des traductions sans changer les formats.
 
 ## Conséquences
 
-- Les contrats v0 suivent ces règles, et leurs tests le vérifient. Le paquet de base du corpus
+- Les contrats suivent ces règles, et leurs tests le vérifient. Le paquet de base du corpus
   du format ([`fixtures/minimal/`](../../fixtures/minimal/README.md)) est une station imaginaire
   d'Argentine : à l'ouest de Greenwich, au sud de l'équateur, avec le 911. Ses cas valides
   couvrent les trois conventions de difficulté, plusieurs pays, numéros d'urgence et fuseaux.
 - L'extension demandera une recherche des sources de chaque pays (licences, relief, bulletins
   d'avalanche), à faire après la v1.
+- Un domaine à cheval sur deux pays (les Portes du Soleil, la Voie lactée) a dans son paquet un
+  seul pays, un seul numéro d'urgence et une seule convention : ceux de la station qui donne son
+  nom au paquet. En Europe, le 112 et la convention européenne valent des deux côtés. Hors
+  d'Europe, la question se reposera avec les premiers domaines concernés.

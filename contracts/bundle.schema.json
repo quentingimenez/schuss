@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:schuss:contract:bundle:1",
   "title": "Schuss resort bundle, format 1",
-  "description": "The data of one ski resort, written by the pipeline and read by the core (contracts/README.md). Positions are WGS 84 [longitude, latitude, elevation]; quantities are SI (metres, seconds). Every property is always present, null when unknown. Nothing is specific to one country (decision 0005).",
+  "description": "The data of one ski resort, written by the pipeline and read by the core (contracts/README.md). Positions are WGS 84 [longitude, latitude, elevation]; quantities are SI (metres, seconds). Every property is always present, null when unknown. An integer is written with digits only. Nothing is specific to one country (decision 0005).",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "format_version", "generated_at", "license", "attribution", "resort", "nodes", "runs", "lifts", "pois", "tiles"],
@@ -12,15 +12,19 @@
       "description": "Raised by one at every change that a reader of the previous version would refuse, additions included. A reader checks format and format_version before anything else.",
       "const": 1
     },
-    "generated_at": { "type": "string", "format": "date-time" },
+    "generated_at": {
+      "description": "RFC 3339 date and time, with a T and a Z or an offset in hours and minutes; the day exists.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+    },
     "license": {
       "description": "SPDX identifier of the data licence: bundles derive from OpenStreetMap.",
       "const": "ODbL-1.0"
     },
     "attribution": {
       "description": "The credit line the apps show on the map, as is.",
-      "type": "string",
-      "minLength": 1
+      "$ref": "#/$defs/text"
     },
     "resort": { "$ref": "#/$defs/resort" },
     "nodes": {
@@ -38,20 +42,23 @@
   },
   "$defs": {
     "id": {
-      "description": "A stable identifier, unique within its list, safe as a file name. The pipeline derives it from the source (OpenSkiMap or OpenStreetMap ids).",
+      "description": "A stable identifier, unique within its list: lowercase letters and digits, separated by one dot, underscore or hyphen. The pipeline derives it from the source (OpenSkiMap or OpenStreetMap ids).",
       "type": "string",
-      "pattern": "^[a-z0-9]+([._:-][a-z0-9]+)*$",
+      "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
       "maxLength": 128
+    },
+    "text": {
+      "description": "A text shown as is: no space at either end, no control character.",
+      "type": "string",
+      "pattern": "^[^\\s\\p{Cc}]([^\\p{Cc}]*[^\\s\\p{Cc}])?$"
     },
     "name": {
       "description": "A name as the source gives it, in the local language. Null when the source has none.",
-      "type": ["string", "null"],
-      "minLength": 1
+      "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }]
     },
     "ref": {
       "description": "The number or code on the resort's signs. Null when there is none.",
-      "type": ["string", "null"],
-      "minLength": 1
+      "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }]
     },
     "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
     "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
@@ -76,8 +83,7 @@
     },
     "opening_hours": {
       "description": "OpenStreetMap opening_hours syntax, as the source gives it. Null when unknown.",
-      "type": ["string", "null"],
-      "minLength": 1
+      "anyOf": [{ "$ref": "#/$defs/text" }, { "type": "null" }]
     },
     "resort": {
       "type": "object",
@@ -85,14 +91,14 @@
       "required": ["id", "name", "country", "timezone", "emergency_number", "difficulty_convention", "bbox", "website"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "name": { "type": "string", "minLength": 1 },
+        "name": { "$ref": "#/$defs/text" },
         "country": {
-          "description": "ISO 3166-1 alpha-2 code of the country.",
+          "description": "ISO 3166-1 alpha-2 code of the country, checked for its syntax only.",
           "type": "string",
           "pattern": "^[A-Z]{2}$"
         },
         "timezone": {
-          "description": "IANA time zone, for opening hours and the last lift.",
+          "description": "IANA time zone, for opening hours and the last lift, checked for its syntax only: a zone the device does not know does not stop the reading.",
           "type": "string",
           "pattern": "^([A-Z][A-Za-z_]*(/[A-Za-z0-9_+-]+)+|UTC)$"
         },
@@ -118,10 +124,9 @@
           "maxItems": 4
         },
         "website": {
-          "description": "The resort's site, http or https only: the apps show it as a link. Null when unknown.",
+          "description": "The resort's site, which the apps show as a link: http or https, a domain name, no user, no port. Null when unknown.",
           "type": ["string", "null"],
-          "format": "uri",
-          "pattern": "^https?://[^\\s/?#]+"
+          "pattern": "^https?://([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}(/([A-Za-z0-9._~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})*)*(\\?([A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?(#([A-Za-z0-9._~!$&'()*+,;=:@/?-]|%[0-9A-Fa-f]{2})*)?$"
         }
       }
     },
@@ -149,7 +154,7 @@
       }
     },
     "run": {
-      "description": "A piste. Its segments go in the direction of travel and may branch and join: a downhill run goes down, a connection may climb a little. The other kinds are on the map, outside the graph (docs/specs/connexite.md).",
+      "description": "A piste. Its segments go in the direction of travel and may branch and join: a downhill run goes down, a connection may climb a little. The other kinds are on the map, outside the routing graph.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "name", "ref", "kind", "difficulty", "segments"],
@@ -184,7 +189,12 @@
         "to": { "$ref": "#/$defs/id" },
         "line": { "$ref": "#/$defs/line" },
         "allows_descent": { "description": "True when skiers may also ride it down.", "type": "boolean" },
-        "occupancy": { "description": "Seats per chair or cabin. Null when unknown.", "type": ["integer", "null"], "minimum": 1 },
+        "occupancy": {
+          "description": "Seats per chair or cabin. Null when unknown.",
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 500
+        },
         "duration_s": {
           "description": "Time of one ride, in seconds. Null when unknown.",
           "type": ["number", "null"],
@@ -222,7 +232,7 @@
       "required": ["path", "bytes", "sha256", "min_zoom", "max_zoom"],
       "properties": {
         "path": { "description": "Relative to the bundle file.", "type": "string", "pattern": "^[a-z0-9._-]+\\.pmtiles$" },
-        "bytes": { "type": "integer", "minimum": 1 },
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "min_zoom": { "type": "integer", "minimum": 0, "maximum": 22 },
         "max_zoom": { "type": "integer", "minimum": 0, "maximum": 22 }

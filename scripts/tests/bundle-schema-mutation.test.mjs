@@ -1,14 +1,23 @@
 // The schema is the product here, so its tests are measured like code. Each mutant removes one
-// constraint of contracts/bundle.schema.json; some case of fixtures/minimal/cases.json must then
-// change verdict. A mutant that no case kills is a constraint that nothing tests.
+// constraint of contracts/bundle.schema.json; some case of fixtures/minimal/corpus.jsonl must then
+// change verdict. A mutant that no case kills is a constraint that nothing tests. The cases are
+// read in full, as the core reads them: the schema also says which numbers are integers.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BASE, CORPUS, SCHEMA, cases, compile } from './lib/bundle.mjs';
+import { SCHEMA, compile, judge, read, readExpanded } from './lib/bundle.mjs';
 
-// Mutants that no input can tell from the schema, by path, with the reason.
-const EQUIVALENT = new Map([]);
+// Mutants that no input can tell from the schema, by name, with the reason. The reader checks
+// these before the schema (contracts/README.md, steps 1 to 3); the schema keeps them for the
+// tools that validate a bundle with it alone.
+const EQUIVALENT = new Map([
+  ['(root): no type', 'step 1 refuses what is not an object'],
+  ['(root): required without "format"', 'step 1 refuses a bundle without format'],
+  ['(root): required without "format_version"', 'step 2 refuses a bundle without format_version'],
+  ['properties/format: no const', 'step 1 refuses another format'],
+  ['properties/format_version: no const', 'step 3 reads another version as UnsupportedVersion'],
+]);
 
 // Keywords whose removal loosens the schema.
 const REMOVABLE = [
@@ -72,27 +81,31 @@ function* mutants(schema) {
   yield* walk(schema, []);
 }
 
-// What the schema alone must say of each case: the rules between fields come after it.
-const DOCUMENTS = cases(BASE, CORPUS).flatMap(({ text, expected }) => {
-  let document;
+// Each case of the expanded corpus, read once: the schema only changes what follows the reading.
+const CASES = readExpanded().map(({ name, bytes, expected }) => ({ name, read: read(bytes), expected }));
+// The verdict of the reader, without its reason. A mutant can let through what the rules between
+// fields cannot read: the reader then crashes, which is a verdict of its own.
+function verdict(input, validate) {
   try {
-    document = JSON.parse(text);
-  } catch {
-    return [];
+    const { reason, ...rest } = judge(input, validate);
+    return JSON.stringify(rest);
+  } catch (error) {
+    return `crash: ${error.message}`;
   }
-  return [{ document, accepted: expected.ok === true || expected.error === 'Inconsistent' }];
-});
+}
 
 const ALL = [...mutants(SCHEMA)];
 
 test('every constraint of the bundle schema is needed by a case of the corpus', () => {
   // Without this, a wrong schema would make every mutant look killed.
   const original = compile(SCHEMA);
-  for (const { document, accepted } of DOCUMENTS) assert.equal(original(document), accepted);
+  for (const { name, read: input, expected } of CASES) {
+    assert.equal(verdict(input, original), JSON.stringify(expected), name);
+  }
 
   const survivors = ALL.filter(({ schema }) => {
     const validate = compile(schema, { strict: false });
-    return DOCUMENTS.every(({ document, accepted }) => validate(document) === accepted);
+    return CASES.every(({ read: input, expected }) => verdict(input, validate) === JSON.stringify(expected));
   }).map(({ name }) => name);
 
   assert.deepEqual(
@@ -102,9 +115,20 @@ test('every constraint of the bundle schema is needed by a case of the corpus', 
   for (const name of EQUIVALENT.keys()) assert.ok(survivors.includes(name), `${name} is no longer equivalent`);
 });
 
-test('the mutants cover every kind of constraint the schema uses', () => {
+// Keys that say nothing about what the schema accepts.
+const ANNOTATIONS = ['$schema', '$id', 'title', 'description'];
+
+test('the mutants reach every keyword of the schema', () => {
+  const known = new Set([...REMOVABLE, ...LISTS, ...CHILDREN, ...SUBSCHEMAS, ...SUBSCHEMA_LISTS, ...ANNOTATIONS]);
+  const walk = (node, path) => {
+    for (const key of Object.keys(node)) assert.ok(known.has(key), `${path || '(root)'}: ${key} is never mutated`);
+    for (const key of CHILDREN) {
+      for (const [name, child] of Object.entries(node[key] ?? {})) walk(child, `${path}/${key}/${name}`);
+    }
+    for (const key of SUBSCHEMAS) if (node[key] && typeof node[key] === 'object') walk(node[key], `${path}/${key}`);
+    for (const key of SUBSCHEMA_LISTS) for (const [i, child] of (node[key] ?? []).entries()) walk(child, `${path}/${key}/${i}`);
+  };
+  walk(SCHEMA, '');
   const kinds = new Set(ALL.map(({ kind }) => kind));
-  for (const kind of [...REMOVABLE.map((key) => `no ${key}`), 'required', 'enum', 'type', 'anyOf']) {
-    assert.ok(kinds.has(kind), kind);
-  }
+  for (const kind of ['required', 'enum', 'type', 'anyOf', 'no pattern', 'no maximum', 'no $ref']) assert.ok(kinds.has(kind), kind);
 });
