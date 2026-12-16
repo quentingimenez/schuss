@@ -27,7 +27,9 @@ test('package.json declares every package that the JavaScript of the lane import
       .map((name) => readFileSync(new URL(`../${dir}${name}`, import.meta.url), 'utf8')),
   );
   const specifiers = sources.flatMap((text) =>
-    [...text.matchAll(/\bfrom\s+'([^']+)'|\bimport\s*\(\s*'([^']+)'\s*\)|^import\s+'([^']+)'/gm)].map((match) => match.slice(1).find(Boolean)),
+    // A static import or export, a dynamic import, or an import for its effects alone, with the
+    // name of the module in single or double quotes. A comment is read too: it can only add.
+    [...text.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|^import\s+)(['"])(.+?)\1/gm)].map((match) => match[2]),
   );
   const packages = specifiers
     .filter((specifier) => !/^(\.|\/|node:)/.test(specifier))
