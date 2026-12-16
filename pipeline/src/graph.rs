@@ -44,17 +44,23 @@ pub(crate) fn build(
         .zip(cuts(runs, lifts))
         .map(|(line, cuts)| split(line, cuts))
         .collect();
-    let mut ends = Vec::new();
+    // The ends of the pieces, and the first and last of them on each run and lift.
+    let (mut ends, mut lines) = (Vec::new(), Vec::new());
     for pieces in &pieces {
+        lines.push((ends.len(), ends.len() + pieces.len()));
         ends.push(pieces[0][0]);
         ends.extend(pieces.iter().map(|piece| piece[piece.len() - 1]));
     }
-    ends.extend(
-        lifts
-            .iter()
-            .flat_map(|line| [line[0], line[line.len() - 1]]),
-    );
-    let (nodes, positions) = merge(&ends);
+    for line in lifts {
+        lines.push((ends.len(), ends.len() + 1));
+        ends.extend([line[0], line[line.len() - 1]]);
+    }
+    // A run or a lift longer than the tolerance keeps its two ends apart, whatever lies between.
+    let apart: Vec<_> = lines
+        .into_iter()
+        .filter(|&(first, last)| metres(ends[first], ends[last]) > TOLERANCE)
+        .collect();
+    let (nodes, positions) = merge(&ends, &apart);
     let mut nodes = nodes.into_iter();
     let mut node = || nodes.next().unwrap_or_default();
     let runs: Vec<Vec<Edge>> = pieces
@@ -175,10 +181,10 @@ fn split(line: &[Pos], mut cuts: Vec<(usize, f64)>) -> Vec<Vec<Pos>> {
     pieces
 }
 
-/// Merges the ends closer than the tolerance, through any chain of them: the node of each end,
-/// as the index of one of its ends, and the position of each node at that index, the first of
-/// its ends in the order of positions.
-fn merge(ends: &[Pos]) -> (Vec<usize>, Vec<Pos>) {
+/// Merges the ends closer than the tolerance, the closest first, through any chain of them, but
+/// never two ends of a pair of `apart`: the node of each end, as the index of one of its ends, and
+/// the position of each node at that index, the first of its ends in the order of positions.
+fn merge(ends: &[Pos], apart: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
     let mut root: Vec<usize> = (0..ends.len()).collect();
     // A chain from an end to its root has fewer links than there are ends.
     let find = |root: &[usize], mut i: usize| {
@@ -190,12 +196,25 @@ fn merge(ends: &[Pos]) -> (Vec<usize>, Vec<Pos>) {
         }
         i
     };
+    let mut close = Vec::new();
     for i in 0..ends.len() {
         for j in 0..i {
-            if metres(ends[i], ends[j]) <= TOLERANCE {
-                let (one, other) = (find(&root, i), find(&root, j));
-                root[one] = other;
+            let distance = metres(ends[i], ends[j]);
+            if distance <= TOLERANCE {
+                close.push((distance, j, i));
             }
+        }
+    }
+    close.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    for (_, i, j) in close {
+        let (one, other) = (find(&root, i), find(&root, j));
+        let nodes = (one.min(other), one.max(other));
+        let parts = |&(first, last): &(usize, usize)| {
+            let (first, last) = (find(&root, first), find(&root, last));
+            (first.min(last), first.max(last))
+        };
+        if one != other && !apart.iter().map(parts).any(|parts| parts == nodes) {
+            root[one] = other;
         }
     }
     let nodes: Vec<usize> = (0..ends.len()).map(|i| find(&root, i)).collect();

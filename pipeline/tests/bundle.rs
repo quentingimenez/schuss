@@ -336,6 +336,57 @@ fn a_lift_whose_ends_are_one_node_is_left_out() {
     );
 }
 
+/// Degrees on the equator for `metres`, east or north, on the mean radius of the Earth.
+fn degrees(metres: f64) -> f64 {
+    metres / (6_371_008.8 * std::f64::consts::PI / 180.0)
+}
+
+#[test]
+fn a_lift_longer_than_15_metres_keeps_two_nodes_when_ends_between_its_ends_chain_them() {
+    // The start of `r` is 13 m from the bottom of the 25 m lift and 13.9 m from its top, as a
+    // magic carpet of Val Cenis is between its runs: one chain of ends closer than 15 m.
+    let lift = feature(
+        json!({"id": "l", "liftType": "magic_carpet"}),
+        &[[0.0, 0.0, 100.0], [degrees(25.0), 0.0, 102.0]],
+    );
+    let run = feature(
+        json!({"id": "r", "uses": ["downhill"]}),
+        &[
+            [degrees(12.0), degrees(5.0), 100.0],
+            [degrees(12.0), 0.001, 50.0],
+        ],
+    );
+    let (bundle, report) = small(&[run], &[lift]);
+    assert_eq!(report.left_out, Vec::<(String, String)>::new());
+    let lift = &bundle["lifts"][0];
+    assert_ne!(lift["from"], lift["to"]);
+    assert_eq!(bundle["runs"][0]["segments"][0]["from"], lift["from"]);
+}
+
+#[test]
+fn a_run_longer_than_15_metres_keeps_two_nodes_when_ends_between_its_ends_chain_them() {
+    // The start of `b` is 5 m from the middle of the 25 m run `a`, which it cuts there.
+    let a = feature(
+        json!({"id": "a", "uses": ["downhill"]}),
+        &[[0.0, 0.0, 100.0], [degrees(25.0), 0.0, 90.0]],
+    );
+    let b = feature(
+        json!({"id": "b", "uses": ["downhill"]}),
+        &[
+            [degrees(12.0), degrees(5.0), 100.0],
+            [degrees(12.0), 0.001, 50.0],
+        ],
+    );
+    let (bundle, _) = small(&[a, b], &[]);
+    let segments = &bundle["runs"][0]["segments"];
+    assert_eq!(segments.as_array().unwrap().len(), 1);
+    assert_ne!(segments[0]["from"], segments[0]["to"]);
+    assert_eq!(
+        bundle["runs"][1]["segments"][0]["from"],
+        segments[0]["from"]
+    );
+}
+
 #[test]
 fn positions_at_the_limits_of_the_contract_are_kept_and_beyond_them_left_out() {
     let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["nordic"]}), line);
