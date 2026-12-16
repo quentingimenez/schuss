@@ -165,12 +165,12 @@ pub const STAGES: &[Stage] = &[
         command: &["actionlint"],
         offline: None,
     },
-    // npm has no offline audit: with `--offline` the stage still asks the registry, and fails
+    // npm has no offline audit: with `--offline` the script still asks the registry, and fails
     // without the network rather than passing unchecked.
     Stage {
         name: "npm-audit",
         workflow: Workflow::Repo,
-        command: &["npm", "audit", "--audit-level=moderate"],
+        command: &["node", "scripts/ci/npm-audit.mjs"],
         offline: None,
     },
 ];
@@ -644,6 +644,33 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     }
 
     #[test]
+    fn the_stages_of_each_workflow_run_in_its_order() {
+        let mutants = Options {
+            mutants: true,
+            ..Options::default()
+        };
+        for workflow in [Workflow::Rust, Workflow::Repo, Workflow::GateMutation] {
+            let replayed: Vec<Vec<String>> = super::steps(mutants)
+                .filter_map(|step| match step {
+                    super::Step::Stage(stage) if stage.workflow == workflow => {
+                        Some(words(&stage.argv(false)))
+                    }
+                    super::Step::Commits if workflow == Workflow::Repo => Some(words(COMMITS)),
+                    _ => None,
+                })
+                .collect();
+            let run: Vec<Vec<String>> = commands(workflow_text(workflow))
+                .into_iter()
+                .filter(|line| replayed.contains(line))
+                .collect();
+            assert_eq!(
+                run, replayed,
+                "{workflow:?} runs its stages in another order"
+            );
+        }
+    }
+
+    #[test]
     fn the_workflows_hide_no_command_from_the_stages() {
         for (name, text) in REPLAYED {
             check_workflow(name, &workflow::read(text).unwrap());
@@ -871,10 +898,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),
                 // npm has no offline audit: without the network, the stage fails.
-                (
-                    "npm-audit",
-                    "npm audit --audit-level=moderate".to_owned()
-                ),
+                ("npm-audit", "node scripts/ci/npm-audit.mjs".to_owned()),
             ]
         );
     }

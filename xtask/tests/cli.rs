@@ -65,7 +65,7 @@ fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("calls.log");
     let cwd = dir.join("cwd.log");
-    for program in ["cargo", "npm", "npx", "git", "actionlint"] {
+    for program in ["cargo", "npm", "npx", "node", "git", "actionlint"] {
         let output = if program == "git" {
             format!(
                 "case \"$1\" in merge-base) echo 0123abc ;; ls-files) /bin/cat '{0}/untracked' \
@@ -149,7 +149,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
             "npm run test:repo",
             "actionlint",
-            "npm audit --audit-level=moderate",
+            "node scripts/ci/npm-audit.mjs",
         ])
     );
     let expected = format!("{}verify: 12 passed, 0 failed\n", verdicts("PASS"));
@@ -177,7 +177,7 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
             "npm run test:repo",
             "actionlint",
-            "npm audit --audit-level=moderate",
+            "node scripts/ci/npm-audit.mjs",
         ])
     );
     assert_eq!(output.status.code(), Some(0));
@@ -205,7 +205,7 @@ fn verify_sends_the_output_of_the_commands_to_stderr() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(!stdout.contains("output of"), "{stdout}");
-    for program in ["cargo", "npm", "npx", "actionlint"] {
+    for program in ["cargo", "npm", "npx", "node", "actionlint"] {
         assert!(
             stderr.contains(&format!("output of {program}\n")),
             "{stderr}"

@@ -91,7 +91,8 @@ Comme dans LiveChat :
   `--cargo-arg=--offline` pour cargo-mutants) : c'est un repli quand le réseau manque. Il lit
   les caches remplis par un passage en ligne, et la base d'alertes locale peut être plus vieille
   que celle de la CI : un vert hors-ligne ne remplace pas un vert en ligne. npm n'a pas d'audit
-  hors-ligne : `npm-audit` interroge toujours le registre, et échoue sans réseau.
+  hors-ligne : `npm-audit` interroge toujours le registre (`--offline=false`), et échoue sans
+  réseau.
 - `--mutants` ajoute, après la batterie, l'étape `mutants` : cargo-mutants sur les lignes `.rs`
   changées depuis la base commune de `HEAD` et `origin/main`, puis `gate-mutation`
   (`npm run test:mutation`, Stryker sur les scripts du gate). Un fichier `.rs` non suivi par Git
@@ -128,7 +129,7 @@ Les étapes en place :
 | commits | `npx --no -- commitlint --from <merge-base avec origin/main> --to HEAD --verbose` | `repo.yml` |
 | repo-tests | `npm run test:repo` | `repo.yml` |
 | actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
-| npm-audit | `npm audit --audit-level=moderate` (outils npm du dépôt, dev compris) | `repo.yml` |
+| npm-audit | `node scripts/ci/npm-audit.mjs` : `npm audit --json --include=dev --offline=false`, puis la liste d'exceptions | `repo.yml` |
 | mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest` | à venir en CI |
 | gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |
 
@@ -137,13 +138,33 @@ n'admet que des listes fermées, à chaque niveau :
 - les clés d'un workflow, d'un job, d'un pas et de `on.pull_request` : pas de `defaults`, de `if`
   sur un job, de `continue-on-error`, de `shell` ni de `working-directory` ;
 - les variables d'environnement ;
-- une seule condition de pas, celle du contrôle des commits ;
+- une seule condition de pas, `github.event_name == 'pull_request'` : le contrôle des commits
+  en a besoin, et `verify` a toujours une plage de commits. Le test l'admet sur n'importe quel
+  pas ;
 - quatre actions (checkout, setup-node, install-action, rust-cache), épinglées par commit, chacune
-  avec ses entrées et leurs valeurs ;
+  avec une liste fermée d'entrées. Les valeurs qui touchent une commande sont fixées : un `tool`
+  nomme une variable `CARGO_*` de la liste, et `ci_pins` compare ces versions et celle de Node
+  au Dockerfile ;
 - un seul bloc `run:` multiligne, l'installation d'actionlint et de shellcheck, au texte exact.
 
 Chaque commande d'une ligne, mot pour mot, est une étape, et chaque étape est une commande d'un
-workflow. Un nouveau workflow doit être rejoué ou exclu avec sa raison.
+workflow, dans le même ordre. Un nouveau workflow doit être rejoué ou exclu avec sa raison.
+
+### Les alertes de sécurité des dépendances
+
+`cargo deny`, `cargo audit` et `npm-audit` échouent sur chaque alerte publiée contre une
+dépendance, dès le niveau modéré pour npm. Une alerte se corrige d'abord : mise à jour, ou
+`overrides` dans `package.json`, limité au paquet qui tire la version touchée. Un override
+garde un test qui échoue dès que sa raison change (`scripts/tests/dependencies.test.mjs`) : il
+part quand le paquet demande enfin une version saine.
+
+Quand aucune version corrigée n'existe, l'alerte entre dans la liste d'exceptions, avec sa
+raison : ce qui est touché, pourquoi le risque est acceptable ici, et ce qu'on attend pour la
+retirer.
+- Rust : `deny.toml` et `.cargo/audit.toml`, avec la même raison dans les deux.
+- npm : `scripts/ci/npm-audit-allow.json` (identifiant GHSA → raison). Une exception sans
+  raison, ou que npm ne signale plus, fait échouer l'audit : la liste ne garde que ce qui
+  sert.
 
 Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 

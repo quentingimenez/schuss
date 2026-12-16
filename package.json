@@ -22,6 +22,8 @@
     "husky": "9.1.7"
   },
   "overrides": {
-    "minimatch": "11.0.13"
+    "@stryker-mutator/core": {
+      "minimatch": "11.0.13"
+    }
   }
 }
