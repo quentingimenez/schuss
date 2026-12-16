@@ -25,7 +25,7 @@
 //! runs in the Coder workspace (Linux), which has the tools of `.devcontainer`.
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Options of `verify`.
@@ -347,6 +347,38 @@ pub fn root() -> &'static Path {
     xtask.parent().unwrap_or(xtask)
 }
 
+/// The arguments of the cargo command that gives its target directory, before `--offline`.
+pub const METADATA: [&str; 5] = ["metadata", "--format-version", "1", "--no-deps", "--locked"];
+
+/// Cargo's target directory for the workspace at `root`, as `cargo metadata` gives it: cargo
+/// counts `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR` and `build.target-dir` of its config.
+///
+/// # Errors
+///
+/// When cargo fails, or gives no target directory; the reason says which.
+pub fn target_dir(root: &Path, offline: bool) -> Result<PathBuf, String> {
+    let mut args = METADATA.to_vec();
+    if offline {
+        args.push("--offline");
+    }
+    target_directory(&program_output(root, "cargo", &args)?)
+}
+
+/// The `target_directory` of `metadata`, the output of `cargo metadata`.
+///
+/// # Errors
+///
+/// When `metadata` is not JSON, or has no `target_directory` string at its top level.
+pub fn target_directory(metadata: &str) -> Result<PathBuf, String> {
+    let metadata: serde_json::Value =
+        serde_json::from_str(metadata).map_err(|error| format!("cargo metadata: {error}"))?;
+    metadata
+        .get("target_directory")
+        .and_then(serde_json::Value::as_str)
+        .map(PathBuf::from)
+        .ok_or_else(|| "cargo metadata gave no target_directory".to_owned())
+}
+
 /// The steps in the order they run.
 fn steps(options: Options) -> impl Iterator<Item = Step> {
     let battery = STAGES.iter().flat_map(|stage| {
@@ -645,12 +677,13 @@ pub fn program_output(dir: &Path, program: &str, args: &[&str]) -> Result<String
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
 
     use super::{
-        COMMITS, MUTANTS_CI, MUTATION_STAGES, Options, STAGES, Verdict, Workflow, commits_command,
-        drive, git_output, mutants_command, mutants_found, mutants_tested, run_cargo_mutants,
-        run_command, run_commits, stage_names, verdict_line,
+        COMMITS, METADATA, MUTANTS_CI, MUTATION_STAGES, Options, STAGES, Verdict, Workflow,
+        commits_command, drive, git_output, mutants_command, mutants_found, mutants_tested, root,
+        run_cargo_mutants, run_command, run_commits, stage_names, target_directory, verdict_line,
     };
     use crate::workflow::{self, Step};
 
@@ -1398,6 +1431,51 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             run_cargo_mutants(Path::new("."), &[]),
             Verdict::Fail(Some("empty command".to_owned()))
         );
+    }
+
+    #[test]
+    fn target_directory_reads_the_target_directory_at_the_top_level() {
+        // The metadata of a package can hold a key of that name: it is not the target directory.
+        let metadata = r#"{"packages":[{"metadata":{"target_directory":"/not/this"}}],
+            "target_directory":"/work/out \\ \"a\"","version":1}"#;
+        assert_eq!(
+            target_directory(metadata),
+            Ok(PathBuf::from("/work/out \\ \"a\""))
+        );
+    }
+
+    #[test]
+    fn target_directory_fails_without_a_target_directory_string() {
+        for metadata in [
+            "",
+            "{",
+            "{\"target_directory\":1}",
+            "[\"target_directory\"]",
+        ] {
+            assert!(target_directory(metadata).is_err(), "{metadata}");
+        }
+        assert_eq!(
+            target_directory("{\"version\":1}"),
+            Err("cargo metadata gave no target_directory".to_owned())
+        );
+    }
+
+    #[test]
+    fn cargo_metadata_gives_the_target_directory_of_the_config_of_cargo() {
+        // `CARGO_BUILD_TARGET_DIR`, which a guess from `CARGO_TARGET_DIR` alone misses, as it
+        // misses `build.target-dir`.
+        let dir = std::env::temp_dir().join(format!("xtask-target-{}", std::process::id()));
+        let output = Command::new("cargo")
+            .current_dir(root())
+            .args(METADATA)
+            .env_remove("CARGO_TARGET_DIR")
+            .env("CARGO_BUILD_TARGET_DIR", &dir)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        let metadata = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(target_directory(&metadata), Ok(dir));
     }
 
     #[test]

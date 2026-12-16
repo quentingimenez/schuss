@@ -17,3 +17,5 @@ workspace = true
 yaml-rust2 = { version = "=0.13.2", default-features = false }
 # Lexes the sources of the core (`purity`); without `proc-macro`, which only serves a proc-macro.
 proc-macro2 = { version = "=1.0.107", default-features = false }
+# Reads the target directory in the output of `cargo metadata`; already in Cargo.lock.
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }

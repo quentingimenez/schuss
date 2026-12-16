@@ -14,7 +14,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::verify::{Verdict, drive, program_output, root, run_command_with};
+use crate::verify::{Verdict, drive, program_output, root, run_command_with, target_dir};
 
 /// The targets the apps ship and test on. The ffi lane builds the core for these targets only:
 /// a new one is added here first, with its `rustup target add` in `rust.yml` and the Dockerfile.
@@ -42,16 +42,14 @@ pub const KEPT: [&str; 3] = ["libcore-", "liballoc-", "libcompiler_builtins-"];
 #[must_use]
 pub fn run(offline: bool) -> u8 {
     let root = root();
-    // Cargo's target directory: `CARGO_TARGET_DIR`, from the root when relative, or `target/`.
-    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| root.join("target"), |dir| root.join(dir));
-    let dir = target_dir.join("no-std");
-    let toolchain = program_output(root, "rustc", &["--print", "sysroot"])
-        .map(|sysroot| PathBuf::from(sysroot.trim()))
-        .and_then(|toolchain| match dir.to_str() {
-            Some(dir) => Ok((toolchain, dir.to_owned())),
+    let toolchain = target_dir(root, offline).and_then(|target_dir| {
+        let dir = target_dir.join("no-std");
+        let sysroot = program_output(root, "rustc", &["--print", "sysroot"])?;
+        match dir.to_str() {
+            Some(dir) => Ok((PathBuf::from(sysroot.trim()), dir.to_owned())),
             None => Err(format!("{} is not UTF-8", dir.display())),
-        });
+        }
+    });
     let results = TARGETS.iter().map(|target| {
         let verdict = match &toolchain {
             Ok((toolchain, dir)) => check(root, toolchain, dir, target, offline),

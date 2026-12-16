@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::verify::{Verdict, drive, root, run_command};
+use crate::verify::{Verdict, drive, root, run_command, target_dir};
 
 /// The name of the task, and of its stage in `verify`.
 pub const NAME: &str = "bindings";
@@ -28,13 +28,14 @@ pub const SETS: [(&str, &str, Option<&str>); 2] = [
 #[must_use]
 pub fn run(offline: bool) -> u8 {
     let root = root();
-    // Cargo's target directory, as `no-std` finds it.
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| root.join("target"), |dir| root.join(dir));
+    let target = target_dir(root, offline).and_then(|target| match target.to_str() {
+        Some(target) => Ok(target.to_owned()),
+        None => Err(format!("{} is not UTF-8", target.display())),
+    });
     let results = SETS.iter().map(|(name, committed, kept)| {
-        let verdict = match target.to_str() {
-            Some(target) => check(root, target, name, committed, *kept, offline),
-            None => Verdict::Fail(Some(format!("{} is not UTF-8", target.display()))),
+        let verdict = match &target {
+            Ok(target) => check(root, target, name, committed, *kept, offline),
+            Err(reason) => Verdict::Fail(Some(reason.clone())),
         };
         (*name, verdict)
     });

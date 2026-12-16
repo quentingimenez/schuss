@@ -88,13 +88,15 @@ const STAGES: [&str; 18] = [
 /// `CARGO_ENCODED_RUSTFLAGS` to `flags.log`, prints a line on stdout, and exits with `code`. The
 /// git stand-in prints a commit for `git merge-base`, the content of `untracked` for
 /// `git ls-files`, and nothing otherwise; it writes the content of `git.err` on stderr. The rustc
-/// stand-in prints `toolchain`, in the directory, as the sysroot.
+/// stand-in prints `toolchain`, in the directory, as the sysroot. The cargo stand-in answers
+/// `cargo metadata` with `cargo-target`, in the directory, as the target directory.
 #[cfg(unix)]
 fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
     stand_ins_with(name, code, &[])
 }
 
-/// [`stand_ins`], where each program that `codes` names exits with its own code.
+/// [`stand_ins`], where each program that `codes` names exits with its own code. `cargo metadata`
+/// exits with 0 unless `codes` names it.
 #[cfg(unix)]
 fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
@@ -127,6 +129,17 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
             )
         } else if program == "rustc" {
             format!("echo '{}/toolchain'", dir.display())
+        } else if program == "cargo" {
+            let metadata = codes
+                .iter()
+                .find(|(named, _)| *named == "cargo metadata")
+                .map_or(0, |(_, code)| *code);
+            format!(
+                "if [ \"$1\" = metadata ]; then\n\
+                 echo '{{\"target_directory\":\"{0}/cargo-target\"}}'\n\
+                 exit {metadata}\nfi\necho 'output of cargo'\n/bin/cat '{0}/cargo.out' 2>/dev/null",
+                dir.display()
+            )
         } else {
             format!(
                 "echo 'output of {program}'\n/bin/cat '{}/{program}.out' 2>/dev/null",
@@ -624,7 +637,13 @@ fn toolchain(dir: &std::path::Path, targets: &[&str]) {
     }
 }
 
-/// `cargo xtask no-std` with the stand-ins, whose cargo target directory is `target` in theirs.
+/// The command line with which the tasks ask cargo for its target directory.
+#[cfg(unix)]
+const METADATA: &str = "cargo metadata --format-version 1 --no-deps --locked";
+
+/// `cargo xtask no-std` with the stand-ins. `CARGO_TARGET_DIR` names `target` in their directory,
+/// and their cargo answers `cargo-target`: the task takes the answer of cargo, which counts
+/// `CARGO_BUILD_TARGET_DIR` and `build.target-dir` too.
 #[cfg(unix)]
 fn no_std_with(dir: &std::path::Path, flags: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_xtask"))
@@ -643,8 +662,8 @@ fn no_std_builds_the_core_for_each_target_and_profile_against_a_sysroot_without_
     let dir = stand_ins("stand-ins-no-std", 0);
     toolchain(&dir, &xtask::no_std::TARGETS);
     let output = no_std_with(&dir, &[]);
-    let no_std = dir.join("target/no-std");
-    let mut expected = vec!["rustc --print sysroot".to_owned()];
+    let no_std = dir.join("cargo-target/no-std");
+    let mut expected = vec![METADATA.to_owned(), "rustc --print sysroot".to_owned()];
     for target in xtask::no_std::TARGETS {
         for profile in ["dev", "release"] {
             expected.push(format!(
@@ -659,7 +678,7 @@ fn no_std_builds_the_core_for_each_target_and_profile_against_a_sysroot_without_
     let flags = std::fs::read_to_string(dir.join("flags.log")).unwrap();
     let sysroot = format!("--sysroot={}/sysroot\u{1f}-Funsafe_code", no_std.display());
     assert_eq!(
-        flags.lines().collect::<Vec<_>>()[1..],
+        flags.lines().collect::<Vec<_>>()[2..],
         [sysroot.as_str(); 12]
     );
     for target in xtask::no_std::TARGETS {
@@ -698,8 +717,13 @@ fn no_std_fails_each_target_with_the_profiles_whose_build_failed() {
     let dir = stand_ins_with("stand-ins-no-std-failing", 0, &[("cargo", 101)]);
     toolchain(&dir, &xtask::no_std::TARGETS);
     let output = no_std_with(&dir, &["--offline"]);
+    let calls = calls(&dir);
+    assert_eq!(
+        calls[..2],
+        argvs(&[&format!("{METADATA} --offline"), "rustc --print sysroot"])
+    );
     assert!(
-        calls(&dir)[1..]
+        calls[2..]
             .iter()
             .all(|call| call.last().unwrap() == "--offline")
     );
@@ -728,7 +752,7 @@ fn no_std_fails_a_target_that_is_not_installed_without_building_it() {
         .collect();
     toolchain(&dir, &installed);
     let output = no_std_with(&dir, &[]);
-    assert_eq!(calls(&dir).len(), 11);
+    assert_eq!(calls(&dir).len(), 12);
     assert!(
         !calls(&dir)
             .iter()
@@ -842,7 +866,7 @@ fn fuzz_prints_one_verdict_line_for_every_fuzz_target() {
     assert_eq!(output.status.code(), Some(1));
 }
 
-/// `cargo xtask bindings` with the stand-ins, whose cargo target directory is `target` in theirs.
+/// `cargo xtask bindings` with the stand-ins, `CARGO_TARGET_DIR` set as in [`no_std_with`].
 #[cfg(unix)]
 fn bindings_with(dir: &std::path::Path, flags: &[&str]) -> std::process::Output {
     let target = dir.join("target");
@@ -859,13 +883,14 @@ fn bindings_with(dir: &std::path::Path, flags: &[&str]) -> std::process::Output 
 fn bindings_generates_each_set_into_the_target_directory_then_compares_it() {
     let dir = stand_ins("stand-ins-bindings", 0);
     // What an earlier run generated goes first: the stand-ins generate nothing.
-    let stale = dir.join("target/bindings/wasm/schuss_wasm.d.ts");
+    let stale = dir.join("cargo-target/bindings/wasm/schuss_wasm.d.ts");
     std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
     std::fs::copy("../wasm/bindings/schuss_wasm.d.ts", &stale).unwrap();
     let output = bindings_with(&dir, &[]);
-    let target = dir.join("target");
+    let target = dir.join("cargo-target");
     let t = target.display();
     let lines = [
+        METADATA.to_owned(),
         "cargo build --locked -p schuss-ffi --lib".to_owned(),
         format!(
             "cargo run --locked -p schuss-ffi --features cli --bin uniffi-bindgen -- \
@@ -898,6 +923,7 @@ fn bindings_stops_a_set_at_its_first_failed_command() {
     assert_eq!(
         calls(&dir),
         argvs(&[
+            &format!("{METADATA} --offline"),
             "cargo build --locked --offline -p schuss-ffi --lib",
             "cargo build --locked --offline -p schuss-wasm --lib --target wasm32-unknown-unknown",
         ])
@@ -917,7 +943,7 @@ fn bindings_stops_a_set_at_its_first_failed_command() {
 fn bindings_fails_a_set_whose_directory_it_cannot_empty_without_generating_it() {
     let dir = stand_ins("stand-ins-bindings-stuck", 0);
     // A file where the directory of the set goes: it cannot be emptied as a directory.
-    let stuck = dir.join("target/bindings/ffi");
+    let stuck = dir.join("cargo-target/bindings/ffi");
     std::fs::create_dir_all(stuck.parent().unwrap()).unwrap();
     std::fs::write(&stuck, "not a directory").unwrap();
     let output = bindings_with(&dir, &[]);
@@ -927,4 +953,37 @@ fn bindings_fails_a_set_whose_directory_it_cannot_empty_without_generating_it() 
     let ffi = "schuss-ffi".to_owned();
     assert!(!calls(&dir).iter().any(|call| call.contains(&ffi)));
     assert_eq!(output.status.code(), Some(2));
+}
+
+#[cfg(unix)]
+#[test]
+fn bindings_and_no_std_fail_everything_without_building_when_cargo_metadata_fails() {
+    let failed = format!("{METADATA} failed: no message");
+    let dir = stand_ins_with("stand-ins-bindings-metadata", 0, &[("cargo metadata", 101)]);
+    let output = bindings_with(&dir, &[]);
+    assert_eq!(calls(&dir), argvs(&[METADATA]));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "FAIL ffi ({failed})\nFAIL wasm ({failed})\nbindings: 0 passed, 2 failed (ffi, wasm)\n"
+        )
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let dir = stand_ins_with("stand-ins-no-std-metadata", 0, &[("cargo metadata", 101)]);
+    toolchain(&dir, &xtask::no_std::TARGETS);
+    let output = no_std_with(&dir, &[]);
+    assert_eq!(calls(&dir), argvs(&[METADATA]));
+    let lines = xtask::no_std::TARGETS
+        .iter()
+        .map(|target| format!("FAIL {target} ({failed})\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "{lines}no-std: 0 passed, 6 failed ({})\n",
+            xtask::no_std::TARGETS.join(", ")
+        )
+    );
+    assert_eq!(output.status.code(), Some(6));
 }
