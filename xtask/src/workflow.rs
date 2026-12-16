@@ -1,6 +1,7 @@
 //! A reader of GitHub Actions workflows, for the drift tests of `verify`. It parses the YAML
 //! (yaml-rust2) and keeps what can change a command line: the keys at each level, the env
-//! names, every step, and the `pull_request` trigger with its `paths:` filter.
+//! names, the runner of each job, every step, and the `pull_request` trigger with its `paths:`
+//! filter.
 //!
 //! The values the tests compare are strings: a number or a boolean comes out as its text. A list
 //! or a mapping where the reader expects a string, or a string where it expects a mapping, is an
@@ -30,6 +31,8 @@ pub struct Job {
     pub id: String,
     /// Its keys, in order.
     pub keys: Vec<String>,
+    /// `runs-on:`, the label of its runner.
+    pub runs_on: Option<String>,
     /// The names that its `env:` sets.
     pub env: Vec<String>,
     /// Its steps, in order.
@@ -105,8 +108,12 @@ fn read_job(id: String, job: &Yaml) -> Result<Job, String> {
             steps.push(read_step(step, &format!("{place}, step {}", index + 1))?);
         }
     }
+    let runs_on = get(job, "runs-on")
+        .map(|label| scalar(label, &format!("{place}: runs-on")))
+        .transpose()?;
     Ok(Job {
         keys: keys(job, &place)?,
+        runs_on,
         env: env(job, &place)?,
         steps,
         id,
@@ -202,6 +209,7 @@ env:
 jobs:
   first:
     name: first job
+    runs-on: ubuntu-24.04
     env:
       JOB_LEVEL: x
     steps:
@@ -254,7 +262,8 @@ jobs:
                 jobs: vec![
                     Job {
                         id: "first".to_owned(),
-                        keys: strings(&["name", "env", "steps"]),
+                        keys: strings(&["name", "runs-on", "env", "steps"]),
+                        runs_on: Some("ubuntu-24.04".to_owned()),
                         env: strings(&["JOB_LEVEL"]),
                         steps: vec![
                             step(|s| {
@@ -285,6 +294,7 @@ jobs:
                     Job {
                         id: "second".to_owned(),
                         keys: strings(&["if", "steps"]),
+                        runs_on: None,
                         env: Vec::new(),
                         steps: vec![run("flow style"), run("quoted key")],
                     },
@@ -319,6 +329,10 @@ jobs:
                 "job a, step 1: with.tool is not a string",
             ),
             ("jobs:\n  a:\n    env: x\n", "job a: env is not a mapping"),
+            (
+                "jobs:\n  a:\n    runs-on: [macos-26, x]\n",
+                "job a: runs-on is not a string",
+            ),
             (
                 "env: ${{ fromJSON('{}') }}\n",
                 "the workflow: env is not a mapping",

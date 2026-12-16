@@ -56,6 +56,26 @@ RUN npx --yes playwright@1.66.0 install --with-deps --only-shell chromium \
     && chmod -R a+rX /opt/ms-playwright \
     && rm -rf /root/.npm /var/lib/apt/lists/*
 
+# Swift for Linux, which runs `swift format` and `swift test` on ios/: the release of the Linux job
+# of .github/workflows/ios.yml, here for Debian 12 (checked by xtask/tests/ci_pins.rs), with the
+# system libraries of the swift.org image for Debian 12. In /opt/swift, at the end of the PATH:
+# its clang and lld do not shadow those of the system.
+ARG SWIFT_VERSION=6.4.4
+ARG SWIFT_SHA256=15e73fd753ee52587b779ecde8bb0635ad96e6eb5fb21d5e6216a41f009b64aa
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends binutils libicu-dev libcurl4-openssl-dev \
+        libedit-dev libsqlite3-dev libncurses-dev libpython3-dev libxml2-dev pkg-config \
+        uuid-dev tzdata git gcc libstdc++-12-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -sSfL -o /tmp/swift.tar.gz \
+        "https://download.swift.org/swift-${SWIFT_VERSION}-release/debian12/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-debian12.tar.gz" \
+    && echo "${SWIFT_SHA256}  /tmp/swift.tar.gz" | sha256sum -c - \
+    && mkdir -p /opt/swift \
+    && tar -xzf /tmp/swift.tar.gz -C /opt/swift --strip-components=1 \
+    && rm /tmp/swift.tar.gz \
+    && chmod -R a+rX /opt/swift
+ENV PATH=$PATH:/opt/swift/usr/bin
+
 # The workspace runs as the unprivileged `coder` user, and its copies share one cargo home:
 # let it write the registry cache and the toolchains there. The image holds no secret.
 RUN chmod -R a+rwX /usr/local/cargo /usr/local/rustup

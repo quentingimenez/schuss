@@ -62,7 +62,7 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 30] = [
+const STAGES: [&str; 32] = [
     "fmt",
     "clippy",
     "doc",
@@ -93,6 +93,8 @@ const STAGES: [&str; 30] = [
     "web-build",
     "web-e2e",
     "web-audit",
+    "ios-format",
+    "ios-kit",
 ];
 
 /// A directory of stand-ins for the programs `verify` and `no-std` start. Each one appends its
@@ -128,6 +130,7 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
         "actionlint",
         "rustc",
         "wasm-bindgen",
+        "swift",
     ] {
         let code = codes
             .iter()
@@ -288,13 +291,15 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "npm --prefix web run build",
             "npm --prefix web run e2e",
             "node scripts/ci/npm-audit.mjs web",
+            "swift format lint --strict --recursive ios",
+            "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors",
         ])
     );
     // The pass of fuzz-check counts the fuzz workspaces, as `cargo xtask fuzz-check` does: a pass
     // without any says so.
     let line = "PASS fuzz-check (1 fuzz workspace)\n";
     let passed = verdicts("PASS").replace("PASS fuzz-check\n", line);
-    let expected = format!("{passed}verify: 30 passed, 0 failed\n");
+    let expected = format!("{passed}verify: 32 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -338,6 +343,8 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "npm --prefix web run build",
             "npm --prefix web run e2e",
             "node scripts/ci/npm-audit.mjs web",
+            "swift format lint --strict --recursive ios",
+            "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors",
         ])
     );
     assert_eq!(output.status.code(), Some(0));
@@ -351,7 +358,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 38, "{cwds}");
+    assert_eq!(cwds.lines().count(), 40, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -365,7 +372,7 @@ fn verify_sends_the_output_of_the_commands_to_stderr() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(!stdout.contains("output of"), "{stdout}");
-    for program in ["cargo", "npm", "npx", "node", "actionlint"] {
+    for program in ["cargo", "npm", "npx", "node", "actionlint", "swift"] {
         assert!(
             stderr.contains(&format!("output of {program}\n")),
             "{stderr}"
@@ -381,7 +388,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 30 failed ({})\n",
+        "{}verify: 0 passed, 32 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -389,7 +396,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(30));
+    assert_eq!(output.status.code(), Some(32));
 }
 
 #[cfg(unix)]
@@ -408,7 +415,11 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL commits (could not start git: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(30));
+    assert!(
+        stdout.contains("FAIL ios-kit (could not start swift: "),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(32));
 }
 
 #[cfg(unix)]
@@ -418,7 +429,7 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[31..],
+        calls[33..],
         argvs(
             &[
                 &MUTATION_CALLS[..],
@@ -431,7 +442,7 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
             .concat()
         )
     );
-    assert_eq!(calls.len(), 38, "{calls:?}");
+    assert_eq!(calls.len(), 40, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
@@ -439,7 +450,7 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
 PASS gate-mutation
 PASS design-mutation
 PASS web-mutation (nothing to mutate)
-verify: 34 passed, 0 failed
+verify: 36 passed, 0 failed
 "
         ),
         "{stdout}"
@@ -458,7 +469,7 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
         stdout.ends_with(
             "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\n\
              PASS web-mutation (nothing to mutate)\n\
-             verify: 20 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
+             verify: 22 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
              audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
         ),
         "{stdout}"
@@ -478,7 +489,7 @@ fn verify_mutants_notes_how_many_mutants_stryker_tested_in_web() {
     let output = verify_with(&dir, &["--mutants"]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with("PASS web-mutation (35 mutants tested)\nverify: 34 passed, 0 failed\n"),
+        stdout.ends_with("PASS web-mutation (35 mutants tested)\nverify: 36 passed, 0 failed\n"),
         "{stdout}"
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -499,7 +510,7 @@ fn verify_mutants_fails_the_mutation_of_web_when_it_does_not_say_what_it_tested(
     assert!(
         stdout.ends_with(
             "FAIL web-mutation (it did not say what it tested)\n\
-             verify: 33 passed, 1 failed (web-mutation)\n"
+             verify: 35 passed, 1 failed (web-mutation)\n"
         ),
         "{stdout}"
     );
@@ -519,7 +530,7 @@ fn verify_mutants_fails_the_mutation_of_web_when_stryker_fails() {
     let output = verify_with(&dir, &["--mutants"]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with("FAIL web-mutation\nverify: 33 passed, 1 failed (web-mutation)\n"),
+        stdout.ends_with("FAIL web-mutation\nverify: 35 passed, 1 failed (web-mutation)\n"),
         "{stdout}"
     );
     assert_eq!(output.status.code(), Some(1));

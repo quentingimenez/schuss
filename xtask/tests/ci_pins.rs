@@ -17,6 +17,8 @@ const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
 const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
 const WEB_LOCK: &str = include_str!("../../web/package-lock.json");
 const VITE_CONFIG: &str = include_str!("../../web/vite.config.ts");
+const IOS_YML: &str = include_str!("../../.github/workflows/ios.yml");
+const ACTIONLINT_YAML: &str = include_str!("../../.github/actionlint.yaml");
 const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 
 /// The text of the nightly workflow.
@@ -412,4 +414,180 @@ fn after_reads_a_version_and_stops_at_its_end() {
     assert_eq!(after("v: \"abc123\"", "v: \""), "abc123");
     assert_eq!(after("end tool@9.", "tool@"), "9");
     assert_eq!(all_after("a@1 b a@2\na@3", "a@"), ["1", "2", "3"]);
+}
+
+/// The value of `name` that the top-level `env:` of ios.yml sets, between its quotes. Panics when
+/// it sets it other than once, at the top level.
+fn ios_env(name: &str) -> &'static str {
+    let set = format!("\n  {name}: \"");
+    assert_eq!(
+        IOS_YML.matches(&set).count(),
+        1,
+        "ios.yml sets {name} once, in env"
+    );
+    let rest = &IOS_YML[IOS_YML.find(&set).unwrap() + set.len()..];
+    let value = &rest[..rest.find('"').unwrap()];
+    assert!(!value.is_empty() && !value.contains('$'), "{name}: {value}");
+    value
+}
+
+/// Whether `text` is 64 lower-case hexadecimal digits, a SHA-256.
+fn sha256(text: &str) -> bool {
+    text.len() == 64 && text.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+}
+
+/// `swift test` of `SchussKit` in Coder replays the Linux job of ios.yml only with its Swift: the
+/// same release, each for its system, the Debian 12 of the image and the Ubuntu of the job.
+#[test]
+fn swift_has_the_same_version_in_ci_and_in_the_workspace() {
+    let version = after(DOCKERFILE, "ARG SWIFT_VERSION=");
+    assert_eq!(ios_env("SWIFT_VERSION"), version);
+    assert!(
+        sha256(after(DOCKERFILE, "ARG SWIFT_SHA256=")),
+        "the Dockerfile"
+    );
+    assert!(sha256(ios_env("SWIFT_SHA256")), "ios.yml");
+    assert!(after(DOCKERFILE, "FROM rust:").ends_with("-bookworm"));
+    for (name, text, tarball) in [
+        (
+            "Dockerfile",
+            DOCKERFILE,
+            "/debian12/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-debian12.tar.gz",
+        ),
+        (
+            "ios.yml",
+            IOS_YML,
+            "/ubuntu2404/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu24.04.tar.gz",
+        ),
+    ] {
+        assert_eq!(text.matches(tarball).count(), 1, "{name}: {tarball}");
+        assert_eq!(text.matches("download.swift.org").count(), 1, "{name}");
+        assert!(
+            text.contains("echo \"${SWIFT_SHA256}  "),
+            "{name} checks no checksum"
+        );
+    }
+    // The job that installs the Ubuntu tarball runs on that Ubuntu, and it runs the tests.
+    let jobs = xtask::workflow::read(IOS_YML).unwrap().jobs;
+    let installs = jobs
+        .iter()
+        .find(|job| {
+            job.steps.iter().any(|step| {
+                step.run
+                    .as_deref()
+                    .is_some_and(|run| run.contains("ubuntu24.04.tar.gz"))
+            })
+        })
+        .expect("no job of ios.yml installs Swift");
+    assert_eq!(installs.runs_on.as_deref(), Some("ubuntu-24.04"));
+    let stage = xtask::verify::STAGES
+        .iter()
+        .find(|stage| stage.name == "ios-kit")
+        .unwrap()
+        .command
+        .join(" ");
+    assert!(
+        installs
+            .steps
+            .iter()
+            .any(|step| step.run.as_deref() == Some(stage.as_str())),
+        "the job that installs Swift does not run {stage}"
+    );
+}
+
+/// The files of the ios lane that the macOS jobs run or read: its scripts, the spec of its
+/// Xcode project, and the configuration of Muter.
+fn macos_files() -> Vec<(String, String)> {
+    let ios = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ios");
+    let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(ios.join("scripts"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    paths.sort();
+    paths.push(ios.join("project.yml"));
+    paths.push(ios.join("SchussKit/muter.conf.yml"));
+    paths
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).unwrap();
+            (path.display().to_string(), text)
+        })
+        .collect()
+}
+
+/// Whether `text` writes the version `version` itself: a run of digits and dots that is the
+/// version, as in `Xcode_27.2.app` for 27.2, but not `17.0` for 17.
+fn writes_version(text: &str, version: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .any(|run| run.trim_matches('.') == version)
+}
+
+/// Xcode, its simulator, `XcodeGen` and Muter are each pinned once, in the env of ios.yml: the
+/// scripts and the spec of the lane read each pin from there, and never write its value.
+#[test]
+fn each_pin_of_the_macos_jobs_is_set_in_one_place() {
+    let files = macos_files();
+    assert!(files.len() > 2, "{files:?}");
+    for name in [
+        "XCODE_VERSION",
+        "SIMULATOR",
+        "SIMULATOR_OS",
+        "XCODEGEN_VERSION",
+        "XCODEGEN_SHA256",
+        "MUTER_VERSION",
+        "MUTER_SHA256",
+    ] {
+        let value = ios_env(name);
+        let read = format!("${{{name}}}");
+        assert!(
+            files.iter().any(|(_, text)| text.contains(&read)),
+            "no script of the lane reads {read}"
+        );
+        for (path, text) in &files {
+            let written = if value.chars().all(|c| c.is_ascii_digit() || c == '.') {
+                writes_version(text, value)
+            } else {
+                text.contains(value)
+            };
+            assert!(!written, "{path} writes {value}, the pin of {name}");
+        }
+    }
+    assert!(sha256(ios_env("XCODEGEN_SHA256")));
+    assert!(sha256(ios_env("MUTER_SHA256")));
+}
+
+#[test]
+fn writes_version_finds_a_version_and_only_it() {
+    assert!(writes_version("/Applications/Xcode_27.2.app", "27.2"));
+    assert!(writes_version("OS=27.2", "27.2"));
+    assert!(writes_version("muter-17-macos", "17"));
+    assert!(writes_version("download/2.49.1/xcodegen.zip", "2.49.1"));
+    assert!(!writes_version("iOS: \"17.0\"", "17"));
+    assert!(!writes_version("Xcode_${XCODE_VERSION}.app", "27.2"));
+    assert!(!writes_version("27.21 127.2 2.49.10", "27.2"));
+    assert!(!writes_version("x", "27.2"));
+}
+
+/// The macOS jobs run on the image of the Xcode they select, `xcode-` and its major version:
+/// another image would not have it. actionlint knows that label from its configuration only.
+#[test]
+fn the_macos_jobs_run_on_the_image_of_their_xcode() {
+    let major = ios_env("XCODE_VERSION").split('.').next().unwrap();
+    let label = format!("xcode-{major}");
+    let jobs = xtask::workflow::read(IOS_YML).unwrap().jobs;
+    let macos: Vec<&str> = jobs
+        .iter()
+        .filter_map(|job| job.runs_on.as_deref())
+        .filter(|runs_on| !runs_on.starts_with("ubuntu-"))
+        .collect();
+    assert_eq!(macos, [label.as_str(), label.as_str()], "{jobs:?}");
+    let labels: Vec<&str> = ACTIONLINT_YAML
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("- "))
+        .collect();
+    assert_eq!(
+        labels,
+        [label.as_str()],
+        "the runner labels of .github/actionlint.yaml"
+    );
 }
