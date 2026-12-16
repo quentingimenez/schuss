@@ -6,9 +6,8 @@
 //! Each set is generated into `<target>/bindings/<set>`, emptied first, where it stays: when the
 //! API changes, its files replace the committed ones (`ffi/CLAUDE.md`). `<target>` is cargo's
 //! target directory, from `cargo metadata`. Node then calls the JavaScript glue of the wasm set,
-//! as the web app does (`wasm/tests/glue.mjs`). The task prints one
-//! verdict line per set, with the files that differ, then a summary line. Its exit code is the
-//! number of failed sets.
+//! as the web app does (`wasm/tests/glue.mjs`). The task prints one verdict line per set, with
+//! the files that differ, then a summary line. Its exit code is the number of failed sets.
 
 use std::collections::BTreeMap;
 use std::path::Path;
