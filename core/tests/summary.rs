@@ -23,7 +23,7 @@ fn summary_with(from: &str, to: &str) -> ResortSummary {
         .summary()
 }
 
-/// A summary as the expected files write it: the fields of the API in snake_case, an enum value
+/// A summary as the expected files write it: the fields of the API in `snake_case`, an enum value
 /// as the bundle writes it, the bbox as an object.
 fn as_json(summary: &ResortSummary) -> Value {
     let convention = match summary.difficulty_convention {

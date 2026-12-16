@@ -280,7 +280,7 @@ impl Parser<'_> {
         if !value.is_finite() {
             return Err(format!("not JSON: {text} is beyond the doubles"));
         }
-        let integer = !fraction && !exponent && !(negative && value == 0.0);
+        let integer = !(fraction || exponent || (negative && value == 0.0));
         Ok(Number { value, integer })
     }
 }

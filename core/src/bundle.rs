@@ -1,9 +1,13 @@
 //! A resort bundle, as API 1 of `contracts/schuss.udl` gives it: `open_bundle` reads the bytes of
 //! its file in the order of `contracts/README.md`, and stops at the first error.
 
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::json::{self, Value};
+use crate::schema::{self, Bundle, Edge, Position};
 
 /// The `format` of every bundle.
 const FORMAT: &str = "schuss.bundle";
@@ -106,8 +110,8 @@ impl Resort {
 /// # Errors
 ///
 /// [`BundleError::UnsupportedVersion`] for a Schuss bundle of another `format_version`, whatever
-/// the rest of its file says; [`BundleError::Malformed`] for anything else, until the schema is
-/// read.
+/// the rest of its file says; [`BundleError::Inconsistent`] for a bundle that follows its schema
+/// but breaks a rule between fields; [`BundleError::Malformed`] for anything else.
 pub fn open_bundle(data: &[u8]) -> Result<Resort, BundleError> {
     let malformed = |reason| BundleError::Malformed { reason };
     let document = json::parse(data).map_err(malformed)?;
@@ -115,9 +119,11 @@ pub fn open_bundle(data: &[u8]) -> Result<Resort, BundleError> {
     if found != FORMAT_VERSION {
         return Err(BundleError::UnsupportedVersion { found });
     }
-    Err(malformed(String::from(
-        "the core cannot read the schema yet",
-    )))
+    let bundle = schema::read(&document).map_err(malformed)?;
+    check_rules(&bundle).map_err(|reason| BundleError::Inconsistent { reason })?;
+    Ok(Resort {
+        summary: bundle.summary,
+    })
 }
 
 /// The `format_version` of a document that is a Schuss bundle: steps 1 and 2 of the reading. The
@@ -146,4 +152,85 @@ fn format_version(document: &Value) -> Result<u32, String> {
             "format_version is not an integer from 0 to 4294967295, written with digits only",
         )),
     }
+}
+
+/// Step 5 of the reading: the rules between fields of `contracts/README.md`, which the schema
+/// cannot say. The first rule that `bundle` breaks, for the logs.
+fn check_rules(bundle: &Bundle) -> Result<(), String> {
+    unique("nodes", bundle.nodes.iter().map(|(id, _)| id))?;
+    unique("runs", bundle.runs.iter().map(|(id, _)| id))?;
+    unique("lifts", bundle.lifts.iter().map(|(id, _)| id))?;
+    unique("pois", bundle.pois.iter().map(|poi| &poi.id))?;
+    let nodes: BTreeMap<&str, Position> = bundle
+        .nodes
+        .iter()
+        .map(|(id, position)| (id.as_str(), *position))
+        .collect();
+    let segments = bundle
+        .runs
+        .iter()
+        .flat_map(|(id, segments)| segments.iter().map(move |segment| (id, segment)));
+    let lifts = bundle.lifts.iter().map(|(id, lift)| (id, lift));
+    let edges: Vec<(&String, &Edge)> = segments.chain(lifts).collect();
+    for (id, edge) in &edges {
+        for (end, position) in [
+            (&edge.from, edge.line.first()),
+            (&edge.to, edge.line.last()),
+        ] {
+            match nodes.get(end.as_str()) {
+                None => return Err(format!("{id}: no node {end}")),
+                Some(node) if Some(node) != position => {
+                    return Err(format!("{id}: its line is not on the node {end}"));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    if let Some((id, _)) = bundle.lifts.iter().find(|(_, lift)| lift.from == lift.to) {
+        return Err(format!("{id}: a lift from a node to itself"));
+    }
+    let lost = |poi: &&schema::Poi| {
+        poi.node
+            .as_ref()
+            .is_some_and(|node| !nodes.contains_key(node.as_str()))
+    };
+    if let Some(poi) = bundle.pois.iter().find(lost) {
+        return Err(format!("{}: no node {:?}", poi.id, poi.node));
+    }
+    let BoundingBox {
+        west,
+        south,
+        east,
+        north,
+    } = bundle.summary.bbox;
+    if west > east || south > north {
+        return Err(String::from("the bbox is inverted"));
+    }
+    let lines = edges.iter().flat_map(|(_, edge)| &edge.line);
+    let places = bundle.pois.iter().map(|poi| (poi.lon, poi.lat));
+    let mut points = nodes
+        .values()
+        .chain(lines)
+        .map(|&(lon, lat, _)| (lon, lat))
+        .chain(places);
+    let outside =
+        |(lon, lat): &(f64, f64)| !(west..=east).contains(lon) || !(south..=north).contains(lat);
+    if let Some((lon, lat)) = points.find(outside) {
+        return Err(format!("the bbox leaves out {lon}, {lat}"));
+    }
+    match bundle.zooms {
+        Some((min, max)) if min > max => Err(String::from("tiles: min_zoom above max_zoom")),
+        _ => Ok(()),
+    }
+}
+
+/// The id of `list` that comes twice, if one does.
+fn unique<'a>(list: &str, ids: impl Iterator<Item = &'a String>) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for id in ids {
+        if !seen.insert(id) {
+            return Err(format!("{list}: {id} twice"));
+        }
+    }
+    Ok(())
 }
