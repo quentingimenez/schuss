@@ -291,11 +291,12 @@ fn the_packages_of_the_android_sdk_are_the_ones_of_the_gradle_build() {
     assert_eq!(value(DOCKERFILE, "ARG ANDROID_PACKAGES="), packages);
 }
 
-/// The emulator tests run on the oldest API the app supports and the newest it compiles against.
+/// The emulator tests run on the oldest API the app supports and on the one it targets, in its
+/// first release (the system images of the emulator come with the major releases only).
 #[test]
 fn the_emulator_tests_run_on_the_oldest_and_the_newest_api() {
     let levels = value(ANDROID_EMULATOR_YML, "api-level: [");
-    let expected = format!("\"{}\", \"{}\"]", catalog("minSdk"), catalog("compileSdk"));
+    let expected = format!("\"{}\", \"{}.0\"]", catalog("minSdk"), catalog("targetSdk"));
     assert_eq!(levels, expected);
     assert_eq!(
         catalog("compileSdk").split('.').next(),

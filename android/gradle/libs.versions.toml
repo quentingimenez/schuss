@@ -1,11 +1,12 @@
 # The versions of the android lane, each pinned exactly (docs/decisions/0013-couloir-android.md).
 # compileSdk, buildTools and ndk name the packages of the Android SDK that .devcontainer/Dockerfile
-# and the android workflows install; minSdk and compileSdk are the API levels of the emulator
+# and the android workflows install; minSdk and targetSdk are the API levels of the emulator
 # tests (checked by xtask/tests/ci_pins.rs).
 
 [versions]
-# The newest stable API, with its minor level, as the SDK names its platform.
-compileSdk = "37.0"
+# The newest stable API, with its minor level, as the SDK names its platform: Compose asks for
+# 37.1 at least.
+compileSdk = "37.2"
 targetSdk = "37"
 # java.time without desugaring, and the client of Health Connect.
 minSdk = "26"

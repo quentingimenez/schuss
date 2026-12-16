@@ -43,7 +43,7 @@ ARG JDK_SHA256=bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
 # Android CLI, which it downloads into the home at run time and which reports metrics.
 ARG ANDROID_CMDLINE_TOOLS=15859902
 ARG ANDROID_CMDLINE_TOOLS_SHA256=4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583
-ARG ANDROID_PACKAGES="platforms;android-37.0 build-tools;36.0.0 ndk;28.2.13676358"
+ARG ANDROID_PACKAGES="platforms;android-37.2 build-tools;36.0.0 ndk;28.2.13676358"
 ARG OSV_SCANNER_VERSION=2.7.1
 ARG OSV_SCANNER_SHA256=fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
 ENV JAVA_HOME=/opt/jdk ANDROID_HOME=/opt/android-sdk

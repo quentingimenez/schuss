@@ -1,8 +1,8 @@
 name: android emulator
 
 # The instrumented tests of the android lane on an emulator: the shell launched, its text and its
-# colours, in light then dark mode, on the oldest supported API (minSdk) and the newest one
-# (compileSdk), as android/gradle/libs.versions.toml gives them (checked by
+# colours, in light then dark mode, on the oldest supported API (minSdk) and the one the app
+# targets (targetSdk), as android/gradle/libs.versions.toml gives them (checked by
 # xtask/tests/ci_pins.rs). GitHub only: an emulator needs KVM, which the Coder workspace lacks,
 # so `cargo xtask verify` does not replay this workflow (docs/decisions/0013-couloir-android.md).
 # Its tools have the versions of android.yml and .devcontainer/Dockerfile.
@@ -39,7 +39,7 @@ env:
   JDK_SHA256: "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"
   ANDROID_CMDLINE_TOOLS: "15859902"
   ANDROID_CMDLINE_TOOLS_SHA256: "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
-  ANDROID_PACKAGES: "platforms;android-37.0 build-tools;36.0.0 ndk;28.2.13676358"
+  ANDROID_PACKAGES: "platforms;android-37.2 build-tools;36.0.0 ndk;28.2.13676358"
   CARGO_NDK: cargo-ndk@4.1.2
 
 jobs:
