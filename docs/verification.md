@@ -183,6 +183,7 @@ Les étapes en place :
 | web-mutation (`--mutants`) | `npm --prefix web run test:mutation` | `web.yml`, sur une PR |
 | ios-format | `swift format lint --strict --recursive ios` : le format du Swift du couloir ios | `ios.yml` |
 | ios-kit | `swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors` : l'apparence et la génération des textes ([décision 0014](decisions/0014-couloir-ios.md)) | `ios.yml` |
+| ios-shellcheck | `shellcheck` sur chaque script de `ios/scripts/`, nommé un par un : ceux que seuls les jobs macOS lancent | `ios.yml` |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et
 n'admet que des listes fermées, à chaque niveau :
@@ -202,8 +203,8 @@ n'admet que des listes fermées, à chaque niveau :
   fixées : un `tool` nomme une variable `CARGO_*` de la liste, `cache-dependency-path` le
   lockfile d'un couloir, un `path` d'artefact l'un des chemins de la liste, et `ci_pins` compare
   ces versions et celle de Node au Dockerfile ;
-- deux blocs `run:` multilignes, aux textes exacts : l'installation d'actionlint et de
-  shellcheck, et celle de Swift pour Linux ;
+- trois blocs `run:` multilignes, aux textes exacts : l'installation d'actionlint et de
+  shellcheck, celle de Swift pour Linux, et celle de shellcheck dans le job Linux de `ios.yml` ;
 - trois sortes de commandes d'une ligne hors des étapes : `rustup target add`, avec des cibles
   des apps (`xtask/src/no_std.rs`) seulement ; l'installation du navigateur de Playwright, mot
   pour mot (`PLAYWRIGHT_INSTALL`), dans `web.yml` seulement : elle installe des paquets système,

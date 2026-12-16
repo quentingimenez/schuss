@@ -340,6 +340,23 @@ pub const STAGES: &[Stage] = &[
         ],
         offline: None,
     },
+    // The scripts that only the macOS jobs of ios.yml run, each named: a stage runs without a
+    // shell, which would expand a glob. A test checks that the list is every script of the lane.
+    Stage {
+        name: "ios-shellcheck",
+        workflow: Workflow::Ios,
+        command: &[
+            "shellcheck",
+            "ios/scripts/generate.sh",
+            "ios/scripts/ipa.sh",
+            "ios/scripts/mutate.sh",
+            "ios/scripts/muter-verdict.sh",
+            "ios/scripts/test.sh",
+            "ios/scripts/xcframework.sh",
+            "ios/scripts/xcode.sh",
+        ],
+        offline: None,
+    },
 ];
 
 /// The command lines that build the static library of the ffi crate for iOS, which Xcode links.
@@ -980,7 +997,7 @@ mod tests {
 
     /// The multi-line runs, by workflow and step name, with their exact text: each one installs
     /// a tool, whose versions and checksums `ci_pins` compares with the Dockerfile.
-    const INSTALL_BLOCKS: [(&str, &str, &str); 2] = [
+    const INSTALL_BLOCKS: [(&str, &str, &str); 3] = [
         (
             "repo.yml",
             "Install actionlint and shellcheck",
@@ -1007,6 +1024,18 @@ mkdir -p "$RUNNER_TEMP/swift"
 tar -xzf "$RUNNER_TEMP/swift.tar.gz" -C "$RUNNER_TEMP/swift" --strip-components=1
 "$RUNNER_TEMP/swift/usr/bin/swift" --version
 echo "$RUNNER_TEMP/swift/usr/bin" >> "$GITHUB_PATH"
+"#,
+        ),
+        (
+            "ios.yml",
+            "Install shellcheck",
+            r#"curl -sSfL -o "$RUNNER_TEMP/shellcheck.txz" \
+  "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+echo "${SHELLCHECK_SHA256}  $RUNNER_TEMP/shellcheck.txz" | sha256sum -c -
+mkdir -p "$RUNNER_TEMP/bin"
+tar -xJf "$RUNNER_TEMP/shellcheck.txz" -C "$RUNNER_TEMP/bin" --strip-components=1 \
+  "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 "#,
         ),
     ];
@@ -1189,7 +1218,8 @@ echo "$RUNNER_TEMP/swift/usr/bin" >> "$GITHUB_PATH"
                 "web-e2e",
                 "web-audit",
                 "ios-format",
-                "ios-kit"
+                "ios-kit",
+                "ios-shellcheck"
             ]
         );
     }
@@ -1943,6 +1973,13 @@ echo "$RUNNER_TEMP/swift/usr/bin" >> "$GITHUB_PATH"
                 (
                     "ios-kit",
                     "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors".to_owned()
+                ),
+                (
+                    "ios-shellcheck",
+                    "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh \
+                     ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh \
+                     ios/scripts/xcframework.sh ios/scripts/xcode.sh"
+                        .to_owned()
                 ),
             ]
         );

@@ -48,8 +48,10 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
 - avant la PR : `projet run --copy <id> 'cargo xtask verify'`, puis
   `projet run --copy <id> 'git add -N . && cargo xtask verify --mutants'`.
 
-`verify` rejoue le job Linux de `.github/workflows/ios.yml` : `ios-format` et `ios-kit`. Ni le PC
-ni Coder ne compilent l'app : le reste ne tourne que sur la CI macOS.
+`verify` rejoue le job Linux de `.github/workflows/ios.yml` : `ios-format`, `ios-kit` et
+`ios-shellcheck`. Un script ajouté à `scripts/` s'ajoute aussi à l'étape `ios-shellcheck` et à la
+ligne de `ios.yml` : un test le vérifie. Ni le PC ni Coder ne compilent l'app : le reste ne
+tourne que sur la CI macOS.
 
 ## La CI macOS
 

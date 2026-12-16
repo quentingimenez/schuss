@@ -23,6 +23,8 @@ const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 const CARGO_TOML: &str = include_str!("../../Cargo.toml");
 const FR_JSON: &str = include_str!("../../strings/fr.json");
 const PROJECT_YML: &str = include_str!("../../ios/project.yml");
+const TEST_SH: &str = include_str!("../../ios/scripts/test.sh");
+const IPA_SH: &str = include_str!("../../ios/scripts/ipa.sh");
 const MUTATE_SH: &str = include_str!("../../ios/scripts/mutate.sh");
 
 /// The text of the nightly workflow.
@@ -221,6 +223,11 @@ fn actionlint_and_shellcheck_have_the_same_versions_and_checksums() {
     ] {
         let image = after(DOCKERFILE, &format!("ARG {name}="));
         assert_eq!(after(REPO_YML, &format!("{name}: \"")), image, "{name}");
+    }
+    // The Linux job of ios.yml runs shellcheck on the scripts of the macOS jobs.
+    for name in ["SHELLCHECK_VERSION", "SHELLCHECK_SHA256"] {
+        let image = after(DOCKERFILE, &format!("ARG {name}="));
+        assert_eq!(ios_env(name), image, "{name} in ios.yml");
     }
 }
 
@@ -653,6 +660,66 @@ fn the_app_is_named_and_versioned_as_the_contract_and_the_core() {
     );
 }
 
+/// The macOS jobs run every test of the app, and sign nothing: test.sh tests the scheme whose test
+/// action holds both test targets, with no test left out; ipa.sh builds without signing, and
+/// nothing gives the project a team, a profile or an entitlement.
+#[test]
+fn the_macos_scripts_run_every_test_and_sign_nothing() {
+    assert_eq!(
+        TEST_SH.matches("xcodebuild test \\\n").count(),
+        1,
+        "test.sh"
+    );
+    assert_eq!(TEST_SH.matches("-scheme Schuss \\\n").count(), 1, "test.sh");
+    for option in [
+        "-only-testing",
+        "-skip-testing",
+        "-testPlan",
+        "-only-test-configuration",
+        "-skip-test-configuration",
+        "-test-iterations",
+        "-retry-tests-on-failure",
+    ] {
+        assert!(!TEST_SH.contains(option), "test.sh: {option}");
+    }
+    let project = &yaml_rust2::YamlLoader::load_from_str(PROJECT_YML).unwrap()[0];
+    let tested: Vec<&str> = project["schemes"]["Schuss"]["test"]["targets"]
+        .as_vec()
+        .unwrap()
+        .iter()
+        .map(|target| target.as_str().unwrap())
+        .collect();
+    assert_eq!(tested, ["SchussTests", "SchussUITests"], "ios/project.yml");
+    assert_eq!(
+        IPA_SH.matches("CODE_SIGNING_ALLOWED=NO\n").count(),
+        1,
+        "ipa.sh"
+    );
+    for signing in [
+        "codesign",
+        "DEVELOPMENT_TEAM",
+        "CODE_SIGN_IDENTITY",
+        "PROVISIONING_PROFILE",
+        "-allowProvisioningUpdates",
+        "-exportArchive",
+        "mobileprovision",
+    ] {
+        assert!(!IPA_SH.contains(signing), "ipa.sh: {signing}");
+    }
+    assert_eq!(
+        project["settings"]["base"]["DEVELOPMENT_TEAM"].as_str(),
+        Some(""),
+        "ios/project.yml"
+    );
+    for setting in [
+        "CODE_SIGN_ENTITLEMENTS",
+        "PROVISIONING_PROFILE",
+        "entitlements",
+    ] {
+        assert!(!PROJECT_YML.contains(setting), "ios/project.yml: {setting}");
+    }
+}
+
 /// mutate.sh takes the verdict of muter-verdict.sh, on the files it gave Muter.
 #[test]
 fn mutate_sh_takes_the_verdict_on_the_files_it_gave_muter() {
@@ -771,4 +838,29 @@ fn muter_passes_only_on_every_given_file_with_every_mutant_killed() {
         assert!(out.contains(other), "{given:?}: {out}");
     }
     assert_eq!(muter_verdict(&killed, &[]).0, Some(1));
+}
+
+/// shellcheck, in `verify` and the Linux job of ios.yml, reads every script of ios/scripts, and
+/// only those: the stage names each one, since it runs without a shell to expand a glob.
+#[test]
+fn shellcheck_reads_every_script_of_the_ios_lane() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../ios/scripts");
+    let mut scripts: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .map(|name| format!("ios/scripts/{name}"))
+        .collect();
+    scripts.sort();
+    assert!(
+        scripts.iter().all(|script| {
+            std::path::Path::new(script).extension() == Some(std::ffi::OsStr::new("sh"))
+        }),
+        "{scripts:?}"
+    );
+    let stage = xtask::verify::STAGES
+        .iter()
+        .find(|stage| stage.name == "ios-shellcheck")
+        .unwrap();
+    assert_eq!(stage.command[0], "shellcheck");
+    assert_eq!(stage.command[1..], scripts);
 }
