@@ -1,0 +1,117 @@
+// The contrast gate on the tokens of the identity: every pair of checks.json, in each of the four
+// palettes, at its level, and the distance of the accent from each run colour.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { failures, gate, resolve } from '../gate.mjs';
+
+const read = (name) => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
+const TOKENS = read('tokens.json');
+const CHECKS = read('checks.json');
+const PALETTES = ['givre light', 'givre dark', 'poudreuse light', 'poudreuse dark'];
+
+// The tokens with `path` set to `value`.
+function withToken(path, value) {
+  const tokens = structuredClone(TOKENS);
+  path.split('.').reduce((group, key) => group[key]).$value = value;
+  return tokens;
+}
+
+test('the decided palettes pass the gate: 33 contrasts and 16 distances in each', () => {
+  const results = gate(TOKENS, CHECKS);
+  assert.deepEqual(failures(results), []);
+  for (const palette of PALETTES) {
+    const own = results.filter((result) => result.palette === palette);
+    assert.equal(own.filter((result) => result.vision === undefined).length, 33, palette);
+    assert.equal(own.filter((result) => result.vision !== undefined).length, 16, palette);
+  }
+  assert.equal(results.length, 196);
+  assert.ok(results.every((result) => result.pass && result.value >= result.required));
+});
+
+test('a pair takes the colours of its palette, its level, and its schemes only', () => {
+  const results = gate(TOKENS, CHECKS);
+  const find = (palette, pair, vision) =>
+    results
+      .filter((result) => result.palette === palette && result.pair === pair && result.vision === vision)
+      .map((result) => ({ ...result, value: result.value.toFixed(2) }));
+  // White on black: 21:1 whatever the level.
+  assert.deepEqual(find('givre light', 'pill text / pill'), [
+    { palette: 'givre light', pair: 'pill text / pill', value: '21.00', required: 4.5, level: 'AA', pass: true },
+  ]);
+  assert.deepEqual(find('poudreuse dark', 'banner distance / banner').map((result) => [result.value, result.required]), [['21.00', 7]]);
+  assert.deepEqual(find('poudreuse dark', 'accent / red run', 'tritanopia').map((result) => Object.keys(result)), [
+    ['palette', 'pair', 'vision', 'value', 'required', 'pass'],
+  ]);
+  assert.deepEqual(find('givre light', 'green run / lit relief').map((result) => result.required), [3]);
+  assert.equal(find('givre dark', 'black run / map base').length, 0);
+  assert.equal(find('givre light', 'black run / its casing').length, 0);
+  assert.equal(find('poudreuse dark', 'black run / its casing').length, 1);
+  assert.equal(find('givre dark', 'accent / red run', 'tritanopia').length, 1);
+});
+
+test('an accent equal to a run colour fails, named with its palette and its value', () => {
+  const tokens = withToken('color.givre.dark.accent', '{color.run.dark.blue}');
+  const found = failures(gate(tokens, CHECKS));
+  assert.deepEqual(
+    found.filter((line) => line.includes('accent / blue run')),
+    ['normal', 'deuteranopia', 'protanopia', 'tritanopia'].map(
+      (vision) => `givre dark: accent / blue run (${vision}): ΔE00 0.00 < 20`,
+    ),
+  );
+  assert.ok(found.every((line) => line.startsWith('givre dark: ')), found.join('\n'));
+});
+
+test('a text equal to its background fails, named with its palette and its value', () => {
+  const tokens = withToken('color.poudreuse.light.text', '#EFEFF4');
+  const found = failures(gate(tokens, CHECKS));
+  assert.deepEqual(found.filter((line) => line.includes(' / bg:')), [
+    'poudreuse light: text / bg: contrast 1.00:1 < 4.5:1 (AA)',
+    'poudreuse light: key figures / bg: contrast 1.00:1 < 7:1 (AAA)',
+  ]);
+  assert.ok(found.every((line) => line.startsWith('poudreuse light: ')), found.join('\n'));
+});
+
+test('a pair exactly at its level passes, and just below it fails', () => {
+  const checks = (level, min) => ({
+    ...CHECKS,
+    levels: { exact: level },
+    contrast: [{ pair: 'text / itself', fg: '{color.$theme.$scheme.text}', bg: '{color.$theme.$scheme.text}', level: 'exact' }],
+    deltaE: { ...CHECKS.deltaE, min, pairs: [{ pair: 'accent / itself', a: '{color.$theme.$scheme.accent}', b: '{color.$theme.$scheme.accent}' }] },
+  });
+  assert.deepEqual(failures(gate(TOKENS, checks(1, 0))), []);
+  const found = failures(gate(TOKENS, checks(1.001, 0.001)));
+  assert.equal(found.length, 4 * 5);
+  assert.equal(found[0], 'givre light: text / itself: contrast 1.00:1 < 1.001:1 (exact)');
+  assert.equal(found[1], 'givre light: accent / itself (normal): ΔE00 0.00 < 0.001');
+});
+
+test('resolve follows aliases to a colour, and refuses a reference to anything else', () => {
+  assert.equal(resolve(TOKENS, '{color.run.light.casingBlack}'), '#FFFFFF');
+  assert.equal(resolve(TOKENS, '{color.givre.light.accent}'), '#00D2BA');
+  const refused = [
+    ['{color.givre.light.nope}', 'no token color.givre.light.nope'],
+    ['{color.givre.light}', 'no token color.givre.light'],
+    ['{color.toString}', 'no token color.toString'],
+    ['color.givre.light.bg', 'not a reference: color.givre.light.bg'],
+    ['{color.givre.light.bg', 'not a reference: {color.givre.light.bg'],
+    ['{font.text}', 'font.text is not a colour: "Archivo"'],
+    ['{touchTarget}', 'touchTarget is not a colour: {"value":56,"unit":"px"}'],
+  ];
+  for (const [ref, message] of refused) assert.throws(() => resolve(TOKENS, ref), { message }, ref);
+  const broken = withToken('color.sos.dark.text', '{color.sos.nope}');
+  assert.throws(() => resolve(broken, '{color.sos.dark.text}'), { message: 'no token color.sos.nope' });
+  assert.throws(() => resolve(withToken('color.sos.dark.text', '#00000'), '{color.sos.dark.text}'), {
+    message: 'color.sos.dark.text is not a colour: "#00000"',
+  });
+});
+
+test('a pair that names a missing token or level fails the gate, with the pair and the palette', () => {
+  const missing = { ...CHECKS, contrast: [{ pair: 'text / nope', fg: '{color.$theme.$scheme.text}', bg: '{color.$theme.$scheme.nope}', level: 'AA' }] };
+  assert.throws(() => gate(TOKENS, missing), { message: 'givre light: text / nope: no token color.givre.light.nope' });
+  const level = { ...CHECKS, contrast: [{ ...CHECKS.contrast[0], level: 'AAAA' }] };
+  assert.throws(() => gate(TOKENS, level), { message: 'givre light: text / bg: no level AAAA' });
+  const distance = { ...CHECKS, deltaE: { ...CHECKS.deltaE, pairs: [{ pair: 'accent / nope', a: '{color.$theme.$scheme.accent}', b: '{color.run.$scheme.nope}' }] } };
+  assert.throws(() => gate(TOKENS, distance), { message: 'givre light: accent / nope: no token color.run.light.nope' });
+});
