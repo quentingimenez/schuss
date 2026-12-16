@@ -150,6 +150,9 @@ const FILES = [
 ];
 
 // What the build writes, file name → text.
+// The disable below hides one mutant, readFileSync(TOKENS, ""): equivalent, an empty encoding gives
+// a Buffer, which JSON.parse turns into text as UTF-8 too. Residual risk: none, tokens.json is
+// UTF-8.
 // Stryker disable next-line StringLiteral: equivalent, JSON.parse decodes a Buffer as UTF-8 too
 export async function outputs(tokens = JSON.parse(readFileSync(TOKENS, 'utf8'))) {
   const dictionary = new StyleDictionary({

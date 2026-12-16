@@ -4,7 +4,11 @@
 const hexToRgb = (hex) => [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255);
 
 // sRGB to linear light (IEC 61966-2-1).
-// Stryker disable next-line EqualityOperator: equivalent, no 8-bit channel is 0.04045 (10/255 is below, 11/255 above)
+// The disable below hides two mutants. `c < 0.04045` is equivalent: no 8-bit channel is 0.04045
+// (10/255 is below, 11/255 above). `c > 0.04045` swaps the pieces and is killed by "the
+// simulation works on linear light" (0x0A on the linear piece), the contrast tests and others,
+// as checked by applying it by hand. Residual risk: none for 8-bit colours, the only input.
+// Stryker disable next-line EqualityOperator: equivalent, see above
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 
 // Relative luminance and contrast ratio, as WCAG 2 defines them.
@@ -42,7 +46,11 @@ export function lab([r, g, b]) {
   const x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047;
   const y = 0.2126729 * r + 0.7151522 * g + 0.072175 * b;
   const z = (0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883;
-  // Stryker disable next-line EqualityOperator: equivalent, both pieces of f meet at 216/24389
+  // The disable below hides two mutants. `t >= 216 / 24389` is equivalent: both pieces of f give
+  // 6/29 there. `t <= 216 / 24389` swaps the pieces and is killed by "lab converts linear sRGB to
+  // CIELAB D65", as checked by applying it by hand. Residual risk: at t = 216/24389 exactly, the
+  // two pieces may differ in the last bit of a double, far below the 4 decimals of any test.
+  // Stryker disable next-line EqualityOperator: equivalent, see above
   const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116);
   const [fx, fy, fz] = [f(x), f(y), f(z)];
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
@@ -69,6 +77,9 @@ export function ciede2000([L1, a1, b1], [L2, a2, b2]) {
   // The hue difference along the shorter arc, in [-180, 180]. dhp reaches the distance only
   // through sin(dhp / 2) and turn(h1p + dhp / 2), which a change of 720° leaves as they are.
   let dhp = h2p - h1p;
+  // The two disables below hide one mutant each, the other sign of 360: equivalent, the two values
+  // are 720° apart, a full turn of dhp / 2. Residual risk: turn() of a larger sum may differ in
+  // the last bit of a double, far below the 4 decimals of Sharma's table.
   // Stryker disable next-line AssignmentOperator: equivalent, dhp - 360 and dhp + 360 are 720° apart
   if (dhp > 180) dhp -= 360;
   // Stryker disable next-line AssignmentOperator: equivalent, dhp + 360 and dhp - 360 are 720° apart
