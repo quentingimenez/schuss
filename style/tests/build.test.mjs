@@ -1,46 +1,84 @@
 // What the build writes (build.mjs): the four styles and the review page, as committed, and the
 // check that finds them missing or changed without writing over them.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { main, outputs } from '../build.mjs';
 import { features } from '../features.mjs';
+import { review } from '../review.mjs';
 
 const STYLE = fileURLToPath(new URL('..', import.meta.url));
 const NAMES = ['givre-light', 'givre-dark', 'poudreuse-light', 'poudreuse-dark'];
 const PATHS = [...NAMES.map((name) => `dist/${name}.json`), 'review.html'];
+const BUILD = join(STYLE, 'build.mjs');
+const USAGE = 'usage: node build.mjs [--check] [dir]';
+const STALE = (paths) => `style: ${paths.join(', ')} not what the build writes: run npm --prefix style run build`;
 
-test('the committed styles and review page are what the build writes', () => {
+// Runs the command line in an empty temporary directory, and gives what it did there.
+function command(args) {
+  const cwd = mkdtempSync(join(tmpdir(), 'schuss-style-'));
+  try {
+    const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' });
+    return [result.status, result.stdout, result.stderr, readdirSync(cwd)];
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+// The review page is compared byte for byte by the style-dist stage only: while Stryker runs in
+// place, it writes `// @ts-nocheck` into the scripts of every HTML file (its disableTypeChecks).
+test('the committed styles are what the build writes', () => {
   const files = outputs();
   assert.deepEqual(Object.keys(files), PATHS);
-  for (const [path, text] of Object.entries(files)) assert.equal(readFileSync(join(STYLE, path), 'utf8'), text, path);
+  for (const path of PATHS.slice(0, 4)) assert.equal(readFileSync(join(STYLE, path), 'utf8'), files[path], path);
 });
 
-test('the build writes the files, and --check finds one missing or changed without writing', () => {
+test('the build writes the files to a directory, and --check finds one missing or changed without writing', () => {
   const dir = mkdtempSync(join(tmpdir(), 'schuss-style-'));
   const said = [];
-  const run = (args) => main(args, { dir, log: (line) => said.push(line) });
+  const run = (args) => main(args, { log: (line) => said.push(line) });
   try {
-    assert.equal(run(['--check']), 1);
-    assert.equal(said.at(-1), `style: ${PATHS.join(', ')} not what the build writes: run npm --prefix style run build`);
-    assert.throws(() => readFileSync(join(dir, 'review.html')), { code: 'ENOENT' });
-    assert.equal(run([]), 0);
+    assert.equal(run(['--check', dir]), 1);
+    assert.equal(said.at(-1), STALE(PATHS));
+    assert.deepEqual(readdirSync(dir), []);
+    assert.equal(run([dir]), 0);
+    assert.equal(said.at(-1), `style: ${PATHS.length} files written`);
     for (const [path, text] of Object.entries(outputs())) assert.equal(readFileSync(join(dir, path), 'utf8'), text, path);
-    assert.equal(run(['--check']), 0);
+    assert.equal(run([dir]), 0);
+    assert.equal(run(['--check', dir]), 0);
     assert.equal(said.at(-1), `style: ${PATHS.length} files up to date`);
     writeFileSync(join(dir, 'dist/poudreuse-dark.json'), '{}\n');
-    assert.equal(run(['--check']), 1);
-    assert.equal(said.at(-1), 'style: dist/poudreuse-dark.json not what the build writes: run npm --prefix style run build');
+    assert.equal(run(['--check', dir]), 1);
+    assert.equal(said.at(-1), STALE(['dist/poudreuse-dark.json']));
     assert.equal(readFileSync(join(dir, 'dist/poudreuse-dark.json'), 'utf8'), '{}\n');
-    assert.equal(run(['--write']), 2);
-    assert.equal(said.at(-1), 'usage: node build.mjs [--check]');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the command line refuses an argument it does not know, with its usage, and writes nothing', () => {
+  for (const args of [['--write'], ['-c'], ['--check', '--x'], ['a', 'b'], ['--check', 'a', 'b'], ['a', '--check']]) {
+    assert.deepEqual(command([BUILD, ...args]), [2, `${USAGE}\n`, '', []], args.join(' '));
+  }
+});
+
+test('the command line exits with the verdict of the check', () => {
+  const none = join(mkdtempSync(join(tmpdir(), 'schuss-style-')), 'none');
+  try {
+    assert.deepEqual(command([BUILD, '--check', none]), [1, `${STALE(PATHS)}\n`, '', []]);
+  } finally {
+    rmSync(dirname(none), { recursive: true, force: true });
+  }
+});
+
+test('importing the build runs nothing', () => {
+  const script = 'await import(process.argv[1]);';
+  assert.deepEqual(command(['--input-type=module', '-e', script, pathToFileURL(BUILD).href, '--write']), [0, '', '', []]);
 });
 
 test('the review page shows the four styles of dist/, as they are, on the reference resort', () => {
@@ -54,6 +92,21 @@ test('the review page shows the four styles of dist/, as they are, on the refere
     bbox: bundle.resort.bbox,
     attribution: bundle.attribution,
   });
+  const captions = ['Givre clair', 'Givre sombre', 'Poudreuse clair', 'Poudreuse sombre'];
+  const maps = NAMES.map((name, index) => `<figure><figcaption>${captions[index]}</figcaption><div class="map" id="${name}"></div></figure>`);
+  assert.ok(page.includes(`<main>\n${maps.join('\n')}\n</main>`));
+  // MapLibre GL JS comes pinned by its hashes, and the script that draws the maps parses.
+  const pinned = (file, tag) => new RegExp(`<${tag} [a-z]+="https://unpkg\\.com/maplibre-gl@5\\.24\\.2/dist/maplibre-gl\\.${file}" integrity="sha384-[A-Za-z0-9+/]{64}"`);
+  assert.match(page, pinned('js', 'script'));
+  assert.match(page, pinned('css', 'link rel="stylesheet"'));
+  const [, script] = page.match(/<script>\n(.*?)<\/script>/s) ?? assert.fail('no script');
+  assert.doesNotThrow(() => new Function(script));
+  assert.match(script, /new maplibregl\.Map\(/);
+});
+
+test('the review page keeps its data out of the markup', () => {
+  const page = review({ 'givre-light': { name: '</script><script>alert(1)</script>' } }, {}, { resort: { bbox: [0, 0, 1, 1] }, attribution: '<b>' });
+  const [, json] = page.match(/<script type="application\/json" id="data">(.*?)<\/script>/s);
+  assert.deepEqual(JSON.parse(json), { styles: { 'givre-light': { name: '</script><script>alert(1)</script>' } }, features: {}, bbox: [0, 0, 1, 1], attribution: '<b>' });
   assert.doesNotMatch(json, /</);
-  for (const name of NAMES) assert.match(page, new RegExp(`<div class="map" id="${name}"></div>`));
 });
