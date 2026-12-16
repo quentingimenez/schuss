@@ -165,6 +165,14 @@ pub const STAGES: &[Stage] = &[
         command: &["actionlint"],
         offline: None,
     },
+    // npm has no offline audit: with `--offline` the stage still asks the registry, and fails
+    // without the network rather than passing unchecked.
+    Stage {
+        name: "npm-audit",
+        workflow: Workflow::Repo,
+        command: &["npm", "audit", "--audit-level=moderate"],
+        offline: None,
+    },
 ];
 
 /// The stages that `--mutants` adds, after its Rust mutation step, `mutants`.
@@ -598,7 +606,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "npm",
                 "commits",
                 "repo-tests",
-                "actionlint"
+                "actionlint",
+                "npm-audit"
             ]
         );
     }
@@ -861,6 +870,11 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),
+                // npm has no offline audit: without the network, the stage fails.
+                (
+                    "npm-audit",
+                    "npm audit --audit-level=moderate".to_owned()
+                ),
             ]
         );
     }

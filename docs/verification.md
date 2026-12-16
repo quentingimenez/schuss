@@ -90,7 +90,8 @@ Comme dans LiveChat :
   ajoute le drapeau hors-ligne de chaque outil (`--offline`, `--no-fetch` pour `cargo audit`,
   `--cargo-arg=--offline` pour cargo-mutants) : c'est un repli quand le réseau manque. Il lit
   les caches remplis par un passage en ligne, et la base d'alertes locale peut être plus vieille
-  que celle de la CI : un vert hors-ligne ne remplace pas un vert en ligne.
+  que celle de la CI : un vert hors-ligne ne remplace pas un vert en ligne. npm n'a pas d'audit
+  hors-ligne : `npm-audit` interroge toujours le registre, et échoue sans réseau.
 - `--mutants` ajoute, après la batterie, l'étape `mutants` : cargo-mutants sur les lignes `.rs`
   changées depuis la base commune de `HEAD` et `origin/main`, puis `gate-mutation`
   (`npm run test:mutation`, Stryker sur les scripts du gate). Un fichier `.rs` non suivi par Git
@@ -127,15 +128,22 @@ Les étapes en place :
 | commits | `npx --no -- commitlint --from <merge-base avec origin/main> --to HEAD --verbose` | `repo.yml` |
 | repo-tests | `npm run test:repo` | `repo.yml` |
 | actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
+| npm-audit | `npm audit --audit-level=moderate` (outils npm du dépôt, dev compris) | `repo.yml` |
 | mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest` | à venir en CI |
 | gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |
 
-Le test anti-divergence lit chaque workflow avec `xtask/src/workflow.rs`. Il refuse une commande
-qu'aucune étape ne rejoue, un bloc `run:` multiligne autre que les installations connues, une
-action hors de la liste fermée (checkout, setup-node, install-action, rust-cache), une variable
-d'environnement hors liste, une condition autre que celle du contrôle des commits, et les clés
-`defaults`, `working-directory`, `shell`, `continue-on-error`, `container` et `services`. Un
-nouveau workflow doit être rejoué ou exclu avec sa raison.
+Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et
+n'admet que des listes fermées, à chaque niveau :
+- les clés d'un workflow, d'un job, d'un pas et de `on.pull_request` : pas de `defaults`, de `if`
+  sur un job, de `continue-on-error`, de `shell` ni de `working-directory` ;
+- les variables d'environnement ;
+- une seule condition de pas, celle du contrôle des commits ;
+- quatre actions (checkout, setup-node, install-action, rust-cache), épinglées par commit, chacune
+  avec ses entrées et leurs valeurs ;
+- un seul bloc `run:` multiligne, l'installation d'actionlint et de shellcheck, au texte exact.
+
+Chaque commande d'une ligne, mot pour mot, est une étape, et chaque étape est une commande d'un
+workflow. Un nouveau workflow doit être rejoué ou exclu avec sa raison.
 
 Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 
