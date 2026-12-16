@@ -165,6 +165,14 @@ pub const STAGES: &[Stage] = &[
         command: &["actionlint"],
         offline: None,
     },
+    // npm has no offline audit: with `--offline` the script still asks the registry, and fails
+    // without the network rather than passing unchecked.
+    Stage {
+        name: "npm-audit",
+        workflow: Workflow::Repo,
+        command: &["node", "scripts/ci/npm-audit.mjs"],
+        offline: None,
+    },
 ];
 
 /// The stages that `--mutants` adds, after its Rust mutation step, `mutants`.
@@ -450,11 +458,11 @@ mod tests {
     const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
     const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
 
-    /// The workflows that `verify` replays, by file name.
-    const REPLAYED: [(&str, &str); 3] = [
-        ("gate-mutation.yml", GATE_MUTATION_YML),
-        ("repo.yml", REPO_YML),
-        ("rust.yml", RUST_YML),
+    /// The workflows that `verify` replays, by file name: each one runs only its own stages.
+    const REPLAYED: [(&str, Workflow); 3] = [
+        ("gate-mutation.yml", Workflow::GateMutation),
+        ("repo.yml", Workflow::Repo),
+        ("rust.yml", Workflow::Rust),
     ];
 
     /// The workflows that `verify` does not replay, and why.
@@ -598,7 +606,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "npm",
                 "commits",
                 "repo-tests",
-                "actionlint"
+                "actionlint",
+                "npm-audit"
             ]
         );
     }
@@ -618,26 +627,72 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         assert!(commands(REPO_YML).contains(&words(COMMITS)));
     }
 
+    /// Stages that another workflow runs too, by that workflow and the stage name: each one
+    /// installs the tooling of its job.
+    const SHARED: [(Workflow, &str); 1] = [(Workflow::GateMutation, "npm")];
+
     #[test]
-    fn every_check_of_the_workflows_is_a_stage() {
-        let mut replayed: Vec<Vec<String>> = every_stage()
-            .map(|stage| words(&stage.argv(false)))
-            .collect();
-        replayed.push(words(COMMITS));
-        for (name, text) in REPLAYED {
-            for line in commands(text) {
+    fn every_check_of_a_workflow_is_one_of_its_stages() {
+        for (name, workflow) in REPLAYED {
+            let mut replayed: Vec<Vec<String>> = every_stage()
+                .filter(|stage| {
+                    stage.workflow == workflow || SHARED.contains(&(workflow, stage.name))
+                })
+                .map(|stage| words(&stage.argv(false)))
+                .collect();
+            if workflow == Workflow::Repo {
+                replayed.push(words(COMMITS));
+            }
+            for line in commands(workflow_text(workflow)) {
                 assert!(
                     replayed.contains(&line),
-                    "{name} runs {line:?}, which no stage of `cargo xtask verify` replays"
+                    "{name} runs {line:?}, which no stage of its own replays"
                 );
             }
         }
     }
 
     #[test]
+    fn the_stages_of_each_workflow_run_in_its_order() {
+        let mutants = Options {
+            mutants: true,
+            ..Options::default()
+        };
+        for (name, workflow) in REPLAYED {
+            let replayed: Vec<Vec<String>> = super::steps(mutants)
+                .filter_map(|step| match step {
+                    super::Step::Stage(stage) if stage.workflow == workflow => {
+                        Some(words(&stage.argv(false)))
+                    }
+                    super::Step::Commits if workflow == Workflow::Repo => Some(words(COMMITS)),
+                    _ => None,
+                })
+                .collect();
+            let run: Vec<Vec<String>> = commands(workflow_text(workflow))
+                .into_iter()
+                .filter(|line| replayed.contains(line))
+                .collect();
+            assert_eq!(run, replayed, "{name} runs its stages in another order");
+        }
+    }
+
+    #[test]
+    fn each_replayed_file_is_the_text_of_its_workflow() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../.github/workflows");
+        for (name, replayed) in REPLAYED {
+            let text = std::fs::read_to_string(format!("{dir}/{name}")).unwrap();
+            assert_eq!(
+                text,
+                workflow_text(replayed),
+                "{name} is not the text of {replayed:?}"
+            );
+        }
+    }
+
+    #[test]
     fn the_workflows_hide_no_command_from_the_stages() {
-        for (name, text) in REPLAYED {
-            check_workflow(name, &workflow::read(text).unwrap());
+        for (name, replayed) in REPLAYED {
+            check_workflow(name, &workflow::read(workflow_text(replayed)).unwrap());
         }
     }
 
@@ -822,8 +877,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         found.sort();
         let mut known: Vec<&str> = REPLAYED
             .iter()
-            .chain(&NOT_REPLAYED)
             .map(|(name, _)| *name)
+            .chain(NOT_REPLAYED.iter().map(|(name, _)| *name))
             .collect();
         known.sort_unstable();
         assert_eq!(found, known);
@@ -861,6 +916,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),
+                // npm has no offline audit: without the network, the stage fails.
+                ("npm-audit", "node scripts/ci/npm-audit.mjs".to_owned()),
             ]
         );
     }

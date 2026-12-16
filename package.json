@@ -20,5 +20,10 @@
     "@commitlint/load": "21.3.0",
     "@stryker-mutator/core": "10.1.1",
     "husky": "9.1.7"
+  },
+  "overrides": {
+    "@stryker-mutator/core": {
+      "minimatch": "11.0.13"
+    }
   }
 }

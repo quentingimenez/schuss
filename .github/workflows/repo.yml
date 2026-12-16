@@ -69,3 +69,6 @@ jobs:
 
       - name: Workflow lint
         run: actionlint
+
+      - name: Dependency audit
+        run: node scripts/ci/npm-audit.mjs

@@ -172,7 +172,8 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
     - l'`.ipa` en artefact ;
   - contrats : schémas valides, fixtures dorées intactes, fichiers générés à jour ;
   - design : le test de contraste ;
-  - commitlint et `actionlint`.
+  - commitlint, `actionlint`, et l'audit des dépendances npm, bloquant (avec sa liste
+    d'exceptions justifiées).
 - **La vitesse** :
   - la CI installe les outils de chaque job en binaires précompilés, aux mêmes versions que
     l'image de l'espace Coder ; un test compare ces versions, et `verify` rejoue exactement les
