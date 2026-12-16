@@ -10,6 +10,11 @@ name: ci-gate
 #
 # `edited` reruns the gate when the PR changes its base branch: the verdict must come from the
 # scripts of the new base. Any other edit reruns it too, and that costs nothing.
+#
+# The other workflows do not run again on a change of base, and their checks were computed for
+# the old one (the commits, the mutated diff). So the sentinel carries the base it ran for, and
+# the gate waits for the one of the current base: closing and reopening the PR, or a push, runs
+# them all again for it.
 
 on:
   pull_request:
@@ -55,7 +60,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GATE_CHECK_NAME: "ci-gate"
-          GATE_SENTINEL: "repo checks"
+          GATE_SENTINEL: "repo checks (${{ github.event.pull_request.base.ref }})"
           GATE_TIMEOUT_SECONDS: "3300"
           GATE_POLL_SECONDS: "15"
           GATE_STABILITY_SECONDS: "30"
