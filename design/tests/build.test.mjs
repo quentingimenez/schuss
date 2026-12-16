@@ -119,8 +119,8 @@ test('the web theme: Givre by default, Poudreuse by data-theme, dark by the devi
     '   follows the device, or data-scheme="light" or "dark" on the root element. */',
     '',
     ':root {',
-    '  --schuss-font-text: "Archivo";',
-    '  --schuss-font-digits: "Schuss Mono";',
+    '  --schuss-font-text: "Archivo", system-ui, sans-serif;',
+    '  --schuss-font-digits: "Atkinson Hyperlegible Mono", ui-monospace, monospace;',
     '  --schuss-touch-target: 56px;',
     '}',
     '',
@@ -179,8 +179,8 @@ test('the web theme gives the root the palette of its theme and scheme, in all 3
         // Givre unless data-theme is poudreuse; the scheme of data-scheme, or else of the device.
         const own = palette(theme === 'poudreuse' ? 'poudreuse' : 'givre', ['light', 'dark'].includes(scheme) ? scheme : device);
         const expected = [
-          ['--schuss-font-text', '"Archivo"'],
-          ['--schuss-font-digits', '"Schuss Mono"'],
+          ['--schuss-font-text', '"Archivo", system-ui, sans-serif'],
+          ['--schuss-font-digits', '"Atkinson Hyperlegible Mono", ui-monospace, monospace'],
           ['--schuss-touch-target', '56px'],
           ['color-scheme', ['light', 'dark'].includes(scheme) ? scheme : device],
           ...own.map(([name, hex]) => [`--schuss-${kebab(name)}`, hex.toLowerCase()]),
@@ -291,14 +291,22 @@ test('a SwiftUI app can make a palette of its own: SchussPalette has a public in
 });
 
 test('the fonts and the touch target are constants of every platform', async () => {
+  // Decision 0001: Archivo for the text, Atkinson Hyperlegible Mono for the figures, both under the
+  // SIL Open Font License 1.1. The apps carry the fonts; the web falls back on the fonts of the
+  // device, a monospace one for the figures.
   const files = await outputs(TOKENS);
   const constants = {
+    'schuss-theme.css': [
+      '  --schuss-font-text: "Archivo", system-ui, sans-serif;',
+      '  --schuss-font-digits: "Atkinson Hyperlegible Mono", ui-monospace, monospace;',
+      '  --schuss-touch-target: 56px;',
+    ],
     'SchussTokens.swift': [
       '    public static let fontText = "Archivo"',
-      '    public static let fontDigits = "Schuss Mono"',
+      '    public static let fontDigits = "Atkinson Hyperlegible Mono"',
       '    public static let touchTarget: CGFloat = 56',
     ],
-    'SchussTokens.kt': ['    val fontText = "Archivo"', '    val fontDigits = "Schuss Mono"', '    val touchTarget = 56.dp'],
+    'SchussTokens.kt': ['    val fontText = "Archivo"', '    val fontDigits = "Atkinson Hyperlegible Mono"', '    val touchTarget = 56.dp'],
   };
   for (const [name, lines] of Object.entries(constants)) {
     const text = files.get(name);
@@ -313,39 +321,54 @@ test('the type scale, the spacing and the radii are constants of every platform'
   const files = await outputs(TOKENS);
   const css = files.get('schuss-theme.css');
   const root = css.slice(css.indexOf(':root {'), css.indexOf('}'));
+  // The sizes of the web are in rem, 16 px each, so that they follow the text size of the browser.
   for (const line of [
-    '--schuss-type-title-family: "Archivo";',
-    '--schuss-type-title-size: 36px;',
+    '--schuss-type-title-family: "Archivo", system-ui, sans-serif;',
+    '--schuss-type-title-size: 2.25rem;',
     '--schuss-type-title-line-height: 1.02;',
     '--schuss-type-title-weight: 800;',
     '--schuss-type-title-width: 75%;',
     '--schuss-type-title-tracking: -0.005em;',
-    '--schuss-type-display-family: "Schuss Mono";',
-    '--schuss-type-map-label-size: 11.5px;',
+    '--schuss-type-title-numeric: normal;',
+    '--schuss-type-display-family: "Atkinson Hyperlegible Mono", ui-monospace, monospace;',
+    '--schuss-type-body-size: 1.0625rem;',
+    '--schuss-type-body-figure-size: 1.0625rem;',
+    '--schuss-type-body-figure-numeric: tabular-nums;',
+    '--schuss-type-label-size: 0.875rem;',
+    '--schuss-type-label-weight: 700;',
+    '--schuss-type-map-label-size: 0.71875rem;',
     '--schuss-type-figure-tracking: 0em;',
     '--schuss-space-xl: 20px;',
+    '--schuss-space-xxxl: 32px;',
+    '--schuss-space-xxxxl: 48px;',
     '--schuss-radius-pill: 999px;',
   ]) {
     assert.ok(root.includes(`\n  ${line}\n`), line);
   }
-  // Ten roles of six properties, six spaces and six radii.
+  // Twelve roles of seven properties, eight spaces and six radii.
   const count = (prefix) => root.split('\n').filter((line) => line.startsWith(`  --schuss-${prefix}-`)).length;
-  assert.deepEqual([count('type'), count('space'), count('radius')], [60, 6, 6]);
-  const roles = ['display', 'title', 'figure', 'heading', 'headline', 'button', 'body', 'callout', 'caption', 'map-label'];
-  const properties = ['family', 'size', 'line-height', 'weight', 'width', 'tracking'];
+  assert.deepEqual([count('type'), count('space'), count('radius')], [84, 8, 6]);
+  const roles = ['display', 'title', 'figure', 'heading', 'headline', 'button', 'body', 'body-figure', 'callout', 'label', 'caption', 'map-label'];
+  const properties = ['family', 'size', 'line-height', 'weight', 'width', 'tracking', 'numeric'];
   const named = root.split('\n').filter((line) => line.startsWith('  --schuss-type-')).map((line) => line.split(':')[0].trim());
   assert.deepEqual(named, roles.flatMap((role) => properties.map((property) => `--schuss-type-${role}-${property}`)));
   const swift = files.get('SchussTokens.swift');
   for (const line of [
     'public struct SchussTextStyle: Sendable {',
-    '    public static let typeTitle = SchussTextStyle(family: "Archivo", size: 36, lineHeight: 1.02, weight: 800, width: 75, tracking: -0.005)',
-    '    public static let typeMapLabel = SchussTextStyle(family: "Archivo", size: 11.5, lineHeight: 1.3, weight: 700, width: 100, tracking: 0)',
+    '    public static let typeTitle = SchussTextStyle(family: "Archivo", size: 36, relativeTo: .largeTitle, lineHeight: 1.02, weight: 800, width: 75, tracking: -0.005, monospacedDigit: false)',
+    '    public static let typeBodyFigure = SchussTextStyle(family: "Atkinson Hyperlegible Mono", size: 17, relativeTo: .body, lineHeight: 1.3, weight: 600, width: 100, tracking: 0, monospacedDigit: true)',
+    '    public static let typeMapLabel = SchussTextStyle(family: "Archivo", size: 11.5, relativeTo: .caption2, lineHeight: 1.3, weight: 700, width: 100, tracking: 0, monospacedDigit: false)',
+    '    public static let spaceXxxxl: CGFloat = 48',
     '    public static let spaceXl: CGFloat = 20',
     '    public static let radiusPill: CGFloat = 999',
   ]) {
     assert.ok(swift.includes(`\n${line}\n`), line);
   }
-  assert.ok(swift.includes('\n    public init(\n        family: String,\n        size: CGFloat,\n        lineHeight: CGFloat,\n        weight: Int,\n        width: CGFloat,\n        tracking: CGFloat\n    ) {\n'));
+  assert.ok(
+    swift.includes(
+      '\n    public init(\n        family: String,\n        size: CGFloat,\n        relativeTo: Font.TextStyle,\n        lineHeight: CGFloat,\n        weight: Int,\n        width: CGFloat,\n        tracking: CGFloat,\n        monospacedDigit: Bool\n    ) {\n',
+    ),
+  );
   const kotlin = files.get('SchussTokens.kt');
   for (const line of [
     'import androidx.compose.ui.text.font.FontWeight',
@@ -353,15 +376,50 @@ test('the type scale, the spacing and the radii are constants of every platform'
     'import androidx.compose.ui.unit.em',
     'import androidx.compose.ui.unit.sp',
     'data class SchussTextStyle(',
-    '    val typeTitle = SchussTextStyle(family = "Archivo", size = 36.sp, lineHeight = 1.02.em, weight = FontWeight(800), width = 75f, tracking = (-0.005).em)',
-    '    val typeMapLabel = SchussTextStyle(family = "Archivo", size = 11.5.sp, lineHeight = 1.3.em, weight = FontWeight(700), width = 100f, tracking = 0.em)',
+    '    val fontFeatureSettings: String?,',
+    '    val typeTitle = SchussTextStyle(family = "Archivo", size = 36.sp, lineHeight = 1.02.em, weight = FontWeight(800), width = 75f, tracking = (-0.005).em, fontFeatureSettings = null)',
+    '    val typeBodyFigure = SchussTextStyle(family = "Atkinson Hyperlegible Mono", size = 17.sp, lineHeight = 1.3.em, weight = FontWeight(600), width = 100f, tracking = 0.em, fontFeatureSettings = "tnum")',
+    '    val typeMapLabel = SchussTextStyle(family = "Archivo", size = 11.5.sp, lineHeight = 1.3.em, weight = FontWeight(700), width = 100f, tracking = 0.em, fontFeatureSettings = null)',
+    '    val spaceXxxxl = 48.dp',
     '    val spaceXl = 20.dp',
     '    val radiusPill = 999.dp',
   ]) {
     assert.ok(kotlin.includes(`\n${line}\n`), line);
   }
   for (const [text, start] of [[swift, '    public static let type'], [kotlin, '    val type']]) {
-    assert.equal(text.split('\n').filter((line) => line.startsWith(start)).length, 10);
+    assert.equal(text.split('\n').filter((line) => line.startsWith(start)).length, 12);
+  }
+});
+
+test('every role in the figures font has tabular figures on every platform, and no other role', async () => {
+  // A figure that changes (a speed, a time) keeps its width: font-variant-numeric on the web,
+  // .monospacedDigit() in SwiftUI, the tnum feature in Compose.
+  const files = await outputs(TOKENS);
+  const roles = Object.keys(TOKENS.type).filter((key) => !key.startsWith('$'));
+  const figures = roles.filter((role) => TOKENS.type[role].$value.fontFamily === '{font.digits}');
+  assert.deepEqual(figures, ['display', 'figure', 'bodyFigure']);
+  for (const role of roles) {
+    const tabular = figures.includes(role);
+    const name = `type${capital(role)}`;
+    const line = (text, start) => text.split('\n').find((found) => found.startsWith(start));
+    assert.ok(files.get('schuss-theme.css').includes(`\n  --schuss-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}-numeric: ${tabular ? 'tabular-nums' : 'normal'};\n`), role);
+    assert.ok(line(files.get('SchussTokens.swift'), `    public static let ${name} = `).endsWith(`, monospacedDigit: ${tabular})`), role);
+    assert.ok(line(files.get('SchussTokens.kt'), `    val ${name} = `).endsWith(`, fontFeatureSettings = ${tabular ? '"tnum"' : 'null'})`), role);
+  }
+});
+
+test('every role scales with a text style of iOS, a larger role with a style as large or larger', async () => {
+  // Apple, Human Interface Guidelines, "Typography", the sizes of iOS at the default (Large) text
+  // size: Font.custom(_:size:relativeTo:) scales a role with the style that it names.
+  const APPLE = { largeTitle: 34, title: 28, title2: 22, title3: 20, headline: 17, body: 17, callout: 16, subheadline: 15, footnote: 13, caption: 12, caption2: 11 };
+  const swift = (await outputs(TOKENS)).get('SchussTokens.swift');
+  const roles = [...swift.matchAll(/\n {4}public static let type\w+ = SchussTextStyle\(family: "[^"]+", size: ([\d.]+), relativeTo: \.(\w+),/g)].map(([, size, style]) => [Number(size), style]);
+  assert.equal(roles.length, 12);
+  for (const [size, style] of roles) assert.ok(Object.hasOwn(APPLE, style), `${size}: ${style}`);
+  for (const [size, style] of roles) {
+    for (const [other, otherStyle] of roles) {
+      if (size > other) assert.ok(APPLE[style] >= APPLE[otherStyle], `${size} with ${style}, ${other} with ${otherStyle}`);
+    }
   }
 });
 
@@ -379,6 +437,9 @@ test('a type role in another unit fails the build, named', async () => {
   const tracking = structuredClone(TOKENS);
   tracking.type.title.$value.letterSpacing.unit = 'px';
   await assert.rejects(outputs(tracking), { message: 'typeTitle: a tracking in px, not em' });
+  const numeric = structuredClone(TOKENS);
+  numeric.type.figure.$value.fontVariantNumeric = 'slashed-zero';
+  await assert.rejects(outputs(numeric), { message: 'typeFigure: font-variant-numeric slashed-zero, not normal or tabular-nums' });
 });
 
 test('a palette without a colour of the others fails the build, named', async () => {

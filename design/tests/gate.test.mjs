@@ -173,7 +173,7 @@ test('resolve follows aliases to a colour, and refuses a reference to anything e
     ['{color.givre.light.bg', 'not a reference: {color.givre.light.bg'],
     ['x{color.givre.light.bg}', 'not a reference: x{color.givre.light.bg}'],
     ['{color.givre.light.bg}x', 'not a reference: {color.givre.light.bg}x'],
-    ['{font.text}', 'font.text is not a colour: "Archivo"'],
+    ['{font.text}', 'font.text is not a colour: ["Archivo","system-ui","sans-serif"]'],
     ['{touchTarget}', 'touchTarget is not a colour: {"value":56,"unit":"px"}'],
   ];
   for (const [ref, message] of refused) assert.throws(() => resolve(TOKENS, ref), { message }, ref);
