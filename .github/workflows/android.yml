@@ -2,14 +2,15 @@ name: android
 
 # The checks of the android lane: the `verify` task of android/build.gradle.kts (ktlint, Android
 # Lint with warnings as errors, the JVM tests, the call of the Rust core through the Kotlin bindings
-# and JNA, the screenshots of Paparazzi, the debug build with the `.so` of each ABI), the
-# OSV-Scanner audit of the Gradle lockfiles and verification metadata, and on a PR Pitest on the
-# changed lines of android/core and android/strings (`cargo xtask pitest`: every mutant killed, or
-# justified next to the code). `cargo xtask verify` replays these command lines verbatim: every
-# single-line `run:` here is a stage of xtask/src/verify.rs, or installs targets of the apps. The
-# JDK, the packages of the Android SDK and OSV-Scanner have the versions and checksums of
-# .devcontainer/Dockerfile (checked by xtask/tests/ci_pins.rs). The tests on an emulator are in
-# android-emulator.yml.
+# and JNA, the screenshots of Paparazzi, the debug build with the `.so` of each ABI, and
+# checkPatchedVersions: each patched version of a build tool in android/settings.gradle.kts still
+# raises something), the OSV-Scanner audit of the Gradle lockfiles and verification metadata, and
+# on a PR Pitest on the changed lines of android/core and android/strings (`cargo xtask pitest`:
+# every mutant killed, or justified next to the code). `cargo xtask verify` replays these command
+# lines verbatim: every single-line `run:` here is a stage of xtask/src/verify.rs, or installs
+# targets of the apps. The JDK, the packages of the Android SDK and OSV-Scanner have the versions
+# and checksums of .devcontainer/Dockerfile (checked by xtask/tests/ci_pins.rs). The tests on an
+# emulator are in android-emulator.yml.
 
 on:
   pull_request:
