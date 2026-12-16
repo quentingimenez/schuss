@@ -5,6 +5,18 @@
 //! The library streams: it reads from an `impl BufRead` and writes to an `impl Write`, and never
 //! opens a file nor reads the clock or the environment. Only the binary opens files.
 
+mod geojson;
+mod graph;
+
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::io::{self, BufRead, Write};
+
+use serde::Serialize;
+
+use geojson::{Feature, Geometry, Properties};
+use graph::Pos;
+
 // The core rereads each bundle before it is written, once it has `open_bundle`
 // (contracts/README.md). Until then, this keeps the dependency that the lane opens with.
 use schuss_core as _;
@@ -12,3 +24,670 @@ use schuss_core as _;
 /// The version of the bundle format that the pipeline writes: `format_version` in
 /// `contracts/bundle.schema.json`, which `pipeline/tests/format_version.rs` compares with it.
 pub const FORMAT_VERSION: u32 = 1;
+
+/// The credit line of every bundle (docs/donnees.md).
+const ATTRIBUTION: &str = "© OpenStreetMap contributors, OpenSkiMap";
+
+/// The most, in metres, that a downhill run or a connection climbs from its start to its end.
+const MAX_CLIMB: f64 = 30.0;
+
+/// The kinds of run of the bundle, in the order a run that has several uses takes them.
+const RUN_KINDS: [&str; 8] = [
+    "downhill",
+    "connection",
+    "snow_park",
+    "playground",
+    "nordic",
+    "skitour",
+    "sled",
+    "hike",
+];
+
+/// The difficulties of `OpenStreetMap`, which the bundle keeps as they are.
+const DIFFICULTIES: [&str; 7] = [
+    "novice",
+    "easy",
+    "intermediate",
+    "advanced",
+    "expert",
+    "freeride",
+    "extreme",
+];
+
+/// The kinds of lift that `OpenSkiMap` and the bundle write alike; `t-bar` and `j-bar` take a
+/// `_`, and any other is `other`.
+const LIFT_KINDS: [&str; 9] = [
+    "cable_car",
+    "gondola",
+    "mixed_lift",
+    "chair_lift",
+    "drag_lift",
+    "platter",
+    "rope_tow",
+    "magic_carpet",
+    "funicular",
+];
+
+/// What a bundle takes from its command line rather than from `OpenSkiMap`: nothing in the
+/// pipeline is specific to one country (decision 0005).
+#[derive(Debug, Clone, Copy)]
+pub struct Options<'a> {
+    /// The `OpenSkiMap` id of the ski area, which becomes the id of the resort.
+    pub area: &'a str,
+    /// The ISO 3166-1 alpha-2 code of the country.
+    pub country: &'a str,
+    /// The IANA time zone.
+    pub timezone: &'a str,
+    /// The number to call for help, as dialled.
+    pub emergency_number: &'a str,
+    /// `europe`, `north_america` or `japan`.
+    pub difficulty_convention: &'a str,
+    /// When the bundle is made, in UTC: `YYYY-MM-DDTHH:MM:SSZ`.
+    pub generated_at: &'a str,
+}
+
+/// Why no bundle was written, in English, for the logs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    /// What went wrong.
+    pub reason: String,
+}
+
+/// What the pipeline left out of a bundle it wrote.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Report {
+    /// The runs and lifts of the ski area that are not in the bundle, sorted, each with why:
+    /// `("run <id>", reason)` or `("lift <id>", reason)`.
+    pub left_out: Vec<(String, String)>,
+    /// How many runs and lifts of the input belong to another ski area, or to none.
+    pub other_areas: usize,
+}
+
+/// Writes to `out` the bundle of the ski area `options.area`, from the ski areas, runs and lifts
+/// of `OpenSkiMap`: three `GeoJSON` feature collections, read as streams.
+///
+/// # Errors
+///
+/// When an input is not a feature collection of `OpenSkiMap`, when the ski area is not in
+/// `ski_areas` or has nothing to bundle, when an option breaks the contract, or when `out`
+/// fails. Nothing is written then.
+pub fn bundle(
+    ski_areas: impl BufRead,
+    runs: impl BufRead,
+    lifts: impl BufRead,
+    options: &Options,
+    out: impl Write,
+) -> Result<Report, Error> {
+    check(options)?;
+    let name = area_name(ski_areas, options.area)?;
+    let mut report = Report::default();
+    let runs = members("runs", runs, options.area, &mut report.other_areas, run)?;
+    let lifts = members("lifts", lifts, options.area, &mut report.other_areas, lift)?;
+    let (mut runs, run_lines): (Vec<Run>, Vec<_>) =
+        keep("run", runs, &mut report.left_out).into_iter().unzip();
+    let (lifts, lift_lines): (Vec<Lift>, Vec<_>) = keep("lift", lifts, &mut report.left_out)
+        .into_iter()
+        .unzip();
+    let (nodes, segments, edges) = graph::build(&run_lines, &lift_lines);
+    if nodes.is_empty() {
+        return Err(Error {
+            reason: format!(
+                "the ski area {} has no run nor lift to bundle",
+                options.area
+            ),
+        });
+    }
+    let id = |node: usize| format!("n-{}", node + 1);
+    for (run, segments) in runs.iter_mut().zip(segments) {
+        run.segments = segments
+            .into_iter()
+            .map(|(from, to, line)| Segment {
+                from: id(from),
+                to: id(to),
+                line,
+            })
+            .collect();
+    }
+    let lifts: Vec<Lift> = lifts
+        .into_iter()
+        .zip(edges)
+        .filter_map(|(lift, edge)| {
+            let Some((from, to, line)) = edge else {
+                let why = "its two ends are one node".to_owned();
+                report.left_out.push((format!("lift {}", lift.id), why));
+                return None;
+            };
+            Some(Lift {
+                from: id(from),
+                to: id(to),
+                line,
+                ..lift
+            })
+        })
+        .collect();
+    report.left_out.sort();
+    let bbox = bbox(&runs, &lifts);
+    let bundle = Bundle {
+        format: "schuss.bundle",
+        format_version: FORMAT_VERSION,
+        generated_at: options.generated_at,
+        license: "ODbL-1.0",
+        attribution: ATTRIBUTION,
+        resort: Resort {
+            id: options.area,
+            name,
+            country: options.country,
+            timezone: options.timezone,
+            emergency_number: options.emergency_number,
+            difficulty_convention: options.difficulty_convention,
+            bbox,
+            website: None,
+        },
+        nodes: nodes
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Node {
+                id: id(i),
+                lon: p.lon,
+                lat: p.lat,
+                ele: p.ele,
+                name: None,
+            })
+            .collect(),
+        runs,
+        lifts,
+        pois: [],
+        tiles: None,
+    };
+    write(&bundle, out)?;
+    Ok(report)
+}
+
+/// The name of the ski area `area` in `ski_areas`, or why it has none.
+fn area_name(ski_areas: impl BufRead, area: &str) -> Result<String, Error> {
+    let fail = |reason: &str| Error {
+        reason: format!("the ski area {area} {reason}"),
+    };
+    let (mut found, mut twice) = (None, false);
+    read("ski areas", ski_areas, |feature| {
+        if feature.properties.id == area {
+            twice |= found.replace(feature.properties).is_some();
+        }
+    })?;
+    let found = found.ok_or_else(|| Error {
+        reason: format!("no ski area {area} in the ski areas"),
+    })?;
+    if twice {
+        return Err(fail("is twice in the ski areas"));
+    }
+    text(found.name).ok_or_else(|| fail("has no name"))
+}
+
+/// The box around the lines of the runs and lifts: west, south, east, north.
+fn bbox(runs: &[Run], lifts: &[Lift]) -> [f64; 4] {
+    let lines = runs
+        .iter()
+        .flat_map(|run| run.segments.iter().flat_map(|s| &s.line))
+        .chain(lifts.iter().flat_map(|l| &l.line));
+    let start = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    lines.fold(start, |[west, south, east, north], p| {
+        [
+            west.min(p.lon),
+            south.min(p.lat),
+            east.max(p.lon),
+            north.max(p.lat),
+        ]
+    })
+}
+
+/// Writes the bundle to `out`, then a line break.
+fn write(bundle: &Bundle, mut out: impl Write) -> Result<(), Error> {
+    let mut bytes = Vec::new();
+    let written = bundle.serialize(&mut serde_json::Serializer::with_formatter(
+        &mut bytes,
+        Lines(0),
+    ));
+    written.map_err(|error| Error {
+        reason: format!("the bundle could not be written: {error}"),
+    })?;
+    bytes.push(b'\n');
+    // The core rereads the bytes here once it has `open_bundle`: a bundle it refuses is not
+    // written (pipeline/CLAUDE.md).
+    out.write_all(&bytes)
+        .and_then(|()| out.flush())
+        .map_err(|error| Error {
+            reason: format!("the bundle could not be written: {error}"),
+        })
+}
+
+/// The bundle, in the order of `contracts/bundle.schema.json`. A field that the pipeline does
+/// not fill yet is `None`, written `null`.
+#[derive(Serialize)]
+struct Bundle<'a> {
+    format: &'a str,
+    format_version: u32,
+    generated_at: &'a str,
+    license: &'a str,
+    attribution: &'a str,
+    resort: Resort<'a>,
+    nodes: Vec<Node>,
+    runs: Vec<Run>,
+    lifts: Vec<Lift>,
+    pois: [(); 0],
+    tiles: Option<()>,
+}
+
+/// The resort of a bundle.
+#[derive(Serialize)]
+struct Resort<'a> {
+    id: &'a str,
+    name: String,
+    country: &'a str,
+    timezone: &'a str,
+    emergency_number: &'a str,
+    difficulty_convention: &'a str,
+    bbox: [f64; 4],
+    website: Option<()>,
+}
+
+/// A node of a bundle.
+#[derive(Serialize)]
+struct Node {
+    id: String,
+    lon: f64,
+    lat: f64,
+    ele: Option<f64>,
+    name: Option<()>,
+}
+
+/// A run of a bundle.
+#[derive(Serialize)]
+struct Run {
+    id: String,
+    name: Option<String>,
+    r#ref: Option<String>,
+    kind: &'static str,
+    difficulty: Option<&'static str>,
+    segments: Vec<Segment>,
+}
+
+/// A segment of a run.
+#[derive(Serialize)]
+struct Segment {
+    from: String,
+    to: String,
+    line: Vec<Pos>,
+}
+
+/// A lift of a bundle.
+#[derive(Serialize)]
+struct Lift {
+    id: String,
+    name: Option<String>,
+    r#ref: Option<String>,
+    kind: &'static str,
+    from: String,
+    to: String,
+    line: Vec<Pos>,
+    allows_descent: bool,
+    occupancy: Option<u64>,
+    duration_s: Option<f64>,
+    bubble: Option<bool>,
+    heated: Option<bool>,
+    opening_hours: Option<()>,
+}
+
+/// Reads the features of `input`, the `what` of `OpenSkiMap`.
+fn read(what: &str, input: impl BufRead, each: impl FnMut(Feature)) -> Result<(), Error> {
+    geojson::features(input, each).map_err(|error| Error {
+        reason: format!("the {what}: {error}"),
+    })
+}
+
+/// A run or a lift of `OpenSkiMap` and its line, or why it is left out.
+type Member<T> = Result<(T, Vec<Pos>), String>;
+
+/// The features of `input` that belong to the ski area `area`, by id, each converted or with why
+/// it is left out; `others` counts the other features.
+fn members<T>(
+    what: &str,
+    input: impl BufRead,
+    area: &str,
+    others: &mut usize,
+    convert: fn(Feature) -> Member<T>,
+) -> Result<BTreeMap<String, Member<T>>, Error> {
+    let mut members = BTreeMap::new();
+    read(what, input, |feature| {
+        if !feature
+            .properties
+            .ski_areas
+            .iter()
+            .any(|a| a.properties.id == area)
+        {
+            *others += 1;
+            return;
+        }
+        let id = feature.properties.id.clone();
+        let member = if is_id(&id) {
+            convert(feature)
+        } else {
+            Err("its id is not an id of the bundle".to_owned())
+        };
+        match members.entry(id) {
+            Entry::Vacant(entry) => {
+                entry.insert(member);
+            }
+            Entry::Occupied(mut entry) => {
+                *entry.get_mut() = Err("its id is twice in the input".to_owned());
+            }
+        }
+    })?;
+    Ok(members)
+}
+
+/// The members that are not left out; the others go to `left_out`, as `("<what> <id>", why)`.
+fn keep<T>(
+    what: &str,
+    members: BTreeMap<String, Result<T, String>>,
+    left_out: &mut Vec<(String, String)>,
+) -> Vec<T> {
+    let mut kept = Vec::new();
+    for (id, member) in members {
+        match member {
+            Ok(member) => kept.push(member),
+            Err(why) => left_out.push((format!("{what} {id}"), why)),
+        }
+    }
+    kept
+}
+
+/// A run of `OpenSkiMap` and its line, or why it is left out.
+fn run(feature: Feature) -> Member<Run> {
+    let properties = feature.properties;
+    operating(&properties)?;
+    let uses = &properties.uses;
+    let kind = RUN_KINDS
+        .into_iter()
+        .find(|kind| uses.iter().any(|u| u == kind));
+    let kind = kind.ok_or("none of its uses is a kind of run of the bundle")?;
+    let line = line(feature.geometry)?;
+    let climb = line[line.len() - 1]
+        .ele
+        .zip(line[0].ele)
+        .map_or(0.0, |(end, start)| end - start);
+    if matches!(kind, "downhill" | "connection") && climb > MAX_CLIMB {
+        return Err(format!("it climbs {climb} m, so it is no descent"));
+    }
+    let difficulty = DIFFICULTIES
+        .into_iter()
+        .find(|&d| properties.difficulty.as_deref() == Some(d));
+    let (name, r#ref) = (text(properties.name), text(properties.r#ref));
+    Ok((
+        Run {
+            id: properties.id,
+            name,
+            r#ref,
+            kind,
+            difficulty,
+            segments: Vec::new(),
+        },
+        line,
+    ))
+}
+
+/// A lift of `OpenSkiMap` and its line, from its bottom to its top, or why it is left out.
+fn lift(feature: Feature) -> Member<Lift> {
+    let p = feature.properties;
+    operating(&p)?;
+    let mut line = line(feature.geometry)?;
+    // A lift drawn down goes up. Without both elevations, or with equal ones, its direction is
+    // unknown: it goes as drawn, as OpenStreetMap draws lifts.
+    if line[0]
+        .ele
+        .zip(line[line.len() - 1].ele)
+        .is_some_and(|(start, end)| start > end)
+    {
+        line.reverse();
+    }
+    let kind = match p.lift_type.as_deref() {
+        Some("t-bar") => "t_bar",
+        Some("j-bar") => "j_bar",
+        other => LIFT_KINDS
+            .into_iter()
+            .find(|&kind| other == Some(kind))
+            .unwrap_or("other"),
+    };
+    let lift = Lift {
+        id: p.id,
+        name: text(p.name),
+        r#ref: text(p.r#ref),
+        kind,
+        from: String::new(),
+        to: String::new(),
+        line: Vec::new(),
+        // Only a lift that OpenStreetMap says is not one-way may be ridden down.
+        allows_descent: p.oneway == Some(false),
+        occupancy: p
+            .occupancy
+            .and_then(|n| n.as_u64())
+            .filter(|n| (1..=500).contains(n)),
+        duration_s: p.duration.filter(|&duration| duration > 0.0),
+        bubble: p.bubble,
+        heated: p.heating,
+        opening_hours: None,
+    };
+    Ok((lift, line))
+}
+
+/// Why a run or a lift that is not operating is left out.
+fn operating(properties: &Properties) -> Result<(), String> {
+    match properties.status.as_deref() {
+        Some("operating") => Ok(()),
+        status => Err(format!("its status is {}", status.unwrap_or("unknown"))),
+    }
+}
+
+/// The line of a geometry, or why it has none the bundle can take.
+fn line(geometry: Option<Geometry>) -> Result<Vec<Pos>, String> {
+    let coordinates = match geometry {
+        Some(Geometry::LineString(line)) => line,
+        Some(Geometry::MultiLineString(lines)) if lines.len() == 1 => {
+            lines.into_iter().flatten().collect()
+        }
+        _ => return Err("its geometry is not one line".to_owned()),
+    };
+    let within = |value: f64, min: f64, max: f64| (min..=max).contains(&value);
+    let position = |c: &Vec<f64>| {
+        let (lon, lat, ele) = (*c.first()?, *c.get(1)?, c.get(2).copied());
+        let ok = within(lon, -180.0, 180.0)
+            && within(lat, -90.0, 90.0)
+            && ele.is_none_or(|e| within(e, -500.0, 9000.0));
+        ok.then_some(Pos { lon, lat, ele })
+    };
+    match coordinates.iter().map(position).collect::<Option<Vec<_>>>() {
+        Some(line) if line.len() >= 2 => Ok(line),
+        Some(_) => Err("its line has fewer than two positions".to_owned()),
+        None => Err("a position is out of range".to_owned()),
+    }
+}
+
+/// A text of `OpenSkiMap` as the bundle shows it: without the spaces of ECMA-262 `\s` around it,
+/// U+FEFF included, or `None` when nothing is left or it holds a control character.
+fn text(text: Option<String>) -> Option<String> {
+    let text = text?
+        .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .to_owned();
+    (!text.is_empty() && !text.contains(char::is_control)).then_some(text)
+}
+
+/// Whether `id` is an id of the bundle: at most 128 lower-case letters and digits, separated by
+/// one `.`, `_` or `-`.
+fn is_id(id: &str) -> bool {
+    let part = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    };
+    id.len() <= 128 && id.split(['.', '_', '-']).all(part)
+}
+
+/// Why `options` would make a bundle that breaks the contract, if they would.
+fn check(options: &Options) -> Result<(), Error> {
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let country = options.country;
+    let number = options.emergency_number;
+    let fields = [
+        ("area", options.area, is_id(options.area)),
+        (
+            "country",
+            country,
+            country.len() == 2 && country.bytes().all(|b| b.is_ascii_uppercase()),
+        ),
+        ("timezone", options.timezone, is_timezone(options.timezone)),
+        (
+            "emergency number",
+            number,
+            (2..=6).contains(&number.len()) && digits(number),
+        ),
+        (
+            "difficulty convention",
+            options.difficulty_convention,
+            ["europe", "north_america", "japan"].contains(&options.difficulty_convention),
+        ),
+        (
+            "time",
+            options.generated_at,
+            is_utc_time(options.generated_at),
+        ),
+    ];
+    match fields.into_iter().find(|field| !field.2) {
+        Some((what, value, _)) => Err(Error {
+            reason: format!("the {what} {value:?} breaks the contract"),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Whether `zone` has the syntax of an IANA time zone in the contract.
+fn is_timezone(zone: &str) -> bool {
+    let mut parts = zone.split('/');
+    let area = parts.next().unwrap_or_default();
+    let name = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"_+-".contains(&b))
+    };
+    zone == "UTC"
+        || (area.starts_with(|c: char| c.is_ascii_uppercase())
+            && area.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
+            && zone.contains('/')
+            && parts.all(name))
+}
+
+/// Whether `time` is a time of the calendar in UTC, `YYYY-MM-DDTHH:MM:SSZ`.
+fn is_utc_time(time: &str) -> bool {
+    let number = |at: usize, digits: usize| {
+        let text = time
+            .get(at..at + digits)
+            .filter(|text| text.bytes().all(|b| b.is_ascii_digit()))?;
+        text.parse::<usize>().ok()
+    };
+    let separators = [
+        (4, b'-'),
+        (7, b'-'),
+        (10, b'T'),
+        (13, b':'),
+        (16, b':'),
+        (19, b'Z'),
+    ];
+    let shape = time.len() == 20 && separators.iter().all(|&(at, b)| time.as_bytes()[at] == b);
+    let fields = (
+        number(0, 4),
+        number(5, 2),
+        number(8, 2),
+        number(11, 2),
+        number(14, 2),
+        number(17, 2),
+    );
+    let (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)) = fields
+    else {
+        return false;
+    };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = [
+        31,
+        28 + usize::from(leap),
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    shape
+        && (1..=12).contains(&month)
+        && (1..=days[month - 1]).contains(&day)
+        && hour < 24
+        && minute < 60
+        && second < 60
+}
+
+/// The layout of a bundle: each key of the root and each item of its lists on a line of its
+/// own, so that a diff of two bundles shows which node, run or lift changed.
+struct Lines(usize);
+
+impl serde_json::ser::Formatter for Lines {
+    fn begin_object<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0 += 1;
+        writer.write_all(b"{")
+    }
+
+    fn end_object<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0 -= 1;
+        writer.write_all(b"}")
+    }
+
+    fn begin_array<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0 += 1;
+        writer.write_all(b"[")
+    }
+
+    fn end_array<W: ?Sized + Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        self.0 -= 1;
+        writer.write_all(b"]")
+    }
+
+    fn begin_object_key<W: ?Sized + Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        separate(writer, first, self.0 == 1)
+    }
+
+    fn begin_array_value<W: ?Sized + Write>(
+        &mut self,
+        writer: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        separate(writer, first, self.0 == 2)
+    }
+}
+
+/// Writes the comma before an item that is not the first, then a line break before an item on a
+/// line of its own.
+fn separate<W: ?Sized + Write>(writer: &mut W, first: bool, own_line: bool) -> io::Result<()> {
+    writer.write_all(if first { b"" } else { b"," })?;
+    writer.write_all(if own_line { b"\n" } else { b"" })
+}

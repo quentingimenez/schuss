@@ -1,0 +1,576 @@
+//! The bundle of a ski area of `OpenSkiMap`: the hand-written station of `tests/data/station/`,
+//! then small inputs at the limits. The properties are in `properties.rs`.
+
+#![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
+
+mod common;
+
+use common::{OPTIONS, check, make, station, station_bundle};
+use schuss_pipeline::Options;
+use serde_json::{Value, json};
+
+/// The item of `list` in the bundle whose id is `id`.
+fn item<'a>(bundle: &'a Value, list: &str, id: &str) -> &'a Value {
+    bundle[list]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id)
+        .unwrap()
+}
+
+/// The nodes that the segments of the run `id` go from and to.
+fn segments(bundle: &Value, id: &str) -> Vec<(String, String)> {
+    let segments = item(bundle, "runs", id)["segments"].as_array().unwrap();
+    segments
+        .iter()
+        .map(|s| {
+            (
+                s["from"].as_str().unwrap().to_owned(),
+                s["to"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The nodes that the lift `id` goes from and to.
+fn lift(bundle: &Value, id: &str) -> (String, String) {
+    let lift = item(bundle, "lifts", id);
+    (
+        lift["from"].as_str().unwrap().to_owned(),
+        lift["to"].as_str().unwrap().to_owned(),
+    )
+}
+
+#[test]
+fn the_station_gives_its_golden_bundle_which_follows_the_contract() {
+    let (bytes, _) = station_bundle();
+    check(&bytes).unwrap();
+    let golden = std::fs::read_to_string("tests/data/station.bundle.json").unwrap();
+    assert_eq!(String::from_utf8(bytes).unwrap(), golden);
+}
+
+#[test]
+fn ends_that_touch_are_one_node_and_a_run_is_cut_where_another_meets_it() {
+    let bundle: Value = serde_json::from_slice(&station_bundle().0).unwrap();
+    // l1, drawn from its top down, goes up from the bottom of r1 to its top: exact contacts.
+    let (bottom, top) = lift(&bundle, "l1");
+    let r1 = segments(&bundle, "r1");
+    let (junction, crossing) = (r1[0].1.clone(), r1[1].1.clone());
+    assert_eq!(
+        r1,
+        [
+            (top.clone(), junction.clone()),
+            (junction.clone(), crossing.clone()),
+            (crossing.clone(), bottom.clone())
+        ]
+    );
+    // r3 starts 8 m from the top of l1 and ends 3.4 m from the first segment of r1, cut there.
+    assert_eq!(segments(&bundle, "r3"), [(top.clone(), junction.clone())]);
+    // r2 crosses the second segment of r1 between their positions: both are cut there.
+    let (r2_start, r2_end) = (
+        segments(&bundle, "r2")[0].0.clone(),
+        segments(&bundle, "r2")[1].1.clone(),
+    );
+    assert_eq!(
+        segments(&bundle, "r2"),
+        [
+            (r2_start.clone(), crossing.clone()),
+            (crossing.clone(), r2_end.clone())
+        ]
+    );
+    // l2, a t-bar without elevation nor oneway, has no known direction: it goes as drawn, from
+    // the end of r2 up to its start.
+    assert_eq!(lift(&bundle, "l2"), (r2_end.clone(), r2_start.clone()));
+    assert_eq!(lift(&bundle, "l5").1, bottom);
+    assert_eq!(segments(&bundle, "r5")[0].0, bottom);
+    let mut nodes = [
+        top,
+        bottom,
+        junction,
+        crossing,
+        r2_start,
+        r2_end,
+        lift(&bundle, "l5").0,
+        lift(&bundle, "l7").0,
+    ];
+    nodes.sort();
+    nodes
+        .windows(2)
+        .for_each(|pair| assert_ne!(pair[0], pair[1]));
+    assert_eq!(
+        bundle["nodes"].as_array().unwrap().len(),
+        9,
+        "the eight above and the end of r5"
+    );
+}
+
+#[test]
+fn each_run_and_lift_is_in_the_bundle_or_left_out_with_its_reason() {
+    let (bytes, report) = station_bundle();
+    let bundle: Value = serde_json::from_slice(&bytes).unwrap();
+    let left_out = [
+        ("lift l3", "its status is disused"),
+        ("lift l6", "its geometry is not one line"),
+        ("run r4", "it climbs 50 m, so it is no descent"),
+        ("run r6", "its geometry is not one line"),
+        ("run r7", "none of its uses is a kind of run of the bundle"),
+    ];
+    assert_eq!(
+        report.left_out,
+        left_out.map(|(id, why)| (id.to_owned(), why.to_owned()))
+    );
+    assert_eq!(report.other_areas, 3, "r8 and l4 of a2, r9 of no area");
+    let ids = |list: &str| {
+        bundle[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids("runs"), ["r1", "r2", "r3", "r5"]);
+    assert_eq!(ids("lifts"), ["l1", "l2", "l5", "l7"]);
+}
+
+#[test]
+fn the_fields_of_the_station_come_from_openskimap_and_the_options() {
+    let bundle: Value = serde_json::from_slice(&station_bundle().0).unwrap();
+    let resort = &bundle["resort"];
+    assert_eq!(resort["id"], "a1");
+    assert_eq!(resort["name"], "Cerro Blanco");
+    assert_eq!(
+        (&resort["country"], &resort["timezone"]),
+        (&json!("CL"), &json!("America/Santiago"))
+    );
+    assert_eq!(
+        (
+            &resort["emergency_number"],
+            &resort["difficulty_convention"]
+        ),
+        (&json!("131"), &json!("europe"))
+    );
+    assert_eq!(bundle["generated_at"], "2026-12-16T00:00:00Z");
+    assert_eq!(bundle["license"], "ODbL-1.0");
+    assert_eq!(
+        bundle["attribution"],
+        "© OpenStreetMap contributors, OpenSkiMap"
+    );
+    // r2 has no name, the ref of r3 has a control character, r5 has spaces around its name and
+    // climbs exactly 30 m, the most a run of the graph may.
+    let run = |id: &str| item(&bundle, "runs", id).clone();
+    assert_eq!(
+        (run("r2")["name"].clone(), run("r2")["ref"].clone()),
+        (Value::Null, json!("2"))
+    );
+    assert_eq!(
+        (run("r3")["ref"].clone(), run("r3")["difficulty"].clone()),
+        (Value::Null, json!("novice"))
+    );
+    assert_eq!(
+        (run("r5")["name"].clone(), run("r5")["kind"].clone()),
+        (json!("Enlace"), json!("connection"))
+    );
+    let lift = |id: &str| {
+        let l = item(&bundle, "lifts", id);
+        json!([
+            l["kind"],
+            l["allows_descent"],
+            l["occupancy"],
+            l["duration_s"],
+            l["bubble"],
+            l["heated"]
+        ])
+    };
+    assert_eq!(
+        lift("l1"),
+        json!(["chair_lift", true, 4, 420.5, false, null])
+    );
+    assert_eq!(
+        lift("l2"),
+        json!(["t_bar", false, null, null, null, null]),
+        "occupancy 600 is not a seat count"
+    );
+    assert_eq!(lift("l5"), json!(["gondola", false, 8, null, null, true]));
+    assert_eq!(lift("l7"), json!(["other", false, null, 90.0, null, null]));
+}
+
+/// An `OpenSkiMap` feature of the ski area `a1`, with these properties and this line.
+fn feature(properties: Value, line: &[[f64; 3]]) -> Value {
+    let mut feature =
+        json!({"type": "Feature", "geometry": {"type": "LineString", "coordinates": line}});
+    feature["properties"] = properties;
+    let area =
+        json!({"type": "Feature", "properties": {"type": "skiArea", "id": "a1"}, "geometry": null});
+    feature["properties"]["skiAreas"] = json!([area]);
+    feature["properties"]["status"] = json!("operating");
+    feature
+}
+
+/// The bundle of these runs and lifts in the station's ski area `a1`, and its report.
+fn small(runs: &[Value], lifts: &[Value]) -> (Value, schuss_pipeline::Report) {
+    let collection =
+        |features: &[Value]| json!({"type": "FeatureCollection", "features": features}).to_string();
+    let (runs, lifts) = (collection(runs), collection(lifts));
+    let (bytes, report) = make(
+        [&station("ski_areas"), runs.as_bytes(), lifts.as_bytes()],
+        &OPTIONS,
+    )
+    .unwrap();
+    check(&bytes).unwrap();
+    (serde_json::from_slice(&bytes).unwrap(), report)
+}
+
+/// Whether a run that starts `east` and `north` metres from the top of a lift at 45° N starts on
+/// its node. A degree of latitude is 6 371 008.8 m × π / 180, on the mean radius of the Earth,
+/// and a degree of longitude is that times the cosine of the latitude.
+fn touches(east: f64, north: f64) -> bool {
+    let degree = 6_371_008.8 * std::f64::consts::PI / 180.0;
+    let (lon, lat) = (
+        east / degree / 45_f64.to_radians().cos(),
+        45.0 + north / degree,
+    );
+    let run = feature(
+        json!({"id": "r", "uses": ["downhill"]}),
+        &[[lon, lat, 200.0], [lon + 0.001, lat + 0.001, 100.0]],
+    );
+    let lift = feature(
+        json!({"id": "l", "liftType": "gondola"}),
+        &[[0.0, 44.999, 100.0], [0.0, 45.0, 200.0]],
+    );
+    let (bundle, _) = small(&[run], &[lift]);
+    bundle["runs"][0]["segments"][0]["from"] == bundle["lifts"][0]["to"]
+}
+
+#[test]
+fn ends_closer_than_15_metres_are_one_node() {
+    assert!(touches(0.0, 0.0));
+    for (east, north) in [(14.99, 0.0), (0.0, 14.99), (-10.0, 10.0)] {
+        assert!(touches(east, north), "{east} m east, {north} m north");
+    }
+    for (east, north) in [(15.01, 0.0), (0.0, 15.01), (-10.7, 10.7)] {
+        assert!(!touches(east, north), "{east} m east, {north} m north");
+    }
+}
+
+#[test]
+fn runs_that_cross_on_a_shared_position_are_cut_there_once() {
+    let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["downhill"]}), line);
+    let a = run(
+        "a",
+        &[
+            [0.0, 0.0, 300.0],
+            [0.001, 0.001, 200.0],
+            [0.002, 0.002, 100.0],
+        ],
+    );
+    let b = run(
+        "b",
+        &[
+            [0.002, 0.0, 300.0],
+            [0.001, 0.001, 200.0],
+            [0.0, 0.002, 100.0],
+        ],
+    );
+    let (bundle, _) = small(&[a, b], &[]);
+    let middle = json!([0.001, 0.001, 200.0]);
+    for (run, start, end) in [
+        (0, [0.0, 0.0], [0.002, 0.002]),
+        (1, [0.002, 0.0], [0.0, 0.002]),
+    ] {
+        let segments = &bundle["runs"][run]["segments"];
+        assert_eq!(
+            segments[0]["line"],
+            json!([[start[0], start[1], 300.0], middle])
+        );
+        assert_eq!(
+            segments[1]["line"],
+            json!([middle, [end[0], end[1], 100.0]])
+        );
+        assert_eq!(segments.as_array().unwrap().len(), 2);
+    }
+    assert_eq!(
+        bundle["runs"][0]["segments"][0]["to"],
+        bundle["runs"][1]["segments"][1]["from"]
+    );
+}
+
+#[test]
+fn a_lift_whose_ends_are_one_node_is_left_out() {
+    let short = feature(
+        json!({"id": "l", "liftType": "magic_carpet"}),
+        &[[0.0, 0.0, 100.0], [0.0001, 0.0, 101.0]],
+    );
+    let run = feature(
+        json!({"id": "r", "uses": ["downhill"]}),
+        &[[0.0, 0.01, 300.0], [0.0, 0.02, 200.0]],
+    );
+    let (bundle, report) = small(&[run], &[short]);
+    assert_eq!(bundle["lifts"], json!([]));
+    assert_eq!(
+        report.left_out,
+        [("lift l".to_owned(), "its two ends are one node".to_owned())]
+    );
+}
+
+#[test]
+fn positions_at_the_limits_of_the_contract_are_kept_and_beyond_them_left_out() {
+    let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["nordic"]}), line);
+    let (bundle, report) = small(
+        &[
+            run("in", &[[-180.0, -90.0, -500.0], [180.0, 90.0, 9000.0]]),
+            run("west", &[[-180.000_001, 0.0, 0.0], [0.0, 0.0, 0.0]]),
+            run("east", &[[180.000_001, 0.0, 0.0], [0.0, 0.0, 0.0]]),
+            run("south", &[[0.0, -90.000_001, 0.0], [0.0, 0.0, 0.0]]),
+            run("north", &[[0.0, 90.000_001, 0.0], [0.0, 0.0, 0.0]]),
+            run("low", &[[0.0, 0.0, -500.001], [0.0, 0.0, 0.0]]),
+            run("high", &[[0.0, 0.0, 9000.001], [0.0, 0.0, 0.0]]),
+            run("one", &[[0.0, 0.0, 0.0]]),
+        ],
+        &[],
+    );
+    assert_eq!(
+        bundle["resort"]["bbox"],
+        json!([-180.0, -90.0, 180.0, 90.0])
+    );
+    assert_eq!(bundle["runs"].as_array().unwrap().len(), 1);
+    let left_out = ["east", "high", "low", "north", "one", "south", "west"].map(|id| {
+        let why = if id == "one" {
+            "its line has fewer than two positions"
+        } else {
+            "a position is out of range"
+        };
+        (format!("run {id}"), why.to_owned())
+    });
+    assert_eq!(report.left_out, left_out);
+}
+
+#[test]
+fn ids_twice_in_the_input_or_that_are_no_bundle_ids_are_left_out() {
+    let run = |id: &str, lon: f64| {
+        feature(
+            json!({"id": id, "uses": ["downhill"]}),
+            &[[lon, 0.0, 200.0], [lon, 0.01, 100.0]],
+        )
+    };
+    let (longest, too_long) = ("x".repeat(128), "x".repeat(129));
+    let runs = [
+        run("twice", 0.0),
+        run("r-1.b_2", 0.1),
+        run("twice", 0.2),
+        run("R1", 0.3),
+        run(&longest, 0.4),
+        run(&too_long, 0.5),
+        run("r-", 0.6),
+        run("twice", 0.7),
+    ];
+    let (bundle, report) = small(&runs, &[]);
+    let ids: Vec<&str> = bundle["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["r-1.b_2", &longest]);
+    let left_out = [
+        ("R1", "its id is not an id of the bundle"),
+        ("r-", "its id is not an id of the bundle"),
+        ("twice", "its id is twice in the input"),
+        (&too_long, "its id is not an id of the bundle"),
+    ];
+    assert_eq!(
+        report.left_out,
+        left_out.map(|(id, why)| (format!("run {id}"), why.to_owned()))
+    );
+}
+
+#[test]
+fn an_area_missing_from_the_ski_areas_is_an_error_that_writes_nothing() {
+    let inputs = ["ski_areas", "runs", "lifts"].map(station);
+    let error = make(
+        [&inputs[0], &inputs[1], &inputs[2]],
+        &Options {
+            area: "a9",
+            ..OPTIONS
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.reason, "no ski area a9 in the ski areas");
+    let error = make(
+        [&inputs[0], b"{\"features\":[]}", b"{\"features\":[]}"],
+        &OPTIONS,
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.reason,
+        "the ski area a1 has no run nor lift to bundle"
+    );
+    let area = |name: &str| {
+        format!(
+            "{{\"type\":\"Feature\",\"properties\":{{\"id\":\"a1\",\"name\":{name}}},\"geometry\":null}}"
+        )
+    };
+    for (areas, reason) in [
+        (
+            format!("{{\"features\":[{}]}}", area("\" \"")),
+            "the ski area a1 has no name",
+        ),
+        (
+            format!("{{\"features\":[{},{}]}}", area("\"A\""), area("\"A\"")),
+            "the ski area a1 is twice in the ski areas",
+        ),
+    ] {
+        let error = make([areas.as_bytes(), &inputs[1], &inputs[2]], &OPTIONS).unwrap_err();
+        assert_eq!(error.reason, reason);
+    }
+}
+
+#[test]
+fn an_input_that_is_no_feature_collection_is_an_error_with_its_reason() {
+    let areas = station("ski_areas");
+    let cases = [
+        (
+            &b"{\"type\":\"FeatureCollection\"}"[..],
+            "the runs: no features at line 1 column 28",
+        ),
+        (
+            b"[]",
+            "the runs: invalid type: sequence, expected a feature collection at line 1 column 1",
+        ),
+        (
+            b"{\"features\":[{\"properties\":{}}]}",
+            "the runs: missing field `id` at line 1 column 29",
+        ),
+        (
+            b"{\"features\":[]} []",
+            "the runs: trailing characters at line 1 column 17",
+        ),
+    ];
+    let reasons = cases.map(|(runs, _)| {
+        make([&areas, runs, b"{\"features\":[]}"], &OPTIONS)
+            .unwrap_err()
+            .reason
+    });
+    assert_eq!(reasons, cases.map(|(_, reason)| reason));
+}
+
+/// Values of an option that give a bundle, values that break the contract, and the options that
+/// hold a value.
+type Case = (
+    &'static [&'static str],
+    &'static [&'static str],
+    fn(&str) -> Options<'_>,
+);
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one table of the values of each option"
+)]
+fn options_that_break_the_contract_are_errors_and_the_others_give_bundles() {
+    let inputs = ["ski_areas", "runs", "lifts"].map(station);
+    let bundle = |options: &Options| {
+        make([&inputs[0], &inputs[1], &inputs[2]], options).map(|(bytes, _)| check(&bytes))
+    };
+    let cases: [Case; 5] = [
+        (&["AR", "JP"], &["cl", "C", "CHL", "C1", ""], |v| Options {
+            country: v,
+            ..OPTIONS
+        }),
+        (
+            &[
+                "UTC",
+                "Europe/Paris",
+                "America/Argentina/Mendoza",
+                "Etc/GMT+3",
+                "America/Port-au-Prince",
+                "Asia/Ho_Chi_Minh",
+                "Africa/Dar_es_Salaam",
+            ],
+            &[
+                "utc",
+                "Europe",
+                "europe/Paris",
+                "Eur0pe/Paris",
+                "Europe//Paris",
+                "Europe/",
+                "Europe/Par is",
+                "/Paris",
+                "",
+            ],
+            |v| Options {
+                timezone: v,
+                ..OPTIONS
+            },
+        ),
+        (
+            &["11", "112", "911", "123456"],
+            &["1", "1234567", "11a", "+33", ""],
+            |v| Options {
+                emergency_number: v,
+                ..OPTIONS
+            },
+        ),
+        (
+            &["north_america", "japan"],
+            &["Europe", "europa", ""],
+            |v| Options {
+                difficulty_convention: v,
+                ..OPTIONS
+            },
+        ),
+        (
+            &[
+                "2024-02-29T23:59:59Z",
+                "2000-02-29T00:00:00Z",
+                "2026-12-31T00:00:00Z",
+                "2026-01-01T00:00:00Z",
+            ],
+            &[
+                "2023-02-29T00:00:00Z",
+                "1900-02-29T00:00:00Z",
+                "2026-04-31T00:00:00Z",
+                "2026-13-01T00:00:00Z",
+                "2026-00-10T00:00:00Z",
+                "2026-01-00T00:00:00Z",
+                "2026-01-01T24:00:00Z",
+                "2026-01-01T00:60:00Z",
+                "2026-01-01T00:00:60Z",
+                "2026-01-01 00:00:00Z",
+                "2026-01-01T00:00:00",
+                "2026-01-01T00:00:00+01:00",
+                "2026/01/01T00:00:00Z",
+                "2026-01-01T00-00:00Z",
+                "2026-01-01T00:00-00Z",
+                "2026-01-01T00:00:00z",
+                "2026-1-01T00:00:00Z",
+                "+026-01-01T00:00:00Z",
+                "",
+            ],
+            |v| Options {
+                generated_at: v,
+                ..OPTIONS
+            },
+        ),
+    ];
+    for (good, bad, options) in cases {
+        for value in good {
+            assert_eq!(bundle(&options(value)), Ok(Ok(())), "{value}");
+        }
+        for value in bad {
+            assert!(
+                bundle(&options(value))
+                    .unwrap_err()
+                    .reason
+                    .ends_with(&format!("{value:?} breaks the contract")),
+                "{value}"
+            );
+        }
+    }
+    let error = bundle(&Options {
+        area: "A1",
+        ..OPTIONS
+    })
+    .unwrap_err();
+    assert_eq!(error.reason, "the area \"A1\" breaks the contract");
+}
