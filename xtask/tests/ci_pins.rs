@@ -13,6 +13,15 @@ const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
 const CI_GATE_YML: &str = include_str!("../../.github/workflows/ci-gate.yml");
 const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
 
+/// The text of the nightly workflow.
+fn nightly_yml() -> String {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../.github/workflows/nightly.yml"
+    );
+    std::fs::read_to_string(path).unwrap()
+}
+
 /// The text after `prefix`, up to the first character that cannot be part of a version or a
 /// checksum. Panics when `prefix` is absent: a pin that disappears is a failure.
 fn after<'a>(text: &'a str, prefix: &str) -> &'a str {
@@ -51,15 +60,17 @@ fn rust_is_the_toolchain_version_everywhere() {
 
 #[test]
 fn cargo_tools_have_the_same_versions_in_ci_and_in_the_workspace() {
-    for tool in [
-        "cargo-nextest",
-        "cargo-deny",
-        "cargo-audit",
-        "cargo-mutants",
+    let nightly = nightly_yml();
+    for (tool, workflow, ci) in [
+        ("cargo-nextest", "rust.yml", RUST_YML),
+        ("cargo-deny", "rust.yml", RUST_YML),
+        ("cargo-audit", "rust.yml", RUST_YML),
+        ("cargo-mutants", "rust.yml", RUST_YML),
+        ("cargo-fuzz", "nightly.yml", nightly.as_str()),
     ] {
         let pinned = format!("{tool}@");
         let image = after(DOCKERFILE, &pinned);
-        for (name, text) in [("Dockerfile", DOCKERFILE), ("rust.yml", RUST_YML)] {
+        for (name, text) in [("Dockerfile", DOCKERFILE), (workflow, ci)] {
             // Every mention of the tool carries a version, and the same one.
             assert_eq!(
                 text.matches(tool).count(),
@@ -71,6 +82,28 @@ fn cargo_tools_have_the_same_versions_in_ci_and_in_the_workspace() {
             for pin in pins {
                 assert_eq!(pin, image, "{name}: {tool}");
             }
+        }
+    }
+}
+
+#[test]
+fn the_nightly_toolchain_of_the_fuzz_is_the_same_in_ci_and_in_the_workspace() {
+    let toolchain = xtask::fuzz::NIGHTLY;
+    let image = instruction(DOCKERFILE, "RUN rustup toolchain install ");
+    assert_eq!(image, [toolchain, "--profile", "minimal"], "the Dockerfile");
+    let install = format!("rustup toolchain install {}", image.join(" "));
+    let nightly = nightly_yml();
+    assert!(
+        nightly.contains(&format!("- run: {install}\n")),
+        "nightly.yml: {install}"
+    );
+    for (name, text) in [
+        ("Dockerfile", DOCKERFILE),
+        ("rust.yml", RUST_YML),
+        ("nightly.yml", &nightly),
+    ] {
+        for date in all_after(text, "nightly-") {
+            assert_eq!(format!("nightly-{date}"), toolchain, "{name}");
         }
     }
 }

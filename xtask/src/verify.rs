@@ -585,8 +585,13 @@ mod tests {
     ];
 
     /// The workflows that `verify` does not replay, and why.
-    const NOT_REPLAYED: [(&str, &str); 1] =
-        [("ci-gate.yml", "it waits for the checks of a PR on GitHub")];
+    const NOT_REPLAYED: [(&str, &str); 2] = [
+        ("ci-gate.yml", "it waits for the checks of a PR on GitHub"),
+        (
+            "nightly.yml",
+            "a signal of the night, never a check of a merge: each fuzz target for 45 s",
+        ),
+    ];
 
     /// The keys a replayed workflow, its jobs and its steps may have. What is left out could
     /// change a command or its verdict without the stages seeing it: `defaults` (a shell or a
@@ -766,6 +771,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "doctests",
                 "deny",
                 "audit",
+                "fuzz-check",
                 "npm",
                 "commits",
                 "repo-tests",
@@ -1114,6 +1120,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 ),
                 ("deny", "cargo deny --offline --locked check".to_owned()),
                 ("audit", "cargo audit --no-fetch".to_owned()),
+                ("fuzz-check", "cargo xtask fuzz-check --offline".to_owned()),
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),
