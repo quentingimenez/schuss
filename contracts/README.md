@@ -59,9 +59,11 @@ erreur :
 Les motifs du schéma suivent ECMA-262 (JSON Schema). Le lecteur les applique tous, et aussi
 `format` :
 - `generated_at` est une date RFC 3339 avec un `T`, et un `Z` ou un décalage en heures et
-  minutes. Le jour existe : pas de 30 février.
-- `website` est une adresse http ou https avec un nom de domaine : ni utilisateur, ni port, ni
-  adresse IP.
+  minutes. Le jour existe (pas de 29 février hors des années bissextiles, pas de 31 avril), et
+  les secondes vont de 00 à 59 : pas de seconde intercalaire.
+- `website` est une adresse `http` ou `https`, en minuscules, puis un nom de domaine : deux
+  étiquettes au moins, la dernière en lettres ou en punycode (`xn--`). Ni utilisateur, ni port,
+  ni adresse IP.
 - `country`, `timezone` et `emergency_number` sont vérifiés pour leur syntaxe seule : un pays
   ou un fuseau inconnus de l'appareil n'empêchent pas de lire le paquet.
 - Un texte affiché tel quel (nom, numéro de piste, attribution, horaires) n'a ni espace au début
@@ -76,10 +78,11 @@ cœur avant de le publier.
 - Chaque `from` et `to` d'un segment ou d'une remontée, et le `node` d'un lieu quand il n'est pas
   `null`, nomment un nœud du paquet.
 - La ligne d'un segment ou d'une remontée commence exactement à la position `[lon, lat, ele]` de
-  son `from` et finit exactement à celle de son `to` : mêmes nombres, `null` compris.
+  son `from` et finit exactement à celle de son `to` : mêmes nombres, `null` compris, sans
+  tolérance. Un double d'écart suffit à refuser le paquet.
 - Une remontée relie deux nœuds différents.
 - `bbox` : ouest ≤ est, sud ≤ nord, et il contient chaque nœud, chaque position de ligne et
-  chaque lieu.
+  chaque lieu, bords compris et sans tolérance.
 - `tiles` : `min_zoom` ≤ `max_zoom`.
 
 ### Les autres règles

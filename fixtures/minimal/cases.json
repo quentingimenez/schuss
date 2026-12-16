@@ -1,7 +1,7 @@
 {
   "base": "bundle.json",
   "valid": {
-    "/generated_at": ["2026-12-16T09:30:00+01:00", "2026-12-16T09:30:00.5Z", "2028-02-29T00:00:00Z", "2026-12-16T23:59:59.123-03:00"],
+    "/generated_at": ["2026-12-16T09:30:00+01:00", "2026-12-16T09:30:00.5Z", "2028-02-29T00:00:00Z", "2026-12-16T23:59:59.123-03:00", "2000-02-29T00:00:00Z"],
     "/attribution": ["x", "© A, B"],
     "/resort/id": ["a", "osm.way.123_4", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
     "/resort/name": ["C", "Ça Va", "Cerro Chico"],
@@ -13,7 +13,7 @@
     "/resort/bbox/1": [-90],
     "/resort/bbox/2": [180],
     "/resort/bbox/3": [90],
-    "/resort/website": [null, "http://example.org", "https://example.org/a?b=c#d", "https://ski.example.org/", "https://example.org/caf%C3%A9/piste_1?x=1&y=(2)#top"],
+    "/resort/website": [null, "http://example.org", "https://example.org/a?b=c#d", "https://ski.example.org/", "https://example.org/caf%C3%A9/piste_1?x=1&y=(2)#top", "https://example.xn--p1ai/", "https://EXAMPLE.org"],
     "/nodes/0/name": [null],
     "/runs/0/name": ["La Bajada"],
     "/runs/0/ref": ["1"],
@@ -39,7 +39,7 @@
   },
   "malformed": {
     "/format": ["schuss.paquet", null],
-    "/generated_at": ["yesterday", "2026-12-16", 20261216, "2026-12-16T09:30:00+0100", "2026-12-16T09:30:00+01", "2026-12-16 09:30:00Z", "2026-12-16t09:30:00z", "2026-02-30T10:00:00Z", "2026-12-16T24:00:00Z"],
+    "/generated_at": ["yesterday", "2026-12-16", 20261216, "2026-12-16T09:30:00+0100", "2026-12-16T09:30:00+01", "2026-12-16 09:30:00Z", "2026-12-16t09:30:00z", "2026-02-30T10:00:00Z", "2026-12-16T24:00:00Z", "2026-02-29T00:00:00Z", "2100-02-29T00:00:00Z", "2026-04-31T00:00:00Z", "2026-12-31T23:59:60Z"],
     "/license": ["CC-BY-4.0"],
     "/attribution": ["", null, " © OSM"],
     "/resort": ["cerro-chico"],
@@ -50,7 +50,7 @@
     "/resort/emergency_number": ["9", "1234567", "+54 911", 911],
     "/resort/difficulty_convention": ["france", null],
     "/resort/bbox": [[-69.952, -32.651, -69.94], [-69.952, -32.651, -69.94, -32.64, 0], "x"],
-    "/resort/website": ["javascript:alert(1)", "intent://x#Intent;end", "example.org", "https://", "https://exa mple.org", 5, "https://@", "https://:80", "https://1.2.3.4:99999", "https://exa%20mple.org", "https://example.org:8080", "https://user@example.org", "https://example.org/a b", "https://example.org/%zz", "https://localhost"],
+    "/resort/website": ["javascript:alert(1)", "intent://x#Intent;end", "example.org", "https://", "https://exa mple.org", 5, "https://@", "https://:80", "https://1.2.3.4:99999", "https://exa%20mple.org", "https://example.org:8080", "https://user@example.org", "https://example.org/a b", "https://example.org/%zz", "https://localhost", "https://1.2.3.4", "HTTPS://example.org", "https://example", "https://example.xn--", "https://example.org1"],
     "/resort/bbox/0": [-180.00000000000003, "-69.952"],
     "/resort/bbox/1": [-90.00000000000001, "-32.651"],
     "/resort/bbox/2": [180.00000000000003],
@@ -192,7 +192,9 @@
     {"name": "a node north of the bbox, on no line", "patch": [{"op": "add", "path": "/nodes/-", "value": {"id": "n-norte", "lon": -69.945, "lat": -32.63, "ele": null, "name": null}}]},
     {"name": "a segment that ends off its node, by latitude only", "patch": [{"op": "replace", "path": "/runs/0/segments/0/line/2", "value": [-69.952, -32.6505, 2950]}]},
     {"name": "a lift that starts off its node, by longitude only", "patch": [{"op": "replace", "path": "/lifts/0/line/0", "value": [-69.9515, -32.651, 2950]}]},
-    {"name": "a line that ends with no elevation on a node that has one", "patch": [{"op": "replace", "path": "/runs/0/segments/0/line/2", "value": [-69.952, -32.651, null]}]}
+    {"name": "a line that ends with no elevation on a node that has one", "patch": [{"op": "replace", "path": "/runs/0/segments/0/line/2", "value": [-69.952, -32.651, null]}]},
+    {"name": "a segment that ends one double off its node", "patch": [{"op": "replace", "path": "/runs/0/segments/0/line/2", "value": [-69.95199999999998, -32.651, 2950]}]},
+    {"name": "a place one double east of the bbox", "patch": [{"op": "replace", "path": "/pois/0/lon", "value": -69.93999999999998}]}
   ],
   "valid_patches": [
     {"name": "no tiles yet", "patch": [{"op": "replace", "path": "/tiles", "value": null}]},
