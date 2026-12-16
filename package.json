@@ -11,7 +11,8 @@
     "prepare": "husky",
     "test:ci": "node --test scripts/ci/tests/*.test.mjs",
     "test:repo": "node --test scripts/ci/tests/*.test.mjs scripts/tests/*.test.mjs",
-    "test:mutation": "stryker run"
+    "test:mutation": "stryker run",
+    "fixtures": "node scripts/tests/expand-corpus.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
@@ -19,6 +20,8 @@
     "@commitlint/lint": "21.3.0",
     "@commitlint/load": "21.3.0",
     "@stryker-mutator/core": "10.1.1",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "husky": "9.1.7"
   },
   "overrides": {

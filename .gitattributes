@@ -8,3 +8,5 @@ fixtures/** -text
 *.woff2 binary
 *.ttf binary
 *.otf binary
+# Generated from fixtures/minimal/cases.json by `npm run fixtures`
+fixtures/minimal/corpus.jsonl linguist-generated=true
