@@ -627,17 +627,26 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         assert!(commands(REPO_YML).contains(&words(COMMITS)));
     }
 
+    /// Stages that another workflow runs too, by that workflow and the stage name: each one
+    /// installs the tooling of its job.
+    const SHARED: [(Workflow, &str); 1] = [(Workflow::GateMutation, "npm")];
+
     #[test]
-    fn every_check_of_the_workflows_is_a_stage() {
-        let mut replayed: Vec<Vec<String>> = every_stage()
-            .map(|stage| words(&stage.argv(false)))
-            .collect();
-        replayed.push(words(COMMITS));
-        for (name, text) in REPLAYED {
-            for line in commands(text) {
+    fn every_check_of_a_workflow_is_one_of_its_stages() {
+        for workflow in [Workflow::Rust, Workflow::Repo, Workflow::GateMutation] {
+            let mut replayed: Vec<Vec<String>> = every_stage()
+                .filter(|stage| {
+                    stage.workflow == workflow || SHARED.contains(&(workflow, stage.name))
+                })
+                .map(|stage| words(&stage.argv(false)))
+                .collect();
+            if workflow == Workflow::Repo {
+                replayed.push(words(COMMITS));
+            }
+            for line in commands(workflow_text(workflow)) {
                 assert!(
                     replayed.contains(&line),
-                    "{name} runs {line:?}, which no stage of `cargo xtask verify` replays"
+                    "{workflow:?} runs {line:?}, which no stage of its own replays"
                 );
             }
         }

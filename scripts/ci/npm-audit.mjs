@@ -7,17 +7,20 @@
 // npm-audit-allow.json lists with their reason, as deny.toml and .cargo/audit.toml do for Rust.
 //
 // Rules:
-// - npm runs with `--include=dev --offline=false`: otherwise a user's npm config (`offline`,
-//   `omit=dev`, NODE_ENV=production) makes it audit nothing and pass;
-// - no report (npm does not start, the registry does not answer) is a failure;
+// - npm runs with `--include=dev --offline=false` and the public registry: otherwise a user's
+//   npm config (`offline`, `omit=dev`, NODE_ENV=production, a mirror without advisories) makes
+//   it audit nothing and pass;
+// - no report (npm does not start, the registry does not answer) is a failure, and so is a
+//   report this script does not know how to read: only `info` and `low` pass;
 // - an allowed advisory needs a reason, and leaves the list once npm no longer reports it.
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-export const NPM_AUDIT = ['audit', '--json', '--include=dev', '--offline=false'];
+export const NPM_AUDIT = ['audit', '--json', '--include=dev', '--offline=false', '--registry=https://registry.npmjs.org/'];
 export const ALLOW_FILE = 'scripts/ci/npm-audit-allow.json';
-const BLOCKING = new Set(['moderate', 'high', 'critical']);
+const PASSING = new Set(['info', 'low']);
+const blocking = (severity) => !PASSING.has(severity);
 
 export class AuditError extends Error {}
 
@@ -31,10 +34,14 @@ export function readAllowed(path = new URL('npm-audit-allow.json', import.meta.u
   return JSON.parse(readFileSync(path));
 }
 
-// The advisories of an `npm audit --json` report, each once.
+// The advisories of an `npm audit --json` report (version 2, npm 7 and later), each once.
 export function advisories(report) {
-  if (typeof report?.vulnerabilities !== 'object' || report.vulnerabilities === null) {
+  const packages = report?.vulnerabilities;
+  if (typeof packages !== 'object' || packages === null || Array.isArray(packages)) {
     throw new AuditError(`npm audit gave no report: ${report?.message ?? JSON.stringify(report)}`);
+  }
+  if (report.auditReportVersion !== 2) {
+    throw new AuditError(`npm audit gave a report of version ${report.auditReportVersion}, which this script cannot read`);
   }
   const found = new Map();
   for (const { via } of Object.values(report.vulnerabilities)) {
@@ -44,7 +51,13 @@ export function advisories(report) {
       found.set(id, { id, severity: advisory.severity, name: advisory.name, title: advisory.title });
     }
   }
-  return [...found.values()];
+  const list = [...found.values()];
+  // A package rated moderate or more, with no advisory of that level: a report misread.
+  const rated = Object.values(packages).find(({ severity }) => blocking(severity));
+  if (rated && !list.some(({ severity }) => blocking(severity))) {
+    throw new AuditError(`npm audit rates ${rated.name} ${rated.severity}, but names no advisory of that level`);
+  }
+  return list;
 }
 
 // What fails the audit: each blocking advisory outside the allow list, and each entry of the
@@ -52,7 +65,7 @@ export function advisories(report) {
 export function problems(found, allowed) {
   const list = [];
   for (const advisory of found) {
-    if (BLOCKING.has(advisory.severity) && !Object.hasOwn(allowed, advisory.id)) {
+    if (blocking(advisory.severity) && !Object.hasOwn(allowed, advisory.id)) {
       list.push(`${advisory.id} (${advisory.severity}) in ${advisory.name}: ${advisory.title}`);
     }
   }

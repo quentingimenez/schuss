@@ -87,15 +87,17 @@ test('importing the script runs no audit', () => {
   assert.equal(process.exitCode, undefined);
 });
 
-test('the audit asks npm for a report of every dependency, dev ones too, from the registry', () => {
+const ARGS = ['audit', '--json', '--include=dev', '--offline=false', '--registry=https://registry.npmjs.org/'];
+
+test('the audit asks the public registry for a report of every dependency, dev ones too', () => {
   const { calls } = audit(report());
-  assert.deepEqual(calls, [['npm', ['audit', '--json', '--include=dev', '--offline=false']]]);
+  assert.deepEqual(calls, [['npm', ARGS]]);
 });
 
 test('a report without advisories passes', () => {
   assert.deepEqual(audit(report()), {
     code: 0,
-    calls: [['npm', ['audit', '--json', '--include=dev', '--offline=false']]],
+    calls: [['npm', ARGS]],
     out: ['npm audit: OK, 0 advisory(ies), each below moderate or allowed'],
     err: [],
   });
@@ -125,6 +127,40 @@ test('each advisory fails, even when several packages report it', () => {
       `${GLOBPARTS} (moderate) in minimatch: minimatch has potential denial of service via globparts amplification\n` +
       `${ESCAPE} (moderate) in minimatch: minimatch.escape() output matches more or less`,
   ]);
+});
+
+test('an advisory of a severity the script does not know fails', () => {
+  for (const severity of ['medium', 'Moderate', undefined]) {
+    const { code, err } = audit(report(advisory(GLOBPARTS, severity)));
+    assert.equal(code, 1, severity);
+    assert.deepEqual(err, [
+      `npm audit: 1 problem(s)\n${GLOBPARTS} (${severity}) in minimatch: ` +
+        'minimatch has potential denial of service via globparts amplification',
+    ]);
+  }
+});
+
+test('a report the script cannot read fails', () => {
+  const other = JSON.parse(report(advisory(GLOBPARTS, 'moderate')));
+  const cases = [
+    [{ ...other, auditReportVersion: 3 }, 'npm audit gave a report of version 3, which this script cannot read'],
+    [{ ...other, auditReportVersion: undefined }, 'npm audit gave a report of version undefined, which this script cannot read'],
+    [{ ...other, vulnerabilities: [] }, 'npm audit gave no report: {"auditReportVersion":2,"vulnerabilities":[],"metadata":{"vulnerabilities":{"total":1},"dependencies":{"total":252}}}'],
+    // A package rated moderate whose advisory npm only names: no advisory of that level.
+    [
+      { ...other, vulnerabilities: { minimatch: { ...other.vulnerabilities.minimatch, via: [GLOBPARTS] } } },
+      'npm audit rates minimatch moderate, but names no advisory of that level',
+    ],
+    [
+      { ...other, vulnerabilities: { ...other.vulnerabilities, minimatch: { ...other.vulnerabilities.minimatch, via: [advisory(ESCAPE, 'low')] } } },
+      'npm audit rates @stryker-mutator/core moderate, but names no advisory of that level',
+    ],
+  ];
+  for (const [printed, message] of cases) {
+    const { code, err } = audit(JSON.stringify(printed));
+    assert.equal(code, 1, message);
+    assert.deepEqual(err, [message]);
+  }
 });
 
 test('an advisory below moderate passes', () => {

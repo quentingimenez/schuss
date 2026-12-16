@@ -1,7 +1,8 @@
 name: gate mutation
 
-# Mutation testing of the ci-gate scripts with Stryker (stryker.config.mjs: every mutant killed,
-# or justified in docs/verification.md). Only when the scripts or their tooling change.
+# Mutation testing of the scripts of scripts/ci (the ci-gate and the npm audit) with Stryker
+# (stryker.config.mjs: every mutant killed, or justified in docs/verification.md). Only when the
+# scripts or their tooling change.
 
 on:
   pull_request:

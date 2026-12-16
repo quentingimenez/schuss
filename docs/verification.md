@@ -2,9 +2,9 @@
 
 > **État : en place pour Rust et les scripts du dépôt.** `cargo xtask verify` et la CI existent
 > pour le cœur Rust (vide pour l'instant), les scripts du dépôt et les workflows ; `--mutants`
-> mute le diff Rust et les scripts du gate. La mutation du diff en CI, le fuzz, le web, Android,
-> iOS et le contraste arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape n'existe pas,
-> rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
+> mute le diff Rust et les scripts de `scripts/ci/`. La mutation du diff en CI, le fuzz, le web,
+> Android, iOS et le contraste arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape
+> n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
@@ -91,11 +91,11 @@ Comme dans LiveChat :
   `--cargo-arg=--offline` pour cargo-mutants) : c'est un repli quand le réseau manque. Il lit
   les caches remplis par un passage en ligne, et la base d'alertes locale peut être plus vieille
   que celle de la CI : un vert hors-ligne ne remplace pas un vert en ligne. npm n'a pas d'audit
-  hors-ligne : `npm-audit` interroge toujours le registre (`--offline=false`), et échoue sans
-  réseau.
+  hors-ligne : `npm-audit` interroge toujours le registre public de npm (`--offline=false
+  --registry=https://registry.npmjs.org/`), et échoue sans réseau.
 - `--mutants` ajoute, après la batterie, l'étape `mutants` : cargo-mutants sur les lignes `.rs`
   changées depuis la base commune de `HEAD` et `origin/main`, puis `gate-mutation`
-  (`npm run test:mutation`, Stryker sur les scripts du gate). Un fichier `.rs` non suivi par Git
+  (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate et l'audit npm). Un fichier `.rs` non suivi par Git
   échappe à `git diff` : l'étape échoue alors en le nommant, d'où le `git add -N .` d'avant.
 - Les commandes écrivent leur sortie sur stderr ; stdout ne porte que les lignes de verdict.
 - Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS) ne tournent que dans GitHub
@@ -129,7 +129,7 @@ Les étapes en place :
 | commits | `npx --no -- commitlint --from <merge-base avec origin/main> --to HEAD --verbose` | `repo.yml` |
 | repo-tests | `npm run test:repo` | `repo.yml` |
 | actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
-| npm-audit | `node scripts/ci/npm-audit.mjs` : `npm audit --json --include=dev --offline=false`, puis la liste d'exceptions | `repo.yml` |
+| npm-audit | `node scripts/ci/npm-audit.mjs` : `npm audit --json --include=dev --offline=false --registry=https://registry.npmjs.org/`, puis la liste d'exceptions | `repo.yml` |
 | mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest` | à venir en CI |
 | gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |
 
