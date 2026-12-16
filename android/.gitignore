@@ -1,0 +1,6 @@
+# What Gradle, the Kotlin daemon and the Android build write. The screenshots of Paparazzi are
+# committed (app/src/test/snapshots/), its failures are not (build/).
+.gradle/
+.kotlin/
+build/
+local.properties

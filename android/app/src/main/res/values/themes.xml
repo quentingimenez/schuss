@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The window under the views, light or dark with the system: Compose draws every colour. -->
+<resources>
+    <style name="Theme.Schuss" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
