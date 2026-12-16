@@ -1,0 +1,83 @@
+// The API of the Schuss core, as Swift, Kotlin and the web see it: version 1
+// (contracts/README.md). UniFFI reads this file; wasm-bindgen exposes the same functions and
+// types by hand, and the ffi lane checks that both stay equal.
+// Units are SI: metres and seconds. Nothing here is specific to one country (decision 0005).
+// No field of an error is named `message`: Kotlin errors already have one (uniffi-rs #2938).
+
+namespace schuss {
+  // The version of the core library (its Cargo.toml).
+  string core_version();
+
+  // Reads a resort bundle (contracts/bundle.schema.json, format 1), as the bytes of its JSON
+  // file, in the order of contracts/README.md.
+  [Throws=BundleError]
+  Resort open_bundle(bytes data);
+};
+
+// Why a bundle could not be read. The apps show the text `bundle.error.<variant>` of
+// strings/fr.json; `reason` is for the logs, in English.
+[Error]
+interface BundleError {
+  // Not JSON, not a Schuss bundle, or a bundle that does not follow its schema.
+  Malformed(string reason);
+  // A format_version this core does not read: the app needs an update.
+  UnsupportedVersion(u32 found);
+  // A bundle that follows its schema but breaks a rule between fields (contracts/README.md).
+  Inconsistent(string reason);
+};
+
+// How the resort's country shows run difficulty.
+enum DifficultyConvention {
+  // Green, blue, red, black.
+  "Europe",
+  // Green circle, blue square, black diamond, double black diamond.
+  "NorthAmerica",
+  "Japan",
+};
+
+// West, south, east and north, in degrees; it never crosses the antimeridian.
+dictionary BoundingBox {
+  f64 west;
+  f64 south;
+  f64 east;
+  f64 north;
+};
+
+// The resort as the bundle describes it, with what the apps need before showing its map.
+dictionary ResortSummary {
+  string id;
+  string name;
+  // ISO 3166-1 alpha-2.
+  string country;
+  // IANA time zone, for opening hours and the last lift.
+  string timezone;
+  // The number to call for help, as dialled.
+  string emergency_number;
+  DifficultyConvention difficulty_convention;
+  // The credit line to show on the map, as is.
+  string attribution;
+  BoundingBox bbox;
+  // http or https, with a domain name. Null when unknown.
+  string? website;
+  // Every run whatever its kind, every lift, every place.
+  u32 runs;
+  u32 lifts;
+  u32 pois;
+};
+
+// How much of the resort a skier can ride and come back from (docs/specs/connexite.md).
+dictionary Connectivity {
+  // The runs of the graph: downhill runs and connections.
+  u32 runs;
+  u32 connected_runs;
+  u32 lifts;
+  u32 connected_lifts;
+  // Ids of the runs and lifts that are not connected, sorted by their UTF-8 bytes.
+  sequence<string> unconnected_runs;
+  sequence<string> unconnected_lifts;
+};
+
+interface Resort {
+  ResortSummary summary();
+  Connectivity connectivity();
+};

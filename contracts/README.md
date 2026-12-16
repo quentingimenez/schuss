@@ -8,9 +8,10 @@ de fin.
 | Contrat | Version | Ce qu'il fixe | Écrit par | Lu par |
 |---|---|---|---|---|
 | [`bundle.schema.json`](bundle.schema.json) | format 1 | Le paquet d'une station (JSON Schema 2020-12) | pipeline | core |
+| [`schuss.udl`](schuss.udl) | API 1 | Ce que le cœur expose à Swift, Kotlin et au web (UniFFI) | core, ffi | ios, android, web |
+| [`strings/fr.json`](../strings/fr.json) | — | Les textes des trois apps | orchestrateur | ios, android, web |
 
-À venir : l'API du cœur (`schuss.udl`) et les textes de l'app (`strings/fr.json`), puis l'index
-des stations (J1, avec la recherche) et `api.openapi.yaml` (J5).
+À venir : l'index des stations (J1, avec la recherche) et `api.openapi.yaml` (J5).
 
 ## Le paquet d'une station
 
@@ -94,6 +95,28 @@ cœur avant de le publier.
 - Un identifiant tient en 128 caractères : des minuscules et des chiffres, séparés par un seul
   `.`, `_` ou `-`.
 
+## L'API du cœur
+
+- Sa version monte à chaque changement qu'une app voit : fonction, type, champ, variante. Les
+  trois apps se construisent depuis le même commit que le cœur : la version sert à tracer le
+  changement et sa note, pas à négocier entre versions.
+- Les erreurs gardent un champ `reason` pour les journaux, en anglais. Aucun champ d'erreur ne
+  s'appelle `message` ni `cause` : les exceptions Kotlin en ont déjà
+  ([uniffi-rs #2938](https://github.com/mozilla/uniffi-rs/issues/2938)).
+- `BundleError` a une variante par erreur du [lecteur de référence](#lordre-de-lecture), et
+  chacune son texte `bundle.error.<variante>` dans `strings/fr.json`.
+- `ResortSummary` reprend chaque champ de `resort` du paquet, plus `attribution` et les
+  nombres de pistes (tous types), de remontées et de lieux.
+- La connexité suit sa spec : [`docs/specs/connexite.md`](../docs/specs/connexite.md).
+
+## Les textes
+
+- Une clé en minuscules à points (`map.offline.missing`), une seule fois dans le fichier.
+- Le tutoiement, des phrases courtes ; jamais de « vous » ni d'impératif en « -ez ».
+- Les variables entre accolades, en minuscules : `{resort}`.
+- Rien qui ne vaille que pour un appareil quand le texte sert aussi sur le web : « cet
+  appareil », pas « ton téléphone ».
+
 ## Les vérifications
 
 Elles tournent dans `npm run test:repo`, l'étape `repo-tests` de `cargo xtask verify` et de la
@@ -105,3 +128,6 @@ CI.
 - La mutation du schéma (`scripts/tests/bundle-schema-mutation.test.mjs`) : chaque contrainte
   du schéma est retirée à son tour, et un cas du corpus doit alors changer de verdict. Un mutant
   équivalent se justifie dans ce test et dans [`docs/verification.md`](../docs/verification.md).
+- L'API du cœur et les textes (`scripts/tests/core-api.test.mjs`) : les erreurs contre le
+  lecteur de référence et contre leurs textes, le résumé contre le schéma, et les règles des
+  textes ci-dessus.
