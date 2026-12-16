@@ -58,7 +58,7 @@ Chaque couloir aura son propre `CLAUDE.md` (`ios/CLAUDE.md`…), qui complète c
 source de vérité entre les couloirs. **Seul l'orchestrateur les modifie.** Il écrit une note
 dans `docs/decisions/` et monte la version du contrat. Si tu as besoin d'un changement de
 contrat, demande-le dans ton rapport de fin ; ne le fais pas toi-même. Les fixtures dorées
-(`fixtures/golden-v1/`) sont intouchables.
+(`fixtures/golden/`) sont intouchables.
 
 ## Le flux d'une tâche
 

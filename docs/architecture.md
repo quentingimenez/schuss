@@ -79,7 +79,7 @@ Protomaps (fond PMTiles) + relief (IGN ou Copernicus) ─► Cloudflare R2 ─�
 | `fixtures/` | La station de référence, les traces et les itinéraires attendus | tous les couloirs |
 
 Les contrats ont une version. Seul l'orchestrateur les change, avec une note dans
-`docs/decisions/`. Les fixtures dorées (`fixtures/golden-v1/`) sont gelées.
+`docs/decisions/`. Les fixtures dorées (`fixtures/golden/`) sont gelées.
 
 ## La distribution
 
