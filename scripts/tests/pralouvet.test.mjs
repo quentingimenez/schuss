@@ -3,16 +3,19 @@
 // hand; this test computes the connectivity again from its spec (docs/specs/connexite.md).
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { SCHEMA, classify, compile, readJson, readText } from './lib/bundle.mjs';
 
 const DIR = 'fixtures/pralouvet-1850';
-const BYTES = Buffer.from(readText(`${DIR}/bundle.json`));
+// The bytes of the file as the core reads them, not a decoded copy.
+const BYTES = readFileSync(new URL(`../../${DIR}/bundle.json`, import.meta.url));
 const BUNDLE = readJson(`${DIR}/bundle.json`);
 const SUMMARY = readJson(`${DIR}/expected/summary.json`);
 const CONNECTIVITY = readJson(`${DIR}/expected/connectivity.json`);
-const UDL = readText('contracts/schuss.udl').replace(/\/\/.*$/gm, '');
+// The UDL without its comments, in one pass, the leftmost winning.
+const UDL = readText('contracts/schuss.udl').replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '');
 
 // The field names of a dictionary of the UDL, in order.
 const names = (dictionary) =>
@@ -59,14 +62,20 @@ function components(nodes, arcs) {
   return component;
 }
 
-// The graph of the spec, and what it says of each segment and lift.
-function analyse(bundle) {
+// The graph of the spec: downhill runs, connections, and lifts (both ways when they allow descent).
+function graph(bundle) {
   const runs = bundle.runs.filter(({ kind }) => kind === 'downhill' || kind === 'connection');
   const arcs = runs.flatMap(({ segments }) => segments.map(({ from, to }) => [from, to]));
   for (const { from, to, allows_descent: descent } of bundle.lifts) {
     arcs.push([from, to]);
     if (descent) arcs.push([to, from]);
   }
+  return { runs, arcs };
+}
+
+// What the spec says of each segment and lift.
+function analyse(bundle) {
+  const { runs, arcs } = graph(bundle);
   const component = components(
     bundle.nodes.map(({ id }) => id),
     arcs,
@@ -76,6 +85,23 @@ function analyse(bundle) {
   const segment = ({ from, to }) => component.get(from) === component.get(to) && areas.has(component.get(from));
   const run = ({ segments }) => segments.every(segment);
   return { runs, component, areas, lift, segment, run };
+}
+
+// The parts of the graph with its arcs taken both ways: node → part number.
+function parts(bundle) {
+  const { arcs } = graph(bundle);
+  const parent = new Map(bundle.nodes.map(({ id }) => [id, id]));
+  const root = (node) => (parent.get(node) === node ? node : root(parent.get(node)));
+  for (const [from, to] of arcs) parent.set(root(from), root(to));
+  return new Map(bundle.nodes.map(({ id }) => [id, root(id)]));
+}
+
+// The horizontal distance between two [lon, lat] positions, in metres (equirectangular).
+function metres([lon1, lat1], [lon2, lat2]) {
+  const radians = Math.PI / 180;
+  const x = (lon2 - lon1) * radians * Math.cos(((lat1 + lat2) / 2) * radians);
+  const y = (lat2 - lat1) * radians;
+  return 6_371_008.8 * Math.hypot(x, y);
 }
 
 const bytewise = (ids) => ids.toSorted((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
@@ -140,8 +166,8 @@ test('it holds a case of each criterion of the spec that a resort can show', () 
   const sauvage = runs('r-sauvage').segments;
   assert.deepEqual(sauvage.map(segment), [true, false]);
 
-  // 2. La Boucle and its climbing connection go round with no lift.
-  const loop = [runs('r-la-boucle'), runs('r-liaison-du-plateau')];
+  // 2. La Boucle and its climbing connection go round, and no lift brings a skier back into it.
+  const loop = [runs('r-boucle'), runs('r-liaison-du-plateau')];
   const plateau = component.get('n-plateau-haut');
   assert.equal(component.get('n-plateau-bas'), plateau);
   assert.ok(!areas.has(plateau));
@@ -163,8 +189,58 @@ test('it holds a case of each criterion of the spec that a resort can show', () 
   const counted = analyse(changed((copy) => (find(copy.runs, 'r-piste-des-lacs').kind = 'downhill')));
   assert.ok(counted.run(runs('r-sauvage')));
 
-  // 7. Three areas: the main one, Les Marmottons and Les Bois.
-  const parts = ['n-village', 'n-marmottons-bas', 'n-bois-bas'].map((node) => component.get(node));
-  assert.equal(new Set(parts).size, 3);
-  assert.deepEqual([...areas].sort(), parts.toSorted());
+  // 7. Three areas: the main one, Les Marmottons and Les Bois. No run or lift goes between the
+  // main area and Les Bois, either way.
+  const islands = ['n-village', 'n-marmottons-bas', 'n-bois-bas'].map((node) => component.get(node));
+  assert.equal(new Set(islands).size, 3);
+  assert.deepEqual([...areas].sort(), islands.toSorted());
+  const part = parts(BUNDLE);
+  assert.notEqual(part.get('n-village'), part.get('n-bois-bas'));
+
+  // Arcs between areas and lifts out of an area: Les Marmottons join the village one way, and
+  // the carpet of Les Oursons leaves it for a dead end.
+  const link = runs('r-raccord-des-marmottons').segments[0];
+  assert.ok(areas.has(component.get(link.from)) && areas.has(component.get(link.to)));
+  assert.ok(!segment(link));
+  const carpet = lifts('l-tapis-des-oursons');
+  assert.ok(areas.has(component.get(carpet.from)) && !lift(carpet));
+
+  // 10, in part: the bundle does not list the unconnected runs in their expected order.
+  const listed = BUNDLE.runs.map(({ id }) => id).filter((id) => CONNECTIVITY.unconnected_runs.includes(id));
+  assert.notDeepEqual(listed, CONNECTIVITY.unconnected_runs);
+});
+
+test('its lines go the way their kind goes, and steeper as the difficulty rises', () => {
+  const start = (line) => line[0][2];
+  for (const { id, line } of BUNDLE.lifts) assert.ok(line.at(-1)[2] > start(line), `${id} climbs`);
+  const slopes = new Map();
+  for (const { id, kind, difficulty, segments } of BUNDLE.runs) {
+    for (const { line } of segments) {
+      if (kind === 'downhill') {
+        for (const [index, position] of line.slice(1).entries()) {
+          assert.ok(position[2] <= line[index][2], `${id} never climbs`);
+        }
+      }
+      if (kind === 'connection') {
+        assert.ok(Math.max(...line.map((position) => position[2])) - start(line) <= 30, `${id} climbs 30 m at most`);
+      }
+    }
+    if (kind !== 'downhill') continue;
+    const lines = segments.map(({ line }) => line);
+    const drop = lines.reduce((sum, line) => sum + start(line) - line.at(-1)[2], 0);
+    const along = (line) => line.slice(1).reduce((sum, position, index) => sum + metres(line[index], position), 0);
+    const length = lines.reduce((sum, line) => sum + along(line), 0);
+    slopes.set(difficulty, [...(slopes.get(difficulty) ?? []), drop / length]);
+  }
+  // Each European difficulty is steeper, on average, than every run of the one below.
+  const levels = ['novice', 'easy', 'intermediate', 'advanced'].map((level) => slopes.get(level));
+  assert.ok(levels.every((level) => level?.length > 0));
+  for (const [index, level] of levels.slice(1).entries()) {
+    assert.ok(Math.min(...level) > Math.max(...levels[index]), `${index + 1}: ${level} above ${levels[index]}`);
+  }
+});
+
+test('it has one place of each kind', () => {
+  const kinds = BUNDLE.pois.map(({ kind }) => kind);
+  assert.deepEqual(kinds.toSorted(), SCHEMA.$defs.poi.properties.kind.enum.toSorted());
 });

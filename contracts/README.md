@@ -168,3 +168,7 @@ CI.
   lecteur de référence et contre leurs textes, la signature d'`open_bundle`, le résumé contre le
   schéma (types compris), la connexité contre sa spec, l'empreinte de l'API, et les règles des
   textes ci-dessus.
+- La station de référence (`scripts/tests/pralouvet.test.mjs`) : le lecteur lit son paquet, son
+  résumé et sa connexité attendus suivent l'API et la spec, et elle garde un cas de chaque
+  critère qu'une station peut montrer
+  ([`fixtures/pralouvet-1850/`](../fixtures/pralouvet-1850/README.md)).
