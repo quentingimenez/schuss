@@ -30,7 +30,22 @@ const INTEGER = /^(0|-?[1-9]\d*)$/;
 export function compile(schema, { strict = true } = {}) {
   const ajv = new Ajv2020({ strict, allowUnionTypes: true, allErrors: true });
   addFormats(ajv);
+  ajv.addFormat('date-time', { type: 'string', validate: dayExists });
   return ajv.compile(schema);
+}
+
+// `format: date-time` as contracts/README.md reads it: the pattern of the schema gives the syntax,
+// seconds from 00 to 59 included, and the format adds that the day exists. ajv-formats reads the
+// seconds as a number, so that 59.999999999999999999 rounds to 60: refused at 10:00, and taken
+// for a leap second at 23:59.
+function dayExists(text) {
+  const [year, month, day] = text.slice(0, 10).split('-').map(Number);
+  return day <= daysIn(year, month);
+}
+
+function daysIn(year, month) {
+  if (month === 2) return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
 }
 
 const malformed = (reason) => ({ error: 'Malformed', reason });
