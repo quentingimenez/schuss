@@ -15,6 +15,7 @@
     "fixtures": "node scripts/tests/expand-corpus.mjs"
   },
   "devDependencies": {
+    "@babel/parser": "8.0.10",
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",
     "@commitlint/lint": "21.3.0",

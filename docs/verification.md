@@ -277,6 +277,17 @@ et le risque résiduel, juste au-dessus de ce qui écarte le mutant dans l'outil
 (`#[mutants::skip]` en Rust, `// Stryker disable next-line` en TypeScript, `// muter:disable` en
 Swift, une exclusion de Pitest dans le Gradle du couloir).
 
+En JavaScript et en TypeScript, la seule forme admise est `// Stryker disable next-line
+<Mutateur>: <raison>`, seule sur sa ligne, les mutateurs nommés un par un et une raison qui
+contient au moins une lettre. `scripts/ci/stryker-directives.mjs` lit les commentaires de chaque
+script et source du dépôt (suivis par git ou non ignorés) avec Babel, l'analyseur de Stryker,
+et refuse tout le reste : `disable all`, un `disable` sans `next-line` (valable jusqu'à la fin du
+fichier), `restore`, une directive dans un commentaire bloc ou après du code, une directive
+sans raison. Il refuse aussi un fichier que Babel ne sait pas lire. Son test,
+`scripts/ci/tests/stryker-directives.test.mjs`, tourne dans `repo-tests` et dans les
+contrôles du dépôt en CI : sans lui, une seule ligne `// Stryker disable all` cachait des
+mutants et donnait quand même un score de 100 %.
+
 Cette section ne garde que les mutants de l'orchestrateur (`xtask/`, `scripts/`). Format d'une
 entrée : `fichier:ligne` — mutant — catégorie (équivalent, hors contrat…) — risque résiduel. Le
 mutant est aussi écarté dans l'outil, sans quoi l'étape le compte comme manqué :
