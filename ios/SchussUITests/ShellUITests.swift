@@ -17,7 +17,8 @@ final class ShellUITests: XCTestCase {
             app.launch()
             XCTAssertTrue(app.staticTexts[Texts.appName].waitForExistence(timeout: 20), scheme)
             XCTAssertTrue(app.staticTexts[Texts.mapLoading].exists, scheme)
-            XCTAssertEqual(app.staticTexts["core-version"].label, version, scheme)
+            XCTAssertEqual(
+                app.staticTexts["core-version"].label, Texts.appVersion(version: version), scheme)
             let brightness = try backgroundBrightness(of: XCUIScreen.main.screenshot().image)
             if scheme == "dark" {
                 XCTAssertLessThan(brightness, 0.2, scheme)
