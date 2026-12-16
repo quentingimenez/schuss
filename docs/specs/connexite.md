@@ -6,7 +6,7 @@ Jalon 0, couloir core. Contrat : `Resort.connectivity()` dans
 ## But
 
 Dire, pour chaque piste et chaque remontée, si un skieur qui la prend peut revenir à son départ
-par les pistes et les remontées. Au jalon 0, c'est la mesure de la qualité des données : une
+par les pistes et les remontées, en prenant au moins une remontée. Au jalon 0, c'est la mesure de la qualité des données : une
 piste sans retour signale le plus souvent un trou dans OpenStreetMap ou une erreur du pipeline
 (une liaison qui manque, un sens inversé). Plus tard, les itinéraires (J3) s'appuient sur le
 même graphe.
@@ -76,3 +76,5 @@ uniques, chaque `from` et `to` nomme un nœud, et une remontée relie deux nœud
    comptes à zéro, `areas` compris, et des listes vides.
 9. Le résultat ne dépend pas de l'ordre des éléments dans le paquet.
 10. Les listes sont triées octet par octet : `r-2`, `r.1`, `r10`, `r9`, `r_1`, dans cet ordre.
+11. Une remontée qui se descend (`allows_descent`), seule, sans piste à ses bouts, est reliée et
+    forme un îlot : elle ramène elle-même le skieur en bas.

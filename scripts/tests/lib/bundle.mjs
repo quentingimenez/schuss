@@ -22,7 +22,7 @@ export const EXPANDED_PATH = 'fixtures/minimal/corpus.jsonl';
 
 const FORMAT = 'schuss.bundle';
 const VERSION = 1;
-const U32_MAX = 4294967295;
+export const U32_MAX = 4294967295;
 // An integer as the contract writes it: digits only, no fraction, no exponent, no -0.
 const INTEGER = /^(0|-?[1-9]\d*)$/;
 

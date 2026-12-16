@@ -99,8 +99,9 @@ cœur avant de le publier.
 
 - Sa version monte à chaque changement qu'une app voit : fonction, type, champ, variante. Les
   trois apps se construisent depuis le même commit que le cœur : la version sert à tracer le
-  changement et sa note, pas à négocier entre versions. Un test garde l'empreinte de chaque
-  version de l'UDL sans ses commentaires : un changement sans nouvelle version échoue.
+  changement et sa note, pas à négocier entre versions. L'empreinte de chaque version de l'UDL
+  sans ses commentaires est une fixture dorée, `fixtures/golden-v<version>/api.sha256` : un
+  changement sans nouvelle version fait échouer un test.
 - L'API 1 couvre ce dont la vague 1 a besoin : ouvrir un paquet, son résumé et sa connexité. Ce
   que la carte dessine (la géométrie et la difficulté des pistes, les remontées, les lieux, les
   tuiles) arrive avec l'API 2, avant la vague 2, quand la vague 1 aura montré comment chaque app
@@ -111,8 +112,9 @@ cœur avant de le publier.
   a son texte `bundle.error.<variante>`, le nom de la variante passé en snake_case :
   `bundle.error.unsupported_version`.
 - `Malformed` et `Inconsistent` gardent un champ `reason` pour les journaux, en anglais.
-  `UnsupportedVersion` donne la version trouvée, `found`, dans un entier assez grand pour toutes
-  celles du corpus.
+  `UnsupportedVersion` donne la version trouvée, `found`, en `u32` : l'étape 2 de l'ordre de
+  lecture refuse une version plus grande que 4 294 967 295, et le corpus a un cas à cette
+  limite.
 - Aucun champ d'erreur ne porte, une fois écrit en lowerCamelCase comme UniFFI le fait en
   Kotlin, le nom d'un membre de `Throwable` : `message`, `cause`, `localizedMessage`,
   `stackTrace`, `suppressed` ([uniffi-rs #2938](https://github.com/mozilla/uniffi-rs/issues/2938)).
@@ -127,12 +129,15 @@ cœur avant de le publier.
 
 - Une clé en minuscules à points (`map.offline.missing`), une seule fois dans le fichier.
 - Le tutoiement, des phrases courtes. Jamais de « vous », de « votre », ni d'impératif de
-  « vous » (« -ez », « faites », « dites ») ; « rendez-vous » reste permis.
-- L'impératif en « tu », boutons compris : « Démarre l'enregistrement », comme « Choisis ta
+  « vous » (« -ez », « faites », « dites ») ; le nom « rendez-vous » reste permis, sauf en tête
+  de phrase, où il serait l'impératif de « se rendre ».
+- L'impératif en « tu », boutons compris : « Démarre l’enregistrement », comme « Choisis ta
   station » dans [`docs/identite.md`](../docs/identite.md). Jamais d'infinitif en tête de
-  phrase.
-- Une espace insécable (U+00A0, ou l'espace fine U+202F) avant `:`, `;`, `!`, `?` et `»`, et
-  après `«` : la ponctuation ne passe jamais seule à la ligne.
+  phrase, après un point ou un deux-points.
+- La typographie française : une espace insécable (U+00A0, ou l'espace fine U+202F) avant `:`,
+  `;`, `!`, `?` et `»`, et après `«`, pour que la ponctuation ne passe jamais seule à la
+  ligne ; l'apostrophe `’`, jamais `'`.
+- Du texte en NFC, sans caractère de contrôle.
 - Rien qui ne vaille que pour un appareil quand le texte sert aussi sur le web : « cet
   appareil », pas « ton téléphone ».
 - `poi.kind.<type>` : le nom de chaque type de lieu du schéma, pour la légende de la carte.
@@ -140,7 +145,7 @@ cœur avant de le publier.
 ### Les variables
 
 Entre accolades, en minuscules. Chacune a sa ligne ici, et l'app la remplit avec le champ du
-résumé qu'elle nomme.
+résumé qu'elle nomme : jamais un champ qui peut être nul, qui laisserait la variable vide.
 
 | Variable | Ce qu'elle contient |
 |---|---|

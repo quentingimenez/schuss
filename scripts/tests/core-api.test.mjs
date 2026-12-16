@@ -3,23 +3,21 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { SCHEMA, readExpanded } from './lib/bundle.mjs';
+import { SCHEMA, U32_MAX, readExpanded } from './lib/bundle.mjs';
 import { parseStrict } from './lib/json.mjs';
 
-const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+const at = (path) => new URL(`../../${path}`, import.meta.url);
+const read = (path) => readFileSync(at(path), 'utf8');
 const UDL_FILE = read('contracts/schuss.udl');
-const UDL = UDL_FILE.replace(/\/\/.*$/gm, '');
+// The UDL without its comments. No string of the UDL holds `//` or `/*`.
+const UDL = UDL_FILE.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 const README = read('contracts/README.md');
 const CONNECTIVITY_SPEC = read('docs/specs/connexite.md');
 const TEXTS_FILE = read('strings/fr.json');
 const TEXTS = JSON.parse(TEXTS_FILE);
-
-// The sha256 of the UDL without its comments, its spaces collapsed, for each version of the API.
-// Add a line with each new version; never edit a line once merged.
-const FINGERPRINTS = new Map([[1, 'ccba8337f127b02c110a0018baa1d0b0209e16f6fd0bdeb603d0e651bffb6c9d']]);
 
 // Members of Kotlin's Throwable that a field of an error would clash with, once UniFFI names it
 // in lowerCamelCase (uniffi-rs #2938).
@@ -36,12 +34,20 @@ const parameters = (list) =>
       return { type, name };
     });
 
+// Every interface of the UDL: [{ attributes, name, body }].
+const interfaces = () =>
+  [...UDL.matchAll(/(?:\[([^\]]*)\]\s*)?interface\s+(\w+)\s*\{([^}]*)\}\s*;/g)].map(([, attributes, name, body]) => ({
+    attributes: attributes?.split(',').map((attribute) => attribute.trim()) ?? [],
+    name,
+    body,
+  }));
+
 // The members of each interface of the UDL whose attributes include Error:
 // name → [{ name, fields: [{ type, name }] }].
 function errors() {
   const found = new Map();
-  for (const [, attributes, name, body] of UDL.matchAll(/\[([^\]]*)\]\s*interface (\w+) \{([^}]*)\};/g)) {
-    if (!attributes.split(',').map((attribute) => attribute.trim()).includes('Error')) continue;
+  for (const { attributes, name, body } of interfaces()) {
+    if (!attributes.includes('Error')) continue;
     const variants = body
       .split(';')
       .map((member) => member.trim())
@@ -57,7 +63,7 @@ function errors() {
 
 // The functions of the namespace: name → { attributes, returns, args }.
 function functions() {
-  const [, body] = /namespace \w+ \{([^}]*)\};/.exec(UDL);
+  const [, body] = /namespace\s+\w+\s*\{([^}]*)\}\s*;/.exec(UDL);
   const found = new Map();
   for (const [, attributes, returns, name, list] of body.matchAll(/(?:\[([^\]]*)\]\s*)?([\w<>?]+) (\w+)\(([^)]*)\);/g)) {
     found.set(name, {
@@ -71,7 +77,7 @@ function functions() {
 
 // The fields of a dictionary of the UDL: [{ type, name }].
 function fields(dictionary) {
-  const [, body] = new RegExp(`dictionary ${dictionary} \\{([^}]*)\\};`).exec(UDL);
+  const [, body] = new RegExp(`dictionary\\s+${dictionary}\\s*\\{([^}]*)\\}\\s*;`).exec(UDL);
   return body
     .split(';')
     .map((member) => member.trim())
@@ -84,7 +90,7 @@ function fields(dictionary) {
 
 // The values of an enum of the UDL.
 function values(enumeration) {
-  const [, body] = new RegExp(`enum ${enumeration} \\{([^}]*)\\};`).exec(UDL);
+  const [, body] = new RegExp(`enum\\s+${enumeration}\\s*\\{([^}]*)\\}\\s*;`).exec(UDL);
   return [...body.matchAll(/"(\w+)"/g)].map(([, value]) => value);
 }
 
@@ -100,6 +106,9 @@ function table(markdown, heading) {
     .slice(first + 2, end === -1 ? undefined : end)
     .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim().replace(/^`(.*)`$/, '$1')));
 }
+
+// The start of a sentence, in a text.
+const START = String.raw`(?:^|[.!?…:;]\s+)`;
 
 const snake = (name) => name.replace(/[A-Z]/g, (letter, at) => (at === 0 ? '' : '_') + letter.toLowerCase());
 const pascal = (name) => name.replace(/(^|_)([a-z])/g, (_, __, letter) => letter.toUpperCase());
@@ -136,6 +145,8 @@ function udlType(property, node) {
 }
 
 test('no field of an error of the core is named like a member of Kotlin exceptions', () => {
+  // Every interface is read, however it is spaced: one the test cannot read fails here.
+  assert.equal(interfaces().length, [...UDL.matchAll(/\binterface\b/g)].length, 'an interface the test cannot read');
   const all = errors();
   assert.ok(all.has('BundleError'), 'no [Error] interface BundleError');
   for (const [name, variants] of all) {
@@ -158,10 +169,11 @@ test('each error of a bundle carries its reason, or the version found', () => {
   for (const name of ['Malformed', 'Inconsistent']) {
     assert.deepEqual(variants.get(name), [{ type: 'string', name: 'reason' }], name);
   }
-  // Every version the reference reader reports fits the type, the largest one included.
+  // The type holds every version step 2 of the reading lets through, and the corpus pins the
+  // largest one.
   const found = readExpanded().flatMap(({ expected }) => expected.found ?? []);
-  assert.ok(found.length > 0);
-  assert.deepEqual(variants.get('UnsupportedVersion'), [{ type: unsigned(Math.max(...found)), name: 'found' }]);
+  assert.ok(found.includes(U32_MAX) && found.every((version) => version <= U32_MAX));
+  assert.deepEqual(variants.get('UnsupportedVersion'), [{ type: unsigned(U32_MAX), name: 'found' }]);
 });
 
 test('the core reads a bundle from its bytes and throws a bundle error', () => {
@@ -208,12 +220,13 @@ test('the connectivity gives the fields of its spec, in its order', () => {
 test('the API changes only with its version', () => {
   const [, version] = /\| \[`schuss\.udl`\]\(schuss\.udl\) \| API (\d+) \|/.exec(README);
   assert.match(UDL_FILE, new RegExp(`^// .*: version ${version}$`, 'm'));
-  assert.equal(Number(version), Math.max(...FINGERPRINTS.keys()));
+  // The fingerprint of each version is a golden fixture, never edited once merged.
+  assert.ok(!existsSync(at(`fixtures/golden-v${Number(version) + 1}/api.sha256`)), 'a newer API than the README says');
   const fingerprint = createHash('sha256').update(UDL.replace(/\s+/g, ' ').trim()).digest('hex');
   assert.equal(
     fingerprint,
-    FINGERPRINTS.get(Number(version)),
-    'the API changed: give it a new version, its note, and its line here',
+    read(`fixtures/golden-v${version}/api.sha256`).trim(),
+    'the API changed: give it a new version, its note, and its golden fingerprint',
   );
 });
 
@@ -224,6 +237,8 @@ test('every text has a dotted lowercase key and a trimmed, non-empty value', () 
     assert.equal(typeof value, 'string', key);
     assert.notEqual(value.trim(), '', key);
     assert.equal(value, value.trim(), key);
+    assert.equal(value, value.normalize('NFC'), key);
+    assert.doesNotMatch(value, /\p{Cc}/u, key);
   }
 });
 
@@ -241,11 +256,13 @@ test('the texts say tu, never vous', () => {
   // French words that end in -ez without being a vous imperative.
   const allowed = new Set(['chez', 'assez', 'nez', 'rez']);
   for (const [key, text] of Object.entries(TEXTS)) {
-    // A meeting point is a rendez-vous, whoever speaks.
+    // A meeting point is a rendez-vous, whoever speaks; at the start of a sentence, it is the
+    // vous imperative of se rendre.
+    assert.doesNotMatch(text, new RegExp(`${START}rendez-vous`, 'iu'), key);
     const value = text.replace(/(?<!\p{L})rendez-vous(?!\p{L})/giu, '');
     assert.doesNotMatch(value, /(?<!\p{L})(vous|votre|vos|vôtres?)(?!\p{L})/iu, key);
-    // The vous imperatives that do not end in -ez.
-    assert.doesNotMatch(value, /(?<!\p{L})(faites|dites)-|(?:^|[.!?…]\s+)(faites|dites)(?!\p{L})/iu, key);
+    // The vous imperatives that do not end in -ez; « les pistes dites noires » stays allowed.
+    assert.doesNotMatch(value, new RegExp(`(?<!\\p{L})(faites|dites)-|${START}(faites|dites)(?!\\p{L})`, 'iu'), key);
     for (const [word] of value.matchAll(/(?<!\p{L})\p{L}*ez(?!\p{L})/giu)) {
       assert.ok(allowed.has(word.toLowerCase()), `${key}: ${word}`);
     }
@@ -254,27 +271,42 @@ test('the texts say tu, never vous', () => {
 
 test('no sentence of the texts starts with an infinitive', () => {
   // French words that end in -er or -ir without being an infinitive.
-  const allowed = new Set(['hier', 'hiver', 'super', 'premier', 'dernier', 'plaisir', 'avenir']);
+  const nouns = new Set([
+    'atelier', 'avenir', 'cher', 'clavier', 'courrier', 'danger', 'dernier', 'désir', 'dossier',
+    'escalier', 'fer', 'fichier', 'fier', 'glacier', 'hier', 'hiver', 'léger', 'loisir', 'mer',
+    'papier', 'plaisir', 'premier', 'quartier', 'rocher', 'sentier', 'super',
+  ]);
+  // Infinitives in -re, which nothing tells from the many nouns that end the same way.
+  const verbs = new Set([
+    'apprendre', 'attendre', 'comprendre', 'conduire', 'connaître', 'croire', 'descendre',
+    'dire', 'décrire', 'entendre', 'faire', 'inscrire', 'joindre', 'lire', 'mettre', 'perdre',
+    'permettre', 'prendre', 'redescendre', 'refaire', 'rejoindre', 'remettre', 'rendre',
+    'reprendre', 'répondre', 'suivre', 'vivre', 'écrire', 'éteindre',
+  ]);
   for (const [key, value] of Object.entries(TEXTS)) {
-    for (const [, word] of value.matchAll(/(?:^|[.!?…]\s+)(\p{L}+(?:er|ir))(?!\p{L})/giu)) {
-      assert.ok(allowed.has(word.toLowerCase()), `${key}: ${word}`);
+    for (const [, word] of value.matchAll(new RegExp(`${START}(\\p{L}+)`, 'giu'))) {
+      const lower = word.toLowerCase();
+      assert.ok(!/(er|ir)$/.test(lower) || nouns.has(lower), `${key}: ${word}`);
+      assert.ok(!verbs.has(lower), `${key}: ${word}`);
     }
   }
 });
 
-test('the texts keep a non-breaking space before : ; ! ? » and after «', () => {
+test('the texts follow French typography: non-breaking spaces and the ’ apostrophe', () => {
   for (const [key, value] of Object.entries(TEXTS)) {
-    assert.doesNotMatch(value, /[ \t\n][:;!?»]|«[ \t\n]/u, key);
+    assert.doesNotMatch(value, /(?<![\u00a0\u202f])[:;!?»]|«(?![\u00a0\u202f])/u, key);
+    assert.doesNotMatch(value, /'/, key);
   }
 });
 
 test('the variables of the texts are lowercase names in braces, each described in the README', () => {
   const described = new Map(table(README, '### Les variables').map(([name, meaning]) => [name, meaning]));
-  const summary = new Set(fields('ResortSummary').map(({ name }) => name));
+  const summary = new Map(fields('ResortSummary').map(({ type, name }) => [name, type]));
   for (const [name, meaning] of described) {
     assert.match(name, /^\{[a-z][a-z0-9_]*\}$/, name);
+    // A field that can be null would leave the variable empty.
     const [, field] = /`ResortSummary\.(\w+)`/.exec(meaning) ?? [];
-    assert.ok(summary.has(field), `${name}: ${meaning}`);
+    assert.ok(summary.has(field) && !summary.get(field).endsWith('?'), `${name}: ${meaning}`);
   }
   const used = new Set();
   for (const [key, value] of Object.entries(TEXTS)) {
