@@ -90,7 +90,7 @@ dans la [feuille de route](roadmap.md).
 | Conditions | Météo, enneigement, isotherme 0 °C, vent en altitude | J4 |
 | Conditions | Neige au sommet, estimée par Open-Meteo à l'altitude du sommet et affichée comme une estimation | J4 |
 | Amis | Groupes par code d'invitation, positions en direct, point de rendez-vous | J5 |
-| Amis | Positions partagées par Bluetooth entre téléphones proches, sans réseau, en plus du serveur ; chaque position montre son âge ([décision 0017](decisions/0017-zones-blanches-et-bluetooth.md)) | J5 |
+| Amis | Positions partagées par Bluetooth entre téléphones proches, sans réseau, en plus du serveur, par un maillage à nous où chaque téléphone relaie les messages chiffrés des autres (relais désactivable) ; chaque position montre son âge ([décision 0017](decisions/0017-zones-blanches-et-bluetooth.md)) | J5 |
 | Amis | Partager une journée par un lien web | J5 |
 | Carte | Relief 3D (web) | plus tard |
 | Suivi | Pistes déjà faites (« 80 % des rouges de la station ») | plus tard |

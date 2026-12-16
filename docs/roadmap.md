@@ -92,8 +92,9 @@ du terrain, et les autres activités (ski de fond, raquettes, luge, ski de rando
 ## J5 : entre amis
 
 Le serveur (Rust, axum, Postgres, hébergé dans l'UE), les groupes par code d'invitation, les
-positions en direct, par le serveur et, sans réseau, par Bluetooth entre téléphones proches, le
-point de rendez-vous et le partage d'une journée par un lien web. Un
+positions en direct, par le serveur et, sans réseau, par un maillage Bluetooth à nous (relais
+entre téléphones, désactivable, après un essai de portée et de batterie), le point de
+rendez-vous et le partage d'une journée par un lien web. Un
 canary précède chaque déploiement, jamais sans ton go explicite.
 
 ## Plus tard
