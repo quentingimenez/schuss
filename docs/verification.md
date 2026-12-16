@@ -140,7 +140,7 @@ Les étapes en place :
 | fmt | `cargo fmt --all --check` | `rust.yml` |
 | clippy | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | `rust.yml` |
 | doc | `cargo doc --workspace --no-deps --all-features --locked` (lints rustdoc refusés dans `Cargo.toml`) | `rust.yml` |
-| no-std | `cargo xtask no-std` : le cœur et ses dépendances, sans `std`, pour chaque cible des apps, en dev et en release, et sans lire de fichier à la compilation ([décision 0007](decisions/0007-coeur-no-std.md)) | `rust.yml` |
+| no-std | `cargo xtask no-std` : le cœur et ses dépendances, sans `std` et avec `-Funsafe_code`, pour chaque cible des apps, en dev et en release ([décision 0007](decisions/0007-coeur-no-std.md)) | `rust.yml` |
 | tests | `cargo nextest run --workspace --all-features --locked --no-fail-fast` | `rust.yml` |
 | doctests | `cargo test --workspace --doc --all-features --locked` | `rust.yml` |
 | deny | `cargo deny --locked check` | `rust.yml` |

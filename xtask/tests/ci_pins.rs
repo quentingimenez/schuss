@@ -8,8 +8,6 @@
 
 const DOCKERFILE: &str = include_str!("../../.devcontainer/Dockerfile");
 const TOOLCHAIN: &str = include_str!("../../rust-toolchain.toml");
-const CLIPPY: &str = include_str!("../../clippy.toml");
-const CORE_CLIPPY: &str = include_str!("../../core/clippy.toml");
 const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
 const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
 const CI_GATE_YML: &str = include_str!("../../.github/workflows/ci-gate.yml");
@@ -189,25 +187,6 @@ fn the_rust_ci_runs_on_every_pull_request() {
     );
 }
 
-/// The settings of a clippy.toml: its lines, without comments and blank lines.
-fn settings(toml: &str) -> Vec<&str> {
-    toml.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
-}
-
-#[test]
-fn the_clippy_toml_of_the_core_keeps_every_root_setting() {
-    // Clippy reads the nearest clippy.toml only: the one of the core replaces the root one.
-    let core = settings(CORE_CLIPPY);
-    for setting in settings(CLIPPY) {
-        assert!(
-            core.contains(&setting),
-            "core/clippy.toml lacks `{setting}`"
-        );
-    }
-}
 /// Whether `image` names an image by the digest of its index.
 fn pinned(image: &str) -> bool {
     image.split_once("@sha256:").is_some_and(|(_, digest)| {

@@ -576,23 +576,6 @@ fn toolchain(dir: &std::path::Path, targets: &[&str]) {
     }
 }
 
-/// Writes, for each of `targets` and each profile, the dep-info file that cargo leaves after a
-/// build of the core, listing `lib.rs` of the core and `extra`.
-#[cfg(unix)]
-fn dep_infos(dir: &std::path::Path, targets: &[&str], extra: &str) {
-    let src = xtask::verify::root().join("core/src");
-    for target in targets {
-        for profile in ["debug", "release"] {
-            let out = dir.join("target/no-std/build").join(target).join(profile);
-            std::fs::create_dir_all(&out).unwrap();
-            let rlib = out.join("libschuss_core.rlib");
-            let deps = format!("{}/lib.rs {extra}", src.display());
-            let text = format!("{}: {deps}\n", rlib.display());
-            std::fs::write(out.join("libschuss_core.d"), text).unwrap();
-        }
-    }
-}
-
 /// `cargo xtask no-std` with the stand-ins, whose cargo target directory is `target` in theirs.
 #[cfg(unix)]
 fn no_std_with(dir: &std::path::Path, flags: &[&str]) -> std::process::Output {
@@ -611,7 +594,6 @@ fn no_std_with(dir: &std::path::Path, flags: &[&str]) -> std::process::Output {
 fn no_std_builds_the_core_for_each_target_and_profile_against_a_sysroot_without_std() {
     let dir = stand_ins("stand-ins-no-std", 0);
     toolchain(&dir, &xtask::no_std::TARGETS);
-    dep_infos(&dir, &xtask::no_std::TARGETS, "");
     let output = no_std_with(&dir, &[]);
     let no_std = dir.join("target/no-std");
     let mut expected = vec!["rustc --print sysroot".to_owned()];
@@ -627,7 +609,7 @@ fn no_std_builds_the_core_for_each_target_and_profile_against_a_sysroot_without_
     let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
     assert_eq!(calls(&dir), argvs(&expected));
     let flags = std::fs::read_to_string(dir.join("flags.log")).unwrap();
-    let sysroot = format!("--sysroot={}/sysroot", no_std.display());
+    let sysroot = format!("--sysroot={}/sysroot\u{1f}-Funsafe_code", no_std.display());
     assert_eq!(
         flags.lines().collect::<Vec<_>>()[1..],
         [sysroot.as_str(); 12]
@@ -697,7 +679,6 @@ fn no_std_fails_a_target_that_is_not_installed_without_building_it() {
         .filter(|target| *target != "aarch64-apple-ios")
         .collect();
     toolchain(&dir, &installed);
-    dep_infos(&dir, &xtask::no_std::TARGETS, "");
     let output = no_std_with(&dir, &[]);
     assert_eq!(calls(&dir).len(), 11);
     assert!(
@@ -730,41 +711,4 @@ fn no_std_fails_every_target_when_rustc_gives_no_sysroot() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.starts_with(&failed), "{stdout}");
     assert_eq!(output.status.code(), Some(6));
-}
-
-#[cfg(unix)]
-#[test]
-fn no_std_fails_a_build_that_reads_a_file_outside_the_sources_of_the_core() {
-    let dir = stand_ins("stand-ins-no-std-reads", 0);
-    toolchain(&dir, &xtask::no_std::TARGETS);
-    dep_infos(&dir, &xtask::no_std::TARGETS, "");
-    let fixture = xtask::verify::root().join("fixtures/a.json");
-    dep_infos(
-        &dir,
-        &["aarch64-linux-android"],
-        &fixture.display().to_string(),
-    );
-    // A dev build that left no dep-info cannot show what it read: it fails too.
-    let debug = dir.join("target/no-std/build/wasm32-unknown-unknown/debug");
-    std::fs::remove_file(debug.join("libschuss_core.d")).unwrap();
-    let output = no_std_with(&dir, &[]);
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        stdout.starts_with(
-            "PASS x86_64-unknown-linux-gnu\nFAIL wasm32-unknown-unknown (dev)\n\
-             PASS aarch64-apple-ios\nPASS aarch64-apple-ios-sim\n\
-             FAIL aarch64-linux-android (dev, release)\nPASS x86_64-linux-android\n"
-        ),
-        "{stdout}"
-    );
-    assert!(
-        stderr.contains(&format!(
-            "no-std: aarch64-linux-android release: the compiler read {}, \
-             not a source of the core (core/src) nor of a registry crate\n",
-            fixture.display()
-        )),
-        "{stderr}"
-    );
-    assert_eq!(output.status.code(), Some(2));
 }

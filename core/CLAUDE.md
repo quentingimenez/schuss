@@ -16,35 +16,35 @@ couloir ffi expose à Swift, Kotlin et au web.
 
 - **Le cœur est pur.** Il ne lit ni fichier, ni réseau, ni horloge, ni environnement, et ne
   lance ni processus ni thread, ni quand il tourne, ni quand il compile. L'appelant lui donne
-  des octets et des heures. Le compilateur et `verify` le garantissent
-  ([décision 0007](../docs/decisions/0007-coeur-no-std.md)) :
-  - le crate est `no_std`, avec `alloc` (`Vec`, `String`, `BTreeMap`…), sans `unsafe`. Seuls
-    ses tests ont `std` ;
-  - `cargo xtask no-std`, une étape de `verify` et de la CI, le construit contre une sysroot
-    sans `std`, pour chaque cible des apps, en dev et en release : un `extern crate std;` sous
-    n'importe quel `cfg`, ou une dépendance qui tire `std`, y échoue ;
-  - il n'a pas de fonctionnalité (`[features]`), et aucun autre membre du workspace n'allume
-    une fonctionnalité de ses dépendances ;
-  - rien ne se lit à la compilation : ni `env!`, `option_env!`, `include!`, `include_str!` ou
-    `include_bytes!` ([`clippy.toml`](clippy.toml) et `no-std` les refusent), ni script de
-    build, ni proc-macro, à lui ou à ses dépendances. `build = false` reste dans
+  des octets et des heures ([décision 0007](../docs/decisions/0007-coeur-no-std.md)) :
+  - son code est lu mot à mot, quel que soit le `cfg`, macros et attributs compris, par
+    `xtask/tests/core_purity.rs`. Partout dans `core/src`, même comme nom de variable, il
+    refuse `std`, `env`, `option_env`, `include`, `include_str`, `include_bytes`, `path`,
+    `unsafe`, `global_asm`, `no_mangle`, `export_name` et `link_section`, tout `extern` sauf
+    `extern crate alloc;`, `${…}`, les liens symboliques et les fichiers autres que `.rs`. Il
+    exige `#![cfg_attr(not(test), no_std)]` en tête de `lib.rs` ;
+  - le crate est donc `no_std`, avec `alloc` (`Vec`, `String`, `BTreeMap`…). Ses tests
+    unitaires, dans `core/src`, n'ont que `core` et `alloc` ; ce qui demande `std` va dans
+    `core/tests/` ;
+  - il n'a pas de fonctionnalité (`[features]`), et `build = false` reste dans
     [`Cargo.toml`](Cargo.toml) ;
   - pour un besoin nouveau, arrête-toi et demande-le.
+- **Une dépendance se demande.** L'orchestrateur lit son source, puis l'ajoute, à une version,
+  à `APPROVED` dans `xtask/tests/core_purity.rs` : sans cela, le test échoue. Elle vient de
+  crates.io, n'a ni script de build ni proc-macro, et `cargo xtask no-std` la construit sans
+  `std` pour chaque cible des apps, en dev et en release. Une fois approuvée, elle va dans
+  [`Cargo.toml`](Cargo.toml) du couloir, souvent avec `default-features = false`, jamais dans
+  `[workspace.dependencies]`. Elle change `Cargo.lock`, seul fichier partagé du couloir : son
+  conflit au rebase se règle comme le dit la
+  [décision 0006](../docs/decisions/0006-ouverture-des-couloirs.md).
 - Les calculs en `f64` (`sqrt`, `sin`, `atan2`…) passent par le crate `libm`, qui donne les
-  mêmes bits sur toutes les plateformes : un résultat doré est le même partout. Ajoute-le au
-  premier besoin, avec `default-features = false` si une fonction par défaut dépend de la
-  plateforme.
+  mêmes bits sur toutes les plateformes : un résultat doré est le même partout. Demande-le au
+  premier besoin.
 - Une table est une `BTreeMap` ou un `BTreeSet` d'`alloc::collections`, dont l'ordre ne dépend
   que des clés ; jamais une table de hachage.
 - Une erreur porte une `reason` en anglais, pour les journaux. L'app montre le texte de
   [`strings/fr.json`](../strings/fr.json).
 - Les noms suivent l'UDL : `open_bundle` dans l'UDL est `open_bundle` ici.
-- Une dépendance vient de crates.io, jamais d'un chemin, a une version figée, passe
-  `cargo deny`, se construit sans `std`, souvent avec `default-features = false`, et n'a ni
-  script de build ni proc-macro. Elle va dans
-  [`Cargo.toml`](Cargo.toml) du couloir, jamais dans `[workspace.dependencies]`. Elle change
-  `Cargo.lock`, seul fichier partagé du couloir : son conflit au rebase se règle comme le dit
-  la [décision 0006](../docs/decisions/0006-ouverture-des-couloirs.md).
 - Il te manque un outil, une étape de CI ou une exception d'audit : arrête-toi et demande-le.
   L'orchestrateur l'ajoute sur `main`, puis tu rebases.
 
@@ -73,7 +73,7 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
 
 - Les tests d'intégration vont dans `core/tests/`, un fichier par sujet. Ce sont des crates à
   part, avec `std` : ils lisent les fixtures avec `std::fs`, depuis `core/`, où cargo les lance
-  (`../fixtures/…`). `clippy.toml` leur refuse `include_str!` et `include_bytes!` aussi.
+  (`../fixtures/…`).
 - La lecture d'un paquet lit des données non fiables. Elle a donc en plus :
   - des propriétés (proptest), dans `core/tests/properties.rs`, avec les valeurs frontières
     épinglées ;

@@ -15,3 +15,8 @@ workspace = true
 # Reads the workflows for the drift tests of `verify`; without `encoding`, which only decodes
 # non-UTF-8 input.
 yaml-rust2 = { version = "=0.13.2", default-features = false }
+
+[dev-dependencies]
+# Lexes the sources of the core for xtask/tests/core_purity.rs, as the compiler does; without
+# `proc-macro`, which only serves a proc-macro.
+proc-macro2 = { version = "=1.0.107", default-features = false }

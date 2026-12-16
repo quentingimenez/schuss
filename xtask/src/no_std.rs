@@ -1,17 +1,13 @@
-//! `cargo xtask no-std`: builds the core without `std`, for every target the apps ship and test
-//! on, in dev and in release (docs/decisions/0007-coeur-no-std.md).
+//! `cargo xtask no-std`: builds the core and its dependencies without `std`, for each target the
+//! apps ship and test on, in dev and in release (docs/decisions/0007-coeur-no-std.md).
 //!
-//! `#![no_std]` alone proves little: a `#[cfg]` can bring `std` back on one target or in one
-//! profile, as `#[cfg(not(debug_assertions))] extern crate std;` does. So each build gets a
-//! sysroot that holds only `core`, `alloc` and `compiler_builtins`, copied from the toolchain:
-//! `std` is not there to be found, whatever the `cfg`. `CARGO_ENCODED_RUSTFLAGS` gives it to
-//! rustc; with an explicit `--target`, cargo leaves the build scripts and proc-macros alone, which
-//! run on the host with `std`.
-//!
-//! After each build, the dep-info file that cargo leaves lists every file the compiler read for
-//! the core and for its path dependencies, not for those of a registry: anything but its `.rs`
-//! sources fails the build. That is how `include!`, which clippy cannot see, and `include_str!`
-//! or `include_bytes!` are refused here too, and a path dependency with them.
+//! The code of the core itself is checked token by token, whatever the `cfg`, by
+//! `xtask/tests/core_purity.rs`. This task proves what that test cannot read: that the approved
+//! dependencies build without `std` for these targets and profiles. Each build gets a sysroot
+//! that holds only `core`, `alloc` and `compiler_builtins`, copied from the toolchain, and
+//! `-Funsafe_code`, which cargo caps for the crates of a registry. `CARGO_ENCODED_RUSTFLAGS`
+//! gives both to rustc; with an explicit `--target`, cargo leaves the build scripts and
+//! proc-macros alone, which run on the host with `std`.
 //!
 //! The task prints one verdict line per target, with the profiles that failed, then a summary
 //! line. Its exit code is the number of failed targets.
@@ -66,14 +62,14 @@ pub fn run(offline: bool) -> u8 {
     drive("no-std", results, &mut std::io::stdout())
 }
 
-/// Builds the core for `target` in each profile, against its sysroot under `dir`, and checks
-/// what each build read.
+/// Builds the core for `target` in each profile, against its sysroot under `dir`.
 fn check(root: &Path, toolchain: &Path, dir: &str, target: &str, offline: bool) -> Verdict {
     let sysroot = format!("{dir}/sysroot");
     if let Err(reason) = make_sysroot(toolchain, Path::new(&sysroot), target) {
         return Verdict::Fail(Some(reason));
     }
-    let flags = format!("--sysroot={sysroot}");
+    // Separated by 0x1f, as `CARGO_ENCODED_RUSTFLAGS` wants.
+    let flags = format!("--sysroot={sysroot}\u{1f}-Funsafe_code");
     let build = format!("{dir}/build");
     let failed: Vec<&str> = PROFILES
         .into_iter()
@@ -81,7 +77,6 @@ fn check(root: &Path, toolchain: &Path, dir: &str, target: &str, offline: bool) 
             let argv = build_command(target, profile, &build, offline);
             let env = [("CARGO_ENCODED_RUSTFLAGS", flags.as_str())];
             run_command_with(root, &argv, &env) != Verdict::Pass(None)
-                || !reads_its_sources_only(root, &build, target, profile)
         })
         .collect();
     profiles_verdict(&failed)
@@ -155,46 +150,6 @@ pub fn make_sysroot(toolchain: &Path, sysroot: &Path, target: &str) -> Result<()
     }
 }
 
-/// The files that a dep-info file of the core lists besides the `.rs` files under `src`, its
-/// sources: what the compiler read for it with `include!`, `include_str!`, `include_bytes!` or a
-/// `#[path]` outside them, and the files of a path dependency. Clippy cannot see `include!`; the
-/// compiler lists every file.
-#[must_use]
-pub fn compile_time_reads<'a>(dep_info: &'a str, src: &str) -> Vec<&'a str> {
-    dep_info
-        .lines()
-        .filter_map(|line| line.split_once(": "))
-        .flat_map(|(_, deps)| deps.split_whitespace())
-        .filter(|dep| {
-            let rust = Path::new(dep).extension().is_some_and(|ext| ext == "rs");
-            !(dep.starts_with(src) && rust)
-        })
-        .collect()
-}
-
-/// Whether the last build of the core for `target` in `profile`, into `build`, read its sources
-/// only. What else it read goes to stderr.
-fn reads_its_sources_only(root: &Path, build: &str, target: &str, profile: &str) -> bool {
-    let out = if profile == "dev" { "debug" } else { profile };
-    let path = format!("{build}/{target}/{out}/libschuss_core.d");
-    let dep_info = match std::fs::read_to_string(&path) {
-        Ok(dep_info) => dep_info,
-        Err(error) => {
-            eprintln!("no-std: could not read {path}: {error}");
-            return false;
-        }
-    };
-    let src = format!("{}/core/src/", root.display());
-    let reads = compile_time_reads(&dep_info, &src);
-    for file in &reads {
-        eprintln!(
-            "no-std: {target} {profile}: the compiler read {file}, \
-             not a source of the core (core/src) nor of a registry crate"
-        );
-    }
-    reads.is_empty()
-}
-
 /// The verdict of a target, from the profiles whose build failed.
 #[must_use]
 pub fn profiles_verdict(failed: &[&str]) -> Verdict {
@@ -209,7 +164,7 @@ pub fn profiles_verdict(failed: &[&str]) -> Verdict {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{KEPT, build_command, compile_time_reads, make_sysroot, profiles_verdict};
+    use super::{KEPT, build_command, make_sysroot, profiles_verdict};
     use crate::verify::Verdict;
 
     /// A fresh directory for one test.
@@ -334,26 +289,6 @@ mod tests {
         assert_eq!(
             build_command("t", "dev", "d", true).join(" "),
             "cargo build -p schuss-core --locked --target t --profile dev --target-dir d --offline"
-        );
-    }
-
-    #[test]
-    fn compile_time_reads_lists_what_is_not_a_source_of_the_core() {
-        let dep_info = "/r/t/libschuss_core.rlib: /r/core/src/lib.rs /r/core/src/a/b.rs \
-                        /r/core/src/data.in\n\n/r/t/x.d: /r/core/src2/c.rs /r/fixtures/f.rs \
-                        /etc/passwd\n/r/core/src/lib.rs:\n";
-        assert_eq!(
-            compile_time_reads(dep_info, "/r/core/src/"),
-            [
-                "/r/core/src/data.in",
-                "/r/core/src2/c.rs",
-                "/r/fixtures/f.rs",
-                "/etc/passwd"
-            ]
-        );
-        assert_eq!(
-            compile_time_reads("/r/t/a.rlib: /r/core/src/lib.rs\n", "/r/core/src/"),
-            Vec::<&str>::new()
         );
     }
 
