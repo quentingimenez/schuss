@@ -18,6 +18,9 @@
 //! needs caches filled by an online run, and it reads the local advisory database, which can be
 //! older than the CI's: an offline run is a fallback, not the final check.
 //!
+//! The pass of the fuzz-check stage counts the fuzz workspaces, as `cargo xtask fuzz-check` does
+//! ([`crate::fuzz::stage_passed`]).
+//!
 //! The commands write their output to stderr; stdout carries only the verdict lines. The battery
 //! runs in the Coder workspace (Linux), which has the tools of `.devcontainer`.
 
@@ -156,6 +159,13 @@ pub const STAGES: &[Stage] = &[
         command: &["cargo", "audit"],
         offline: Some((2, "--no-fetch")),
     },
+    // Each fuzz workspace of the lanes, on the stable toolchain (see `crate::fuzz`).
+    Stage {
+        name: crate::fuzz::CHECK,
+        workflow: Workflow::Rust,
+        command: &["cargo", "xtask", "fuzz-check"],
+        offline: Some((3, "--offline")),
+    },
     Stage {
         name: "npm",
         workflow: Workflow::Repo,
@@ -253,7 +263,12 @@ impl Step {
     fn run(self, offline: bool) -> Verdict {
         let root = root();
         match self {
-            Step::Stage(stage) => run_command(root, &stage.argv(offline)),
+            Step::Stage(stage) => match run_command(root, &stage.argv(offline)) {
+                Verdict::Pass(None) if stage.name == crate::fuzz::CHECK => {
+                    crate::fuzz::stage_passed(&crate::fuzz::search_root())
+                }
+                verdict => verdict,
+            },
             Step::Commits => run_commits(root),
             Step::Mutants => run_mutants(root, offline),
         }
@@ -585,8 +600,13 @@ mod tests {
     ];
 
     /// The workflows that `verify` does not replay, and why.
-    const NOT_REPLAYED: [(&str, &str); 1] =
-        [("ci-gate.yml", "it waits for the checks of a PR on GitHub")];
+    const NOT_REPLAYED: [(&str, &str); 2] = [
+        ("ci-gate.yml", "it waits for the checks of a PR on GitHub"),
+        (
+            "nightly.yml",
+            "a signal of the night, never a check of a merge: each fuzz target for 45 s",
+        ),
+    ];
 
     /// The keys a replayed workflow, its jobs and its steps may have. What is left out could
     /// change a command or its verdict without the stages seeing it: `defaults` (a shell or a
@@ -766,6 +786,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "doctests",
                 "deny",
                 "audit",
+                "fuzz-check",
                 "npm",
                 "commits",
                 "repo-tests",
@@ -1114,6 +1135,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 ),
                 ("deny", "cargo deny --offline --locked check".to_owned()),
                 ("audit", "cargo audit --no-fetch".to_owned()),
+                ("fuzz-check", "cargo xtask fuzz-check --offline".to_owned()),
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),

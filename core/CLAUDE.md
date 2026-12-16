@@ -79,13 +79,20 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
 - La lecture d'un paquet lit des données non fiables. Elle a donc en plus :
   - des propriétés (proptest), dans `core/tests/properties.rs`, avec les valeurs frontières
     épinglées ;
-  - une cible de fuzz, dans `core/fuzz/`, son propre workspace cargo (comme le fait
-    cargo-fuzz), avec son `Cargo.lock`. Ses graines, dans `core/fuzz/seeds/`, sont committées ;
+  - une cible de fuzz, dans `core/fuzz/`, son propre workspace cargo. `cargo fuzz init`
+    n'écrit ni `[workspace]`, ni `license`, ni lock : ajoute-les, et committe le `Cargo.lock`.
+    Chaque cible est un `[[bin]]` dont le fichier est dans `fuzz_targets/`, comme l'écrit
+    `cargo fuzz add`. Ses graines, non vides, dans `core/fuzz/seeds/<cible>/`, sont committées ;
     `core/fuzz/corpus/`, que `cargo fuzz` remplit, est ignoré. Un test de `core/tests/` rejoue
-    les graines sur la toolchain stable : il lit `core/fuzz/seeds/` avec `read_dir`, et échoue
-    quand le dossier est vide. Elles tournent donc dans `verify` et la CI sans rien y changer.
-  - Avec la première cible, l'orchestrateur ajoute `cargo deny` et `cargo audit` pour
-    `core/fuzz/Cargo.lock`, et la nightly qui lance `cargo fuzz run`.
+    les graines sur la toolchain stable : il lit chaque dossier de `core/fuzz/seeds/` avec
+    `read_dir`, et échoue quand l'un d'eux est vide.
+  - Le reste existe déjà ([décision 0008](../docs/decisions/0008-fuzz-avant-la-vague-1.md)) :
+    `cargo xtask fuzz-check`, dans `verify` et la CI, vérifie que cibles, `[[bin]]` et graines
+    se correspondent, puis passe rustfmt, clippy, `cargo deny` et `cargo audit` sur
+    `core/fuzz/` ; une crate de fuzz ailleurs le fait échouer. La nightly lance chaque cible
+    45 s. Une tâche n'ajoute donc que `core/fuzz/` et le test qui rejoue ses graines. Pour
+    fuzzer dans Coder :
+    `projet run --copy <id> 'cargo xtask fuzz --seconds 60'`.
 - La mutation du diff tourne dans `verify --mutants` et dans le job `rust mutants` de la CI.
   Chaque mutant manqué est tué par un test, ou justifié à côté du code : un commentaire donne
   la catégorie (équivalent, hors contrat…) et le risque résiduel, juste au-dessus d'un

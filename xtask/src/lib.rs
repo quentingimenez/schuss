@@ -5,9 +5,12 @@
 //!   command line of the CI job that mutates the diff.
 //! - `cargo xtask no-std [--offline]`: builds the core without `std` for each target and profile
 //!   (see [`no_std`]).
+//! - `cargo xtask fuzz-check [--offline]`: checks each fuzz workspace on the stable toolchain;
+//!   `cargo xtask fuzz --seconds <n>`: runs each fuzz target on the nightly (see [`fuzz`]).
 //!
 //! Exit codes: the number of failed stages, [`USAGE_EXIT`] for a usage error.
 
+pub mod fuzz;
 pub mod no_std;
 pub mod purity;
 pub mod verify;
@@ -19,7 +22,9 @@ pub const USAGE_EXIT: u8 = 64;
 /// The usage line printed after a usage error.
 pub const USAGE: &str = "usage: cargo xtask verify [--offline] [--mutants]\n       \
                           cargo xtask mutants [--offline]\n       \
-                          cargo xtask no-std [--offline]";
+                          cargo xtask no-std [--offline]\n       \
+                          cargo xtask fuzz-check [--offline]\n       \
+                          cargo xtask fuzz --seconds <n>";
 
 /// A task of the command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -36,6 +41,16 @@ pub enum Task {
         /// Keep cargo off the network.
         offline: bool,
     },
+    /// `fuzz-check`, the checks of the fuzz workspaces on the stable toolchain.
+    FuzzCheck {
+        /// Keep cargo and its tools off the network.
+        offline: bool,
+    },
+    /// `fuzz`, each fuzz target in turn, on the nightly toolchain.
+    Fuzz {
+        /// How long each target runs.
+        seconds: u32,
+    },
 }
 
 /// Parses the arguments that follow the program name.
@@ -47,12 +62,21 @@ pub fn parse(args: &[String]) -> Result<Task, String> {
     let Some((task, flags)) = args.split_first() else {
         return Err("missing task".to_owned());
     };
+    if task == "fuzz" {
+        return match flags {
+            [flag, seconds] if flag == "--seconds" => match seconds.parse() {
+                Ok(seconds) if seconds > 0 => Ok(Task::Fuzz { seconds }),
+                _ => Err(format!("--seconds takes a number above 0: {seconds}")),
+            },
+            _ => Err("fuzz takes --seconds <n>".to_owned()),
+        };
+    }
     let mut options = verify::Options::default();
     for flag in flags {
         match (task.as_str(), flag.as_str()) {
-            ("verify" | "mutants" | "no-std", "--offline") => options.offline = true,
+            ("verify" | "mutants" | "no-std" | "fuzz-check", "--offline") => options.offline = true,
             ("verify", "--mutants") => options.mutants = true,
-            ("verify" | "mutants" | "no-std", other) => {
+            ("verify" | "mutants" | "no-std" | "fuzz-check", other) => {
                 return Err(format!("unknown flag for {task}: {other}"));
             }
             _ => return Err(format!("unknown task: {task}")),
@@ -66,6 +90,9 @@ pub fn parse(args: &[String]) -> Result<Task, String> {
         "no-std" => Ok(Task::NoStd {
             offline: options.offline,
         }),
+        "fuzz-check" => Ok(Task::FuzzCheck {
+            offline: options.offline,
+        }),
         _ => Err(format!("unknown task: {task}")),
     }
 }
@@ -77,6 +104,8 @@ pub fn run(args: &[String]) -> u8 {
         Ok(Task::Verify(options)) => verify::run(options),
         Ok(Task::Mutants { offline }) => verify::run_mutation(offline),
         Ok(Task::NoStd { offline }) => no_std::run(offline),
+        Ok(Task::FuzzCheck { offline }) => fuzz::run_check(offline),
+        Ok(Task::Fuzz { seconds }) => fuzz::run_fuzz(seconds),
         Err(message) => {
             eprintln!("xtask: {message}\n{USAGE}");
             USAGE_EXIT
@@ -156,6 +185,66 @@ mod tests {
         let (cargo_xtask, task) = stage.command.split_at(2);
         assert_eq!(cargo_xtask, ["cargo", "xtask"], "{:?}", stage.command);
         assert_eq!(parse(&args(task)), Ok(Task::NoStd { offline: false }));
+    }
+
+    #[test]
+    fn fuzz_check_checks_the_fuzz_workspaces_alone() {
+        let fuzz_check = |offline| Ok(Task::FuzzCheck { offline });
+        assert_eq!(parse(&args(&["fuzz-check"])), fuzz_check(false));
+        assert_eq!(parse(&args(&["fuzz-check", "--offline"])), fuzz_check(true));
+        assert_eq!(
+            parse(&args(&["fuzz-check", "--mutants"])),
+            Err("unknown flag for fuzz-check: --mutants".to_owned())
+        );
+        let stage = STAGES
+            .iter()
+            .find(|stage| stage.name == "fuzz-check")
+            .unwrap();
+        let (cargo_xtask, task) = stage.command.split_at(2);
+        assert_eq!(cargo_xtask, ["cargo", "xtask"], "{:?}", stage.command);
+        assert_eq!(parse(&args(task)), fuzz_check(false));
+    }
+
+    #[test]
+    fn fuzz_runs_each_target_for_a_number_of_seconds_above_0() {
+        let fuzz = |seconds| Ok(Task::Fuzz { seconds });
+        assert_eq!(parse(&args(&["fuzz", "--seconds", "45"])), fuzz(45));
+        assert_eq!(parse(&args(&["fuzz", "--seconds", "1"])), fuzz(1));
+        let usage = "fuzz takes --seconds <n>";
+        let cases: [(&[&str], &str); 7] = [
+            (&["--seconds", "0"], "--seconds takes a number above 0: 0"),
+            (&["--seconds", "-1"], "--seconds takes a number above 0: -1"),
+            (&["--seconds", "x"], "--seconds takes a number above 0: x"),
+            (&["--seconds"], usage),
+            (&[], usage),
+            (&["--minutes", "1"], usage),
+            (&["--seconds", "1", "--offline"], usage),
+        ];
+        for (flags, error) in cases {
+            let parsed = parse(&args(&[&["fuzz"], flags].concat()));
+            assert_eq!(parsed, Err(error.to_owned()), "{flags:?}");
+        }
+    }
+
+    #[test]
+    fn the_nightly_fuzzes_each_target_for_45_seconds() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../.github/workflows/nightly.yml"
+        );
+        let nightly = crate::workflow::read(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let runs: Vec<String> = nightly
+            .jobs
+            .into_iter()
+            .flat_map(|job| job.steps)
+            .filter_map(|step| step.run)
+            .filter(|run| run.starts_with("cargo xtask "))
+            .collect();
+        let [run] = runs.as_slice() else {
+            panic!("the nightly runs {runs:?}");
+        };
+        let words: Vec<&str> = run.split_whitespace().collect();
+        assert_eq!(parse(&args(&words[2..])), Ok(Task::Fuzz { seconds: 45 }));
     }
 
     #[test]

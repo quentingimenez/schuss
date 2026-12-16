@@ -114,6 +114,6 @@ compile.
   constructions, de moins d'une seconde chacune pour le cœur d'aujourd'hui. Le job `lint` de
   `rust.yml` télécharge cinq cibles de plus, environ quinze secondes dans Coder.
 - `rust.yml` tourne aussi sur une PR qui ne change que la doc ou une app.
-- `core/fuzz/` est un workspace cargo à part, avec son `Cargo.lock`. Avec la première cible,
-  l'orchestrateur ajoute `cargo deny` et `cargo audit` pour ce fichier, et la nightly qui lance
-  `cargo fuzz run`.
+- `core/fuzz/` est un workspace cargo à part, avec son `Cargo.lock`. Son étape (`cargo deny` et
+  `cargo audit` sur ce fichier) et la nightly qui lance `cargo fuzz run` arrivent avant la vague 1
+  ([décision 0008](0008-fuzz-avant-la-vague-1.md)).

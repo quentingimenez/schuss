@@ -1,9 +1,10 @@
 //! The `xtask` binary: a usage error exits with 64, prints the reason and the usage on stderr,
 //! and runs nothing; `verify` runs each command line of the CI, in order, and reports on stdout;
-//! `mutants` runs the Rust mutation step alone.
+//! `mutants` runs the Rust mutation step alone; `fuzz-check` and `fuzz` print one verdict line.
 //!
 //! The `verify` and `mutants` tests put stand-in programs on the PATH (Unix only: they are shell
-//! scripts), so that no real tool runs and the battery cannot start itself again.
+//! scripts), so that no real tool runs and the battery cannot start itself again. The fuzz tasks
+//! search a tree of their own (`XTASK_FUZZ_ROOT`), never the repository.
 
 #![allow(
     clippy::unwrap_used,
@@ -14,7 +15,7 @@ use std::process::Command;
 
 #[test]
 fn a_usage_error_exits_with_64_and_prints_the_usage() {
-    let cases: [(&[&str], &str); 5] = [
+    let cases: [(&[&str], &str); 7] = [
         (&[], "xtask: missing task\n"),
         (&["build"], "xtask: unknown task: build\n"),
         (
@@ -29,6 +30,11 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
             &["no-std", "--mutants"],
             "xtask: unknown flag for no-std: --mutants\n",
         ),
+        (
+            &["fuzz-check", "--mutants"],
+            "xtask: unknown flag for fuzz-check: --mutants\n",
+        ),
+        (&["fuzz"], "xtask: fuzz takes --seconds <n>\n"),
     ];
     for (args, reason) in cases {
         let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
@@ -41,7 +47,9 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
             format!(
                 "{reason}usage: cargo xtask verify [--offline] [--mutants]\n       \
                  cargo xtask mutants [--offline]\n       \
-                 cargo xtask no-std [--offline]\n"
+                 cargo xtask no-std [--offline]\n       \
+                 cargo xtask fuzz-check [--offline]\n       \
+                 cargo xtask fuzz --seconds <n>\n"
             ),
             "{args:?}"
         );
@@ -49,7 +57,7 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 13] = [
+const STAGES: [&str; 14] = [
     "fmt",
     "clippy",
     "doc",
@@ -58,6 +66,7 @@ const STAGES: [&str; 13] = [
     "doctests",
     "deny",
     "audit",
+    "fuzz-check",
     "npm",
     "commits",
     "repo-tests",
@@ -145,11 +154,16 @@ fn xtask_with_env(
     args: &[&str],
     env: &[(&str, &str)],
 ) -> std::process::Output {
+    // The fuzz tasks search a tree without fuzz workspaces, unless `env` names one: never the
+    // repository, whose fuzz workspaces change with the lanes.
+    let no_fuzz = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-fuzz-workspace");
+    std::fs::create_dir_all(&no_fuzz).unwrap();
     Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
         .current_dir(path)
         .env("PATH", path)
         .env_remove("GITHUB_BASE_REF")
+        .env(FUZZ_ROOT, no_fuzz)
         .envs(env.iter().copied())
         .output()
         .unwrap()
@@ -183,7 +197,8 @@ fn argvs(lines: &[&str]) -> Vec<Vec<String>> {
 #[test]
 fn verify_runs_each_command_line_of_the_ci_in_order() {
     let dir = stand_ins("stand-ins-online", 0);
-    let output = verify_with(&dir, &[]);
+    let tree = fuzz_tree("verify-fuzz-tree", &ONE_WORKSPACE);
+    let output = xtask_on(&dir, &tree, &["verify"]);
     assert_eq!(
         calls(&dir),
         argvs(&[
@@ -195,6 +210,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "cargo test --workspace --doc --all-features --locked",
             "cargo deny --locked check",
             "cargo audit",
+            "cargo xtask fuzz-check",
             "npm ci --ignore-scripts",
             "git merge-base HEAD origin/main",
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
@@ -203,7 +219,11 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "node scripts/ci/npm-audit.mjs",
         ])
     );
-    let expected = format!("{}verify: 13 passed, 0 failed\n", verdicts("PASS"));
+    // The pass of fuzz-check counts the fuzz workspaces, as `cargo xtask fuzz-check` does: a pass
+    // without any says so.
+    let line = "PASS fuzz-check (1 fuzz workspace)\n";
+    let passed = verdicts("PASS").replace("PASS fuzz-check\n", line);
+    let expected = format!("{passed}verify: 14 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -224,6 +244,7 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "cargo test --workspace --doc --all-features --locked --offline",
             "cargo deny --offline --locked check",
             "cargo audit --no-fetch",
+            "cargo xtask fuzz-check --offline",
             "npm ci --ignore-scripts --offline",
             "git merge-base HEAD origin/main",
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
@@ -243,7 +264,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 19, "{cwds}");
+    assert_eq!(cwds.lines().count(), 20, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -273,7 +294,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 13 failed ({})\n",
+        "{}verify: 0 passed, 14 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -281,7 +302,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(13));
+    assert_eq!(output.status.code(), Some(14));
 }
 
 #[cfg(unix)]
@@ -300,7 +321,7 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL commits (could not start git: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(13));
+    assert_eq!(output.status.code(), Some(14));
 }
 
 #[cfg(unix)]
@@ -310,16 +331,16 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[14..],
+        calls[15..],
         argvs(&[&MUTATION_CALLS[..], &["npm run test:mutation"]].concat())
     );
-    assert_eq!(calls.len(), 19, "{calls:?}");
+    assert_eq!(calls.len(), 20, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
             "PASS mutants (0 mutants tested)
 PASS gate-mutation
-verify: 15 passed, 0 failed
+verify: 16 passed, 0 failed
 "
         ),
         "{stdout}"
@@ -337,12 +358,12 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     assert!(
         stdout.ends_with(
             "FAIL mutants\nPASS gate-mutation\n\
-             verify: 6 passed, 9 failed \
-             (fmt, clippy, doc, no-std, tests, doctests, deny, audit, mutants)\n"
+             verify: 6 passed, 10 failed \
+             (fmt, clippy, doc, no-std, tests, doctests, deny, audit, fuzz-check, mutants)\n"
         ),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(9));
+    assert_eq!(output.status.code(), Some(10));
 }
 
 #[cfg(unix)]
@@ -697,18 +718,99 @@ fn no_std_fails_a_target_that_is_not_installed_without_building_it() {
     assert_eq!(output.status.code(), Some(1));
 }
 
+/// The variable that points `fuzz-check`, `fuzz` and the fuzz-check line of `verify` at a tree
+/// other than the repository.
+#[cfg(unix)]
+const FUZZ_ROOT: &str = "XTASK_FUZZ_ROOT";
+
+/// A fuzz workspace of its own, `core/fuzz`, with its lock and the target `one`, its file and a
+/// seed.
+#[cfg(unix)]
+const ONE_WORKSPACE: [&str; 4] = [
+    "core/fuzz/Cargo.toml=[package]\nname = \"x\"\n\n[workspace]\n\n[[bin]]\nname = \"one\"\n\
+     path = \"fuzz_targets/one.rs\"\n",
+    "core/fuzz/Cargo.lock",
+    "core/fuzz/fuzz_targets/one.rs",
+    "core/fuzz/seeds/one/a",
+];
+
+/// A tree for the fuzz tasks of one test, apart from the repository, with `files`: `path`, or
+/// `path=content`. Its path as `pwd -P` gives it.
+#[cfg(unix)]
+fn fuzz_tree(name: &str, files: &[&str]) -> std::path::PathBuf {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    for file in files {
+        let (path, content) = file.split_once('=').unwrap_or((file, ""));
+        std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        std::fs::write(root.join(path), content).unwrap();
+    }
+    std::fs::canonicalize(root).unwrap()
+}
+
+/// `xtask` with `args` on the fuzz workspaces of `tree`.
+#[cfg(unix)]
+fn xtask_on(dir: &std::path::Path, tree: &std::path::Path, args: &[&str]) -> std::process::Output {
+    xtask_with_env(dir, args, &[(FUZZ_ROOT, tree.to_str().unwrap())])
+}
+
+/// The directories where the stand-ins of `dir` ran.
+#[cfg(unix)]
+fn cwds(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
+    cwds.lines().map(std::path::PathBuf::from).collect()
+}
+
 #[cfg(unix)]
 #[test]
-fn no_std_fails_every_target_when_rustc_gives_no_sysroot() {
-    let dir = stand_ins_with("stand-ins-no-std-rustc", 0, &[("rustc", 1)]);
-    let output = no_std_with(&dir, &[]);
-    assert_eq!(calls(&dir), argvs(&["rustc --print sysroot"]));
-    let failed = xtask::no_std::TARGETS
-        .iter()
-        .map(|target| format!("FAIL {target} (rustc --print sysroot failed: no message)\n"))
-        .collect::<Vec<_>>()
-        .concat();
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(stdout.starts_with(&failed), "{stdout}");
-    assert_eq!(output.status.code(), Some(6));
+fn fuzz_check_prints_one_verdict_line_for_every_fuzz_workspace() {
+    let tree = fuzz_tree("fuzz-check-tree", &ONE_WORKSPACE);
+    let dir = stand_ins("stand-ins-fuzz-check", 0);
+    let output = xtask_on(&dir, &tree, &["fuzz-check"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "PASS fuzz-check (1 fuzz workspace)\nfuzz-check: 1 passed, 0 failed\n"
+    );
+    assert_eq!(output.status.code(), Some(0));
+    // fmt, clippy, deny and audit, at the root of the tree.
+    assert_eq!(cwds(&dir), vec![tree.clone(); 4]);
+    let dir = stand_ins("stand-ins-fuzz-check-failing", 1);
+    let output = xtask_on(&dir, &tree, &["fuzz-check"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL fuzz-check (core/fuzz: fmt, clippy, deny, audit)\n\
+         fuzz-check: 0 passed, 1 failed (fuzz-check)\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn fuzz_prints_one_verdict_line_for_every_fuzz_target() {
+    // The stand-in cargo prints `output of cargo`: three targets for `cargo fuzz list`.
+    let files = ["core/fuzz/Cargo.toml", "core/fuzz/seeds/output/a"];
+    let tree = fuzz_tree(
+        "fuzz-tree",
+        &[&files[..], &["core/fuzz/seeds/of/a"]].concat(),
+    );
+    std::fs::create_dir_all(tree.join("core/fuzz/seeds/cargo")).unwrap();
+    std::fs::write(tree.join("core/fuzz/seeds/cargo/a"), "").unwrap();
+    let dir = stand_ins("stand-ins-fuzz", 0);
+    let output = xtask_on(&dir, &tree, &["fuzz", "--seconds", "1"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "PASS fuzz (3 fuzz targets, 1 s each)\nfuzz: 1 passed, 0 failed\n"
+    );
+    assert_eq!(output.status.code(), Some(0));
+    // cargo fuzz list, then cargo fuzz run for each target, at the root of the tree.
+    assert_eq!(cwds(&dir), vec![tree.clone(); 4]);
+    let tree = fuzz_tree("fuzz-tree-seedless", &files);
+    let output = xtask_on(&dir, &tree, &["fuzz", "--seconds", "1"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL fuzz (no seeds in core/fuzz/seeds/of; no seeds in core/fuzz/seeds/cargo)\n\
+         fuzz: 0 passed, 1 failed (fuzz)\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
 }

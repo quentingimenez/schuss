@@ -1,0 +1,42 @@
+name: nightly
+
+# The night (docs/verification.md, "La nuit"): a signal, never a check of a merge. `verify` does
+# not replay it (NOT_REPLAYED in xtask/src/verify.rs). It fuzzes each target of each <lane>/fuzz/
+# for 45 s, from its seeds, on a nightly toolchain. A red night is documented, justified or fixed,
+# and each crash becomes a seed and a test of its lane.
+
+on:
+  schedule:
+    # 02:30 UTC: 03:30 in Paris in winter, 04:30 in summer.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  fuzz:
+    name: nightly fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The toolchain of xtask::fuzz::NIGHTLY and the cargo fuzz of .devcontainer/Dockerfile
+      # (checked by xtask/tests/ci_pins.rs).
+      - run: rustup toolchain install nightly-2026-12-15 --profile minimal
+      - run: cargo install --locked cargo-fuzz@0.13.2
+      - run: cargo xtask fuzz --seconds 45
+      # cargo fuzz writes the input of each crash in <lane>/fuzz/artifacts/<target>/.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-crashes
+          path: "*/fuzz/artifacts/"
+          if-no-files-found: ignore
+          retention-days: 30
