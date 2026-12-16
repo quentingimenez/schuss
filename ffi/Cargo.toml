@@ -26,8 +26,27 @@ required-features = ["cli"]
 [features]
 cli = ["dep:uniffi_bindgen", "dep:camino"]
 
-[lints]
-workspace = true
+# The lints of the workspace, but unsafe code is denied, not forbidden: the scaffolding of UniFFI
+# exports its C functions with #[unsafe(no_mangle)], which src/lib.rs allows at the root of the
+# crate alone. The code of the crate, in src/api.rs, forbids unsafe code itself.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+invalid_html_tags = "deny"
+invalid_codeblock_attributes = "deny"
+invalid_rust_codeblocks = "deny"
+bare_urls = "deny"
+redundant_explicit_links = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
 
 [dependencies]
 schuss-core = { path = "../core" }

@@ -1,0 +1,7 @@
+# cargo-audit reads this file, not deny.toml: each advisory ignored here is ignored there too, with
+# the same reason.
+[advisories]
+ignore = [
+    # basic-toml: compile time of the UniFFI templates only (see deny.toml).
+    "RUSTSEC-2026-0374",
+]

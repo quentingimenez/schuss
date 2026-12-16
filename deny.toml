@@ -8,7 +8,12 @@ all-features = true
 [advisories]
 yanked = "deny"
 unmaintained = "all"
-ignore = []
+ignore = [
+    # basic-toml is unmaintained, with no successor in its users yet. askama_derive reads its own
+    # configuration with it while it compiles the templates of uniffi_bindgen, which the build
+    # script of ffi/ and its uniffi-bindgen run: it never reads data and never ships in an app.
+    { id = "RUSTSEC-2026-0374", reason = "basic-toml: compile time of the UniFFI templates only" },
+]
 
 [licenses]
 # Licences compatible with shipping the code under MIT OR Apache-2.0. A new one is justified here.
@@ -24,6 +29,43 @@ unused-license-exception = "allow"
 [[licenses.exceptions]]
 allow = ["NCSA"]
 crate = "libfuzzer-sys"
+
+# MPL-2.0 for the crates of UniFFI alone (docs/decisions/0009-couloir-ffi.md), never for any other
+# crate. A file under MPL-2.0 stays under it, unchanged here; the rest of an app keeps its own
+# licence. Each app links the source of these files from its licences screen, and treats the
+# bindings that UniFFI generates, in ffi/bindings/, as MPL-2.0 too. uniffi_core and uniffi are
+# built into the apps; the other crates run at compile time only (scaffolding, macros,
+# uniffi-bindgen and the parity test of ffi/).
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi"
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi_bindgen"
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi_build"
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi_core"
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi_internal_macros"
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi_macros"
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi_meta"
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi_parse_rs"
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi_pipeline"
+[[licenses.exceptions]]
+allow = ["MPL-2.0"]
+crate = "uniffi_udl"
 
 [bans]
 multiple-versions = "warn"
