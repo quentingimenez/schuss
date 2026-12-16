@@ -24,6 +24,11 @@ allprojects {
         lockAllConfigurations()
         lockMode = LockMode.STRICT
     }
+    // Except the android.jar of the SDK, a file that AGP adds at run time: no repository serves
+    // it, so there is nothing to lock.
+    configurations.matching { it.name == "androidApis" }.configureEach {
+        resolutionStrategy.deactivateDependencyLocking()
+    }
 
     // What a change of version runs, with --write-locks and --write-verification-metadata sha256,
     // so that the lockfiles and the checksums cover the configurations no other task of the
@@ -55,7 +60,7 @@ tasks.register("verify") {
         ":bindings:check",
         ":app:ktlintCheck",
         ":app:lintDebug",
-        ":app:testDebugUnitTest",
+        ":app:verifyPaparazziDebug",
         ":app:assembleDebug",
     )
 }

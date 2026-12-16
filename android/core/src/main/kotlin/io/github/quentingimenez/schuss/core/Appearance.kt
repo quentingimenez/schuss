@@ -32,5 +32,17 @@ fun appearance(
     scheme: String?,
     systemDark: Boolean,
 ): Appearance {
-    TODO("theme $theme, scheme $scheme, system dark $systemDark")
+    var chosenTheme = Theme.GIVRE
+    for (candidate in Theme.entries) {
+        if (candidate.token == theme) {
+            chosenTheme = candidate
+        }
+    }
+    var chosenScheme = if (systemDark) Scheme.DARK else Scheme.LIGHT
+    for (candidate in Scheme.entries) {
+        if (candidate.token == scheme) {
+            chosenScheme = candidate
+        }
+    }
+    return Appearance(chosenTheme, chosenScheme)
 }

@@ -11,8 +11,6 @@ plugins {
     alias(libs.plugins.paparazzi)
 }
 
-/** The ABIs of the app: the 64-bit phones, and the emulators of x86_64. */
-val appAbis = listOf("arm64-v8a", "x86_64")
 val minSdkLevel =
     libs.versions.minSdk
         .get()
@@ -46,7 +44,9 @@ android {
         versionName = "0.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters += appAbis
+            // The 64-bit phones, and the emulators and Chromebooks of x86_64. Written out, so
+            // that Lint reads them.
+            abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
 
@@ -57,6 +57,12 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    kotlin {
+        compilerOptions {
+            allWarningsAsErrors = true
+        }
     }
 
     lint {
@@ -94,7 +100,11 @@ abstract class GenerateStrings : DefaultTask() {
     }
 }
 
-/** Builds libschuss_ffi.so for each ABI, for the API level of minSdk, with the NDK of the catalog. */
+/**
+ * Builds libschuss_ffi.so for each ABI, for the API level of minSdk, with the NDK of the catalog.
+ * The same sources give the same bytes on every machine: the paths of the crates of the registry,
+ * which the panic messages keep, are written from `/cargo` whatever the home of Cargo.
+ */
 abstract class CargoNdk : DefaultTask() {
     @get:Input
     abstract val abis: ListProperty<String>
@@ -104,6 +114,9 @@ abstract class CargoNdk : DefaultTask() {
 
     @get:Input
     abstract val offline: Property<Boolean>
+
+    @get:Internal
+    abstract val cargoHome: Property<String>
 
     @get:Internal
     abstract val ndk: DirectoryProperty
@@ -129,6 +142,7 @@ abstract class CargoNdk : DefaultTask() {
             workingDir = workspace.get().asFile
             environment("ANDROID_NDK_HOME", ndk.get().asFile.path)
             environment("CARGO_NET_OFFLINE", offline.get().toString())
+            environment("CARGO_ENCODED_RUSTFLAGS", "--remap-path-prefix=${cargoHome.get()}=/cargo")
             commandLine(
                 listOf("cargo", "ndk") + targets +
                     listOf("--platform", platform.get().toString()) +
@@ -162,9 +176,21 @@ val generateStrings =
 
 val cargoNdk =
     tasks.register<CargoNdk>("cargoNdk") {
-        abis = appAbis
+        abis =
+            provider {
+                android.defaultConfig.ndk.abiFilters
+                    .sorted()
+            }
         platform = minSdkLevel
         offline = gradle.startParameter.isOffline
+        cargoHome =
+            providers
+                .environmentVariable("CARGO_HOME")
+                .orElse(
+                    providers
+                        .systemProperty("user.home")
+                        .map { "$it/.cargo" },
+                )
         ndk = androidComponents.sdkComponents.ndkDirectory
         workspace = layout.projectDirectory.dir("../..")
         outputDirectory = layout.buildDirectory.dir("generated/jniLibs")

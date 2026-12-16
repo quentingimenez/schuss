@@ -150,9 +150,17 @@ class AndroidStringsTest {
     @Test
     fun aControlCharacterOrALineSeparatorIsRefused() {
         val refusedCharacters =
-            listOf('\u0000', '\n', '\u001f', '\u007f', '\u0085', '\u009f', '\u2028', '\u2029')
-        for (character in refusedCharacters) {
-            val code = "U+%04X".format(character.code)
+            listOf(
+                '\u0000' to "U+0000",
+                '\n' to "U+000A",
+                '\u001f' to "U+001F",
+                '\u007f' to "U+007F",
+                '\u0085' to "U+0085",
+                '\u009f' to "U+009F",
+                '\u2028' to "U+2028",
+                '\u2029' to "U+2029",
+            )
+        for ((character, code) in refusedCharacters) {
             refused(json("k" to "a${character}b"), "the text of k has the character $code")
         }
         val kept = "\u0020\u007e\u00a0\u2027\u202f"
