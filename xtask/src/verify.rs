@@ -4,8 +4,9 @@
 //! parentheses; a summary line follows. The exit code is the number of failed stages.
 //!
 //! `--mutants` adds, after the battery, the mutation testing of the diff: cargo-mutants on the
-//! `.rs` lines changed since the merge base of `HEAD` and `origin/main`, then Stryker on the
-//! gate scripts, as the `gate mutation` workflow runs it.
+//! `.rs` lines changed since the merge base of `HEAD` and [`upstream`], then Stryker on the
+//! gate scripts, as the `gate mutation` workflow runs it. The verdict line of the Rust step
+//! notes how many mutants cargo-mutants tested: a pass without mutants shows `0 mutants tested`.
 //!
 //! Every stage runs a command line of a workflow verbatim. The Rust mutation step is the one
 //! exception: `rust.yml` runs it through `cargo xtask mutants` ([`MUTANTS_CI`]), the same code.
@@ -20,9 +21,9 @@
 //! The commands write their output to stderr; stdout carries only the verdict lines. The battery
 //! runs in the Coder workspace (Linux), which has the tools of `.devcontainer`.
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Options of `verify`.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -394,11 +395,11 @@ pub fn run_commits(dir: &Path) -> Verdict {
 }
 
 /// Runs cargo-mutants in `dir` on the `.rs` lines changed since the merge base of `HEAD` and
-/// `origin/main`. Fails without mutating when a `.rs` file is untracked: `git diff` would leave
+/// [`upstream`]. Fails without mutating when a `.rs` file is untracked: `git diff` would leave
 /// it out, and its mutants with it.
 #[must_use]
 pub fn run_mutants(dir: &Path, offline: bool) -> Verdict {
-    let base = match git_output(dir, &["merge-base", "HEAD", "origin/main"]) {
+    let base = match git_output(dir, &["merge-base", "HEAD", &upstream()]) {
         Ok(base) => base,
         Err(reason) => return Verdict::Fail(Some(reason)),
     };
@@ -437,7 +438,60 @@ pub fn run_mutants(dir: &Path, offline: bool) -> Verdict {
     if let Err(reason) = git_output(dir, &diff) {
         return Verdict::Fail(Some(reason));
     }
-    run_command(dir, &mutants_command(offline))
+    run_cargo_mutants(dir, &mutants_command(offline))
+}
+
+/// The branch the mutated diff starts from: in the CI of a PR, the branch the PR merges into
+/// (`GITHUB_BASE_REF`, another branch than `main` for a stacked PR); `origin/main` elsewhere.
+#[must_use]
+pub fn upstream() -> String {
+    match std::env::var("GITHUB_BASE_REF") {
+        Ok(branch) if !branch.is_empty() => format!("origin/{branch}"),
+        _ => "origin/main".to_owned(),
+    }
+}
+
+/// Runs the cargo-mutants command line `argv` in `dir`, its stdout copied to stderr line by
+/// line, like the output of [`run_command`]. A pass notes how many mutants it tested, from its
+/// summary line; without one, as on a diff without mutants, the note says 0.
+fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
+    let Some((program, arguments)) = argv.split_first() else {
+        return Verdict::Fail(Some("empty command".to_owned()));
+    };
+    let child = Command::new(program)
+        .current_dir(dir)
+        .args(arguments)
+        .stdout(Stdio::piped())
+        .spawn();
+    let mut child = match child {
+        Ok(child) => child,
+        Err(error) => return Verdict::Fail(Some(format!("could not start {program}: {error}"))),
+    };
+    let mut tested = None;
+    if let Some(stdout) = child.stdout.take() {
+        for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+            let line = String::from_utf8_lossy(&line);
+            // A broken stderr must not stop cargo-mutants: the verdict still comes.
+            let _ = writeln!(std::io::stderr(), "{line}");
+            tested = mutants_tested(&line).or(tested);
+        }
+    }
+    match child.wait() {
+        Ok(status) if status.success() => Verdict::Pass(Some(
+            tested.unwrap_or_else(|| "0 mutants tested".to_owned()),
+        )),
+        _ => Verdict::Fail(None),
+    }
+}
+
+/// The count of the summary line of cargo-mutants: `2 mutants tested` for
+/// `2 mutants tested in 6s: 2 caught`; `None` for any other line.
+fn mutants_tested(line: &str) -> Option<String> {
+    let mut words = line.split_whitespace();
+    let count: u64 = words.next()?.parse().ok()?;
+    let noun = words.next()?;
+    let summary = matches!(noun, "mutant" | "mutants") && words.next() == Some("tested");
+    summary.then(|| format!("{count} {noun} tested"))
 }
 
 /// Runs `git` with `args` in `dir` and returns its stdout, or a one-line reason.
@@ -469,7 +523,8 @@ mod tests {
 
     use super::{
         COMMITS, MUTANTS_CI, MUTATION_STAGES, Options, STAGES, Verdict, Workflow, commits_command,
-        drive, git_output, mutants_command, run_command, run_commits, stage_names, verdict_line,
+        drive, git_output, mutants_command, mutants_tested, run_cargo_mutants, run_command,
+        run_commits, stage_names, verdict_line,
     };
     use crate::workflow::{self, Step};
 
@@ -610,6 +665,28 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked \
              --cargo-arg=--offline"
         );
+    }
+
+    #[test]
+    fn mutants_tested_reads_the_count_of_the_summary_of_cargo_mutants() {
+        assert_eq!(
+            mutants_tested("2 mutants tested in 6s: 2 caught"),
+            Some("2 mutants tested".to_owned())
+        );
+        assert_eq!(
+            mutants_tested("1 mutant tested in 3s: 1 caught\n"),
+            Some("1 mutant tested".to_owned())
+        );
+        for line in [
+            "Found 2 mutants to test",
+            "2 mutants to test",
+            "2 caught tested",
+            "mutants tested",
+            "2 mutants",
+            "",
+        ] {
+            assert_eq!(mutants_tested(line), None, "{line:?}");
+        }
     }
 
     #[test]
@@ -1074,6 +1151,35 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         }
         assert_eq!(
             run_command(Path::new("."), &[]),
+            Verdict::Fail(Some("empty command".to_owned()))
+        );
+    }
+
+    #[test]
+    fn run_cargo_mutants_notes_the_count_of_a_pass_and_fails_otherwise() {
+        // `cargo version` prints no summary of cargo-mutants.
+        assert_eq!(
+            run_cargo_mutants(Path::new("."), &["cargo", "version"]),
+            Verdict::Pass(Some("0 mutants tested".to_owned()))
+        );
+        assert_eq!(
+            run_cargo_mutants(
+                Path::new("."),
+                &["cargo", "definitely-not-a-subcommand-xyzzy"]
+            ),
+            Verdict::Fail(None)
+        );
+        match run_cargo_mutants(Path::new("."), &["definitely-not-a-program-xyzzy"]) {
+            Verdict::Fail(Some(note)) => {
+                assert!(
+                    note.starts_with("could not start definitely-not-a-program-xyzzy: "),
+                    "{note}"
+                );
+            }
+            other => panic!("expected a failure with a note, got {other:?}"),
+        }
+        assert_eq!(
+            run_cargo_mutants(Path::new("."), &[]),
             Verdict::Fail(Some("empty command".to_owned()))
         );
     }

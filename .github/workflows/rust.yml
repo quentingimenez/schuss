@@ -91,7 +91,7 @@ jobs:
     # On main the diff is empty: only a PR has lines to mutate, so every step runs on a PR only.
     # No rust-cache: the mutation builds in copies of the tree, which leave target/ out.
     steps:
-      # The whole history, for the merge base of the PR with origin/main.
+      # The whole history, for the merge base of the PR with the branch it merges into.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
         with:
