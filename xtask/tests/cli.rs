@@ -62,7 +62,7 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 30] = [
+const STAGES: [&str; 34] = [
     "fmt",
     "clippy",
     "doc",
@@ -85,6 +85,10 @@ const STAGES: [&str; 30] = [
     "design-tests",
     "design-dist",
     "design-audit",
+    "style-npm",
+    "style-tests",
+    "style-dist",
+    "style-audit",
     "web-npm",
     "web-format",
     "web-lint",
@@ -286,6 +290,10 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "npm --prefix design test",
             "npm --prefix design run check",
             "node scripts/ci/npm-audit.mjs design",
+            "npm --prefix style ci --ignore-scripts",
+            "npm --prefix style test",
+            "npm --prefix style run check",
+            "node scripts/ci/npm-audit.mjs style",
             "npm --prefix web ci --ignore-scripts",
             "npm --prefix web run format:check",
             "npm --prefix web run lint",
@@ -300,7 +308,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
     // without any says so.
     let line = "PASS fuzz-check (1 fuzz workspace)\n";
     let passed = verdicts("PASS").replace("PASS fuzz-check\n", line);
-    let expected = format!("{passed}verify: 30 passed, 0 failed\n");
+    let expected = format!("{passed}verify: 34 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -336,6 +344,10 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "npm --prefix design test",
             "npm --prefix design run check",
             "node scripts/ci/npm-audit.mjs design",
+            "npm --prefix style ci --ignore-scripts --offline",
+            "npm --prefix style test",
+            "npm --prefix style run check",
+            "node scripts/ci/npm-audit.mjs style",
             "npm --prefix web ci --ignore-scripts --offline",
             "npm --prefix web run format:check",
             "npm --prefix web run lint",
@@ -357,7 +369,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 56, "{cwds}");
+    assert_eq!(cwds.lines().count(), 67, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -387,7 +399,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 30 failed ({})\n",
+        "{}verify: 0 passed, 34 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -395,7 +407,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(30));
+    assert_eq!(output.status.code(), Some(34));
 }
 
 #[cfg(unix)]
@@ -414,7 +426,7 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL commits (could not start git: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(30));
+    assert_eq!(output.status.code(), Some(34));
 }
 
 #[cfg(unix)]
@@ -423,16 +435,17 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let dir = stand_ins("stand-ins-mutants", 0);
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
-    assert_eq!(calls[31..], after_the_battery([true, true, true]));
-    assert_eq!(calls.len(), 56, "{calls:?}");
+    assert_eq!(calls[35..], after_the_battery([true, true, true, true]));
+    assert_eq!(calls.len(), 67, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
             "PASS mutants (0 mutants tested)
 PASS gate-mutation
 PASS design-mutation
+PASS style-mutation
 PASS web-mutation (nothing to mutate)
-verify: 34 passed, 0 failed
+verify: 39 passed, 0 failed
 "
         ),
         "{stdout}"
@@ -449,9 +462,9 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
-            "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\n\
+            "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\nPASS style-mutation\n\
              PASS web-mutation (nothing to mutate)\n\
-             verify: 20 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
+             verify: 25 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
              audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
         ),
         "{stdout}"
@@ -471,7 +484,7 @@ fn verify_mutants_notes_how_many_mutants_stryker_tested_in_web() {
     let output = verify_with(&dir, &["--mutants"]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with("PASS web-mutation (35 mutants tested)\nverify: 34 passed, 0 failed\n"),
+        stdout.ends_with("PASS web-mutation (35 mutants tested)\nverify: 39 passed, 0 failed\n"),
         "{stdout}"
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -492,7 +505,7 @@ fn verify_mutants_fails_the_mutation_of_web_when_it_does_not_say_what_it_tested(
     assert!(
         stdout.ends_with(
             "FAIL web-mutation (it did not say what it tested)\n\
-             verify: 33 passed, 1 failed (web-mutation)\n"
+             verify: 38 passed, 1 failed (web-mutation)\n"
         ),
         "{stdout}"
     );
@@ -512,7 +525,7 @@ fn verify_mutants_fails_the_mutation_of_web_when_stryker_fails() {
     let output = verify_with(&dir, &["--mutants"]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with("FAIL web-mutation\nverify: 33 passed, 1 failed (web-mutation)\n"),
+        stdout.ends_with("FAIL web-mutation\nverify: 38 passed, 1 failed (web-mutation)\n"),
         "{stdout}"
     );
     assert_eq!(output.status.code(), Some(1));
@@ -581,7 +594,7 @@ fn verify_names_the_first_line_git_wrote_when_it_fails() {
 /// The change that the git stand-in prints by default: a path under the filter of paths of each
 /// mutation stage, which therefore runs.
 #[cfg(unix)]
-const CHANGED: &str = "scripts/ci/gate.mjs\0design/tokens.json\0web/src/main.ts\0";
+const CHANGED: &str = "scripts/ci/gate.mjs\0design/tokens.json\0style/style.mjs\0web/src/main.ts\0";
 
 /// The calls with which a mutation stage of `workflow` reads the change (the working tree, HEAD,
 /// the index, the untracked files) and the filter of the upstream, before it runs or is skipped.
@@ -601,7 +614,7 @@ fn filter_calls(workflow: &str) -> Vec<String> {
 /// The calls of `verify --mutants` after the battery: the Rust mutation step, then each mutation
 /// stage reading its change and its filter, followed by its command line when `runs` says it runs.
 #[cfg(unix)]
-fn after_the_battery(runs: [bool; 3]) -> Vec<Vec<String>> {
+fn after_the_battery(runs: [bool; 4]) -> Vec<Vec<String>> {
     let mut lines: Vec<String> = MUTATION_CALLS
         .iter()
         .map(|line| (*line).to_owned())
@@ -609,6 +622,7 @@ fn after_the_battery(runs: [bool; 3]) -> Vec<Vec<String>> {
     let stages = [
         ("gate-mutation.yml", "npm run test:mutation"),
         ("design.yml", "npm --prefix design run test:mutation"),
+        ("style.yml", "npm --prefix style run test:mutation"),
         ("web.yml", "npm --prefix web run test:mutation"),
     ];
     for ((workflow, command), runs) in stages.into_iter().zip(runs) {
@@ -625,22 +639,25 @@ fn after_the_battery(runs: [bool; 3]) -> Vec<Vec<String>> {
 #[test]
 fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change() {
     let dir = stand_ins("stand-ins-mutants-filtered", 0);
-    // Only web/ changed: as on a PR, the mutation of the gate and of design does not run.
+    // Only web/ changed: as on a PR, the mutation of the gate, of design and of style does not run.
     std::fs::write(dir.join("changed"), "web/src/main.ts\0web/package.json\0").unwrap();
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
-    assert_eq!(calls[31..], after_the_battery([false, false, true]));
+    assert_eq!(calls[35..], after_the_battery([false, false, false, true]));
     let stdout = String::from_utf8(output.stdout).unwrap();
-    // The patterns of gate-mutation.yml and design.yml, in their order: a change of a filter
-    // changes these lines.
+    // The patterns of gate-mutation.yml, design.yml and style.yml, in their order: a change of a
+    // filter changes these lines.
     let expected = "PASS mutants (0 mutants tested)\n\
          SKIP gate-mutation: nothing under scripts/ci/**, stryker.config.mjs, package.json, \
          package-lock.json, .github/workflows/gate-mutation.yml changed since 0123abc\n\
          SKIP design-mutation: nothing under design/**, scripts/ci/npm-audit.mjs, \
          scripts/ci/npm-audit-allow-design.json, .github/workflows/design.yml changed since \
          0123abc\n\
+         SKIP style-mutation: nothing under style/**, design/dist/**, design/color.mjs, \
+         contracts/bundle.schema.json, fixtures/pralouvet-1850/**, scripts/ci/npm-audit.mjs, \
+         scripts/ci/npm-audit-allow-style.json, .github/workflows/style.yml changed since 0123abc\n\
          PASS web-mutation (nothing to mutate)\n\
-         verify: 32 passed, 2 skipped, 0 failed\n";
+         verify: 36 passed, 3 skipped, 0 failed\n";
     assert!(stdout.ends_with(expected), "{stdout}");
     // The battery runs whole, whatever the change.
     assert_eq!(
@@ -648,7 +665,7 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
             .lines()
             .filter(|line| line.starts_with("PASS "))
             .count(),
-        32
+        36
     );
     assert!(stdout.contains("PASS design-npm\n"), "{stdout}");
     assert_eq!(output.status.code(), Some(0));
@@ -665,6 +682,7 @@ fn verify_mutants_runs_every_mutation_stage_when_the_base_is_unknown() {
     for stage in [
         "npm run test:mutation",
         "npm --prefix design run test:mutation",
+        "npm --prefix style run test:mutation",
         "npm --prefix web run test:mutation",
     ] {
         assert!(calls.contains(&argvs(&[stage])[0]), "{stage}: {calls:?}");
@@ -673,13 +691,14 @@ fn verify_mutants_runs_every_mutation_stage_when_the_base_is_unknown() {
     assert!(
         stdout.ends_with(
             "FAIL mutants (git merge-base HEAD origin/main failed: no message)\n\
-             PASS gate-mutation\nPASS design-mutation\nPASS web-mutation (nothing to mutate)\n\
-             verify: 32 passed, 2 failed (commits, mutants)\n"
+             PASS gate-mutation\nPASS design-mutation\nPASS style-mutation\n\
+             PASS web-mutation (nothing to mutate)\n\
+             verify: 37 passed, 2 failed (commits, mutants)\n"
         ),
         "{stdout}"
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
-    for workflow in ["gate-mutation.yml", "design.yml", "web.yml"] {
+    for workflow in ["gate-mutation.yml", "design.yml", "style.yml", "web.yml"] {
         let why = format!(
             ".github/workflows/{workflow}: the stage runs without its filter of paths: \
              git merge-base HEAD origin/main failed: no message\n"
@@ -700,10 +719,11 @@ fn verify_mutants_filters_the_change_since_the_branch_a_pr_merges_into() {
         .iter()
         .filter(|call| call.get(1).is_some_and(|arg| arg == "merge-base"))
         .collect();
-    // The commit check, then the Rust mutation step and the three stages.
+    // The commit check, then the Rust mutation step and the four stages.
     let stacked = "git merge-base HEAD origin/feat/base";
     let expected = argvs(&[
         "git merge-base HEAD origin/main",
+        stacked,
         stacked,
         stacked,
         stacked,
@@ -721,6 +741,7 @@ fn verify_mutants_filters_the_change_since_the_branch_a_pr_merges_into() {
         [
             "origin/feat/base:.github/workflows/gate-mutation.yml",
             "origin/feat/base:.github/workflows/design.yml",
+            "origin/feat/base:.github/workflows/style.yml",
             "origin/feat/base:.github/workflows/web.yml",
         ]
     );

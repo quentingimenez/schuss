@@ -234,6 +234,7 @@ mod tests {
 
     const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
     const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
+    const STYLE_YML: &str = include_str!("../../.github/workflows/style.yml");
     const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
     const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
 
@@ -288,7 +289,43 @@ mod tests {
         ];
         assert!(skipped(GATE_MUTATION_YML, &web));
         assert!(skipped(DESIGN_YML, &web));
+        assert!(skipped(STYLE_YML, &web));
         assert!(runs(WEB_YML, &web));
+    }
+
+    #[test]
+    fn the_mutation_of_style_runs_on_a_change_of_style_or_of_what_it_reads_alone() {
+        // What style/ reads outside itself: the built tokens of design/, the bundle schema, the
+        // reference resort, and the audit of its lockfile.
+        for path in [
+            "style/style.mjs",
+            "style/tests/style.test.mjs",
+            "style/package-lock.json",
+            "design/dist/schuss-theme.css",
+            "design/color.mjs",
+            "contracts/bundle.schema.json",
+            "fixtures/pralouvet-1850/bundle.json",
+            "scripts/ci/npm-audit-allow-style.json",
+        ] {
+            assert!(runs(STYLE_YML, &[path]), "{path}");
+        }
+        // The sources of design/ reach style/ only through design/dist/; another resort, another
+        // contract or another lane does not reach it.
+        for path in [
+            "design/tokens.json",
+            "design/package.json",
+            "fixtures/other/bundle.json",
+            "contracts/api.openapi.yaml",
+            "web/src/main.ts",
+            "core/src/lib.rs",
+            "scripts/ci/npm-audit-allow-design.json",
+        ] {
+            assert!(skipped(STYLE_YML, &[path]), "{path}");
+        }
+        // A change of style/ alone runs no other mutation stage.
+        for workflow in [GATE_MUTATION_YML, DESIGN_YML, WEB_YML] {
+            assert!(skipped(workflow, &["style/style.mjs"]));
+        }
     }
 
     #[test]
@@ -300,8 +337,8 @@ mod tests {
             &["web/a.ts", "scripts/ci/tests/deep/x.test.mjs", "docs/x.md"]
         ));
         assert!(skipped(DESIGN_YML, &["scripts/ci/x.mjs"]));
-        // The audit script is in the filter of the three.
-        for workflow in [GATE_MUTATION_YML, DESIGN_YML, WEB_YML] {
+        // The audit script is in the filter of the four.
+        for workflow in [GATE_MUTATION_YML, DESIGN_YML, STYLE_YML, WEB_YML] {
             assert!(runs(workflow, &["scripts/ci/npm-audit.mjs"]));
         }
     }
@@ -311,6 +348,7 @@ mod tests {
         for (workflow, file) in [
             (GATE_MUTATION_YML, "gate-mutation.yml"),
             (DESIGN_YML, "design.yml"),
+            (STYLE_YML, "style.yml"),
             (WEB_YML, "web.yml"),
         ] {
             let own = format!(".github/workflows/{file}");
@@ -433,7 +471,7 @@ mod tests {
     #[test]
     fn without_a_base_every_filtered_stage_runs_and_says_why() {
         let reason = "git merge-base HEAD origin/main failed: fatal: Not a valid object name";
-        for workflow in [GATE_MUTATION_YML, DESIGN_YML, WEB_YML, LANE] {
+        for workflow in [GATE_MUTATION_YML, DESIGN_YML, STYLE_YML, WEB_YML, LANE] {
             assert_eq!(
                 decide_on(workflow, &Err(reason.to_owned())),
                 Ok(Decision::Run(Some(reason.to_owned())))

@@ -5,8 +5,8 @@
 //!
 //! `--mutants` adds, after the battery, the mutation testing of the diff: cargo-mutants on the
 //! `.rs` lines changed since the merge base of `HEAD` and [`upstream`], then Stryker on the
-//! gate scripts, as the `gate mutation` workflow runs it, on design/, and on the changed lines of
-//! web/. The verdict line of the Rust step
+//! gate scripts, as the `gate mutation` workflow runs it, on design/, on style/, and on the
+//! changed lines of web/. The verdict line of the Rust step
 //! notes how many mutants cargo-mutants tested: a pass without mutants shows `0 mutants tested`.
 //! The one of `web-mutation` notes how many mutants Stryker tested, or `nothing to mutate`, from
 //! the last line of `web/scripts/mutate-diff.mjs`. A mutation stage whose workflow filters the
@@ -55,6 +55,8 @@ pub enum Workflow {
     Ffi,
     /// `.github/workflows/design.yml`.
     Design,
+    /// `.github/workflows/style.yml`.
+    Style,
     /// `.github/workflows/web.yml`.
     Web,
 }
@@ -69,6 +71,7 @@ impl Workflow {
             Workflow::GateMutation => "gate-mutation.yml",
             Workflow::Ffi => "ffi.yml",
             Workflow::Design => "design.yml",
+            Workflow::Style => "style.yml",
             Workflow::Web => "web.yml",
         }
     }
@@ -280,6 +283,32 @@ pub const STAGES: &[Stage] = &[
         command: &["node", "scripts/ci/npm-audit.mjs", "design"],
         offline: None,
     },
+    // The map style of the design lane, with its own lockfile, from the root as well.
+    Stage {
+        name: "style-npm",
+        workflow: Workflow::Style,
+        command: &["npm", "--prefix", "style", "ci", "--ignore-scripts"],
+        offline: Some((5, "--offline")),
+    },
+    Stage {
+        name: "style-tests",
+        workflow: Workflow::Style,
+        command: &["npm", "--prefix", "style", "test"],
+        offline: None,
+    },
+    Stage {
+        name: "style-dist",
+        workflow: Workflow::Style,
+        command: &["npm", "--prefix", "style", "run", "check"],
+        offline: None,
+    },
+    // As npm-audit: without the network, the stage fails.
+    Stage {
+        name: "style-audit",
+        workflow: Workflow::Style,
+        command: &["node", "scripts/ci/npm-audit.mjs", "style"],
+        offline: None,
+    },
     // The web lane, from the root as well. Its end-to-end tests need the build of the stage before,
     // and the browser of Playwright, which the image has ([`PLAYWRIGHT_INSTALL`]).
     Stage {
@@ -390,6 +419,12 @@ pub const MUTATION_STAGES: &[Stage] = &[
         name: "design-mutation",
         workflow: Workflow::Design,
         command: &["npm", "--prefix", "design", "run", "test:mutation"],
+        offline: None,
+    },
+    Stage {
+        name: "style-mutation",
+        workflow: Workflow::Style,
+        command: &["npm", "--prefix", "style", "run", "test:mutation"],
         offline: None,
     },
     // The changed lines of web/, from the merge base with the upstream of `run_mutants`.
@@ -895,15 +930,17 @@ mod tests {
     const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
     const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
     const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
+    const STYLE_YML: &str = include_str!("../../.github/workflows/style.yml");
     const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
 
     /// The workflows that `verify` replays, by file name: each one runs only its own stages.
-    const REPLAYED: [(&str, Workflow); 6] = [
+    const REPLAYED: [(&str, Workflow); 7] = [
         ("design.yml", Workflow::Design),
         ("ffi.yml", Workflow::Ffi),
         ("gate-mutation.yml", Workflow::GateMutation),
         ("repo.yml", Workflow::Repo),
         ("rust.yml", Workflow::Rust),
+        ("style.yml", Workflow::Style),
         ("web.yml", Workflow::Web),
     ];
 
@@ -995,6 +1032,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             Workflow::GateMutation => GATE_MUTATION_YML,
             Workflow::Ffi => FFI_YML,
             Workflow::Design => DESIGN_YML,
+            Workflow::Style => STYLE_YML,
             Workflow::Web => WEB_YML,
         }
     }
@@ -1047,6 +1085,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "mutants",
                 "gate-mutation",
                 "design-mutation",
+                "style-mutation",
                 "web-mutation"
             ]
         );
@@ -1156,6 +1195,10 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "design-tests",
                 "design-dist",
                 "design-audit",
+                "style-npm",
+                "style-tests",
+                "style-dist",
+                "style-audit",
                 "web-npm",
                 "web-format",
                 "web-lint",
@@ -1211,6 +1254,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         for lane in [
             "package-lock.json",
             "design/package-lock.json",
+            "style/package-lock.json",
             "web/package-lock.json",
         ] {
             assert!(lockfiles.contains(&lane), "{lane} is not in {lockfiles:?}");
@@ -1296,6 +1340,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             Workflow::GateMutation,
             Workflow::Repo,
             Workflow::Rust,
+            Workflow::Style,
         ] {
             assert!(!exempt(workflow, &install), "{workflow:?}");
         }
@@ -1492,7 +1537,11 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "fetch-depth" => &["0"],
                 "cache" => &["npm"],
                 // The lockfile that keys the cache of a lane.
-                "cache-dependency-path" => &["design/package-lock.json", "web/package-lock.json"],
+                "cache-dependency-path" => &[
+                    "design/package-lock.json",
+                    "style/package-lock.json",
+                    "web/package-lock.json",
+                ],
                 // The report of the end-to-end tests of web/, and nothing else of the runner.
                 "path" => &["web/playwright-report/"],
                 "save-if" => &["${{ github.ref == 'refs/heads/main' }}"],
@@ -1721,6 +1770,16 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 (
                     "design-audit",
                     "node scripts/ci/npm-audit.mjs design".to_owned()
+                ),
+                (
+                    "style-npm",
+                    "npm --prefix style ci --ignore-scripts --offline".to_owned()
+                ),
+                ("style-tests", "npm --prefix style test".to_owned()),
+                ("style-dist", "npm --prefix style run check".to_owned()),
+                (
+                    "style-audit",
+                    "node scripts/ci/npm-audit.mjs style".to_owned()
                 ),
                 (
                     "web-npm",

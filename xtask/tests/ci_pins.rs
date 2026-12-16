@@ -14,6 +14,7 @@ const CI_GATE_YML: &str = include_str!("../../.github/workflows/ci-gate.yml");
 const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
 const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
 const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
+const STYLE_YML: &str = include_str!("../../.github/workflows/style.yml");
 const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
 const WEB_LOCK: &str = include_str!("../../web/package-lock.json");
 const VITE_CONFIG: &str = include_str!("../../web/vite.config.ts");
@@ -124,6 +125,7 @@ fn node_has_the_same_version_in_every_workflow_and_in_the_workspace() {
         ("gate-mutation.yml", GATE_MUTATION_YML),
         ("ffi.yml", FFI_YML),
         ("design.yml", DESIGN_YML),
+        ("style.yml", STYLE_YML),
         ("web.yml", WEB_YML),
     ] {
         let pins = all_after(workflow, "node-version: ");
@@ -337,6 +339,62 @@ fn the_web_ci_runs_on_every_change_of_what_the_app_reads() {
     let mut paths = xtask::workflow::read(WEB_YML).unwrap().paths;
     paths.sort();
     assert_eq!(paths, expected);
+}
+
+/// The style CI runs on every change of what style/ reads outside itself: a PR that changes the
+/// tokens of design/dist/, the reference resort or the bundle schema checks the committed styles
+/// again, as one that changes the lane, its npm audit or the workflow does.
+#[test]
+fn the_style_ci_runs_on_every_change_of_what_the_style_reads() {
+    let paths = xtask::workflow::read(STYLE_YML).unwrap().paths;
+    let covered = |path: &str| {
+        paths.iter().any(|entry| {
+            entry == path
+                || entry
+                    .strip_suffix("**")
+                    .is_some_and(|dir| path.starts_with(dir))
+        })
+    };
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
+    let mut outside = 0;
+    for dir in ["style", "style/tests"] {
+        for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+            let file = entry.unwrap().path();
+            if file.extension().is_none_or(|extension| extension != "mjs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&file).unwrap();
+            // Each string that starts with ../, resolved from the directory of its file.
+            for relative in text
+                .split(['\'', '"', '`'])
+                .filter(|part| part.starts_with("../"))
+            {
+                let mut base: Vec<&str> = dir.split('/').collect();
+                let mut path = relative;
+                while let Some(rest) = path.strip_prefix("../") {
+                    base.pop();
+                    path = rest;
+                }
+                if base.is_empty() {
+                    outside += 1;
+                    assert!(
+                        covered(path),
+                        "{} reads {path}, outside the paths of style.yml",
+                        file.display()
+                    );
+                }
+            }
+        }
+    }
+    assert!(outside >= 4, "style/ reads {outside} files outside itself");
+    for own in [
+        "style/**",
+        "scripts/ci/npm-audit.mjs",
+        "scripts/ci/npm-audit-allow-style.json",
+        ".github/workflows/style.yml",
+    ] {
+        assert!(covered(own), "{own}");
+    }
 }
 
 /// Whether `image` names an image by the digest of its index.
