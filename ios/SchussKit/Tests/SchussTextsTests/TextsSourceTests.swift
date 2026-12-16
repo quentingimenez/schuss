@@ -114,7 +114,8 @@ struct TextsSourceTests {
     }
 
     // Each boundary of what a literal shows as it is: the space and `~` show, the controls, the
-    // spaces other than U+0020, the invisible and the private characters are escaped.
+    // spaces other than U+0020, the invisible, the private and the unassigned characters are
+    // escaped.
     @Test(
         "escapes what a literal cannot show as it is",
         arguments: [
@@ -139,6 +140,8 @@ struct TextsSourceTests {
             ("\u{202F}", #""\u{202F}""#),
             ("\u{FEFF}", #""\u{FEFF}""#),
             ("\u{E000}", #""\u{E000}""#),
+            // A noncharacter: unassigned in every version of Unicode.
+            ("\u{FFFF}", #""\u{FFFF}""#),
             ("Télécharge-la’ « ok » …", "\"Télécharge-la’ « ok » …\""),
             ("e\u{301}", "\"e\u{301}\""),
             ("🎿", "\"🎿\""),

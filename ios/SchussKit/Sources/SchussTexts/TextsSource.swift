@@ -131,7 +131,8 @@ public enum TextsSource {
 
     /// `scalar` in a Swift string literal: the quote and the backslash escaped, and every scalar
     /// that a reader would not see as it is in `\u{…}`: controls, format characters, spaces other
-    /// than U+0020, line and paragraph separators, private, surrogate and unassigned code points.
+    /// than U+0020, line and paragraph separators, private and unassigned code points (the
+    /// noncharacters among them). A `Unicode.Scalar` is never a surrogate.
     private static func escaped(_ scalar: Unicode.Scalar) -> String {
         switch scalar {
         case "\"": return "\\\""
@@ -141,7 +142,7 @@ public enum TextsSource {
         }
         switch scalar.properties.generalCategory {
         case .control, .format, .spaceSeparator, .lineSeparator, .paragraphSeparator,
-            .privateUse, .surrogate, .unassigned:
+            .privateUse, .unassigned:
             return "\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}"
         default:
             var shown = ""
