@@ -13,14 +13,10 @@
 //! `panic = "unwind"`, the default. The core never panics on any input: its fuzz target on
 //! `open_bundle` checks that from wave 1.
 //!
-//! The code of the crate is in `api`, which forbids unsafe code. The scaffolding has to sit at
-//! the root of the crate, and exports its C functions with `#[unsafe(no_mangle)]`: the root
-//! allows that, and `Cargo.toml` denies unsafe code instead of forbidding it.
-
-#![allow(
-    unsafe_code,
-    reason = "the scaffolding of UniFFI exports its C functions with #[unsafe(no_mangle)]"
-)]
+//! The code of the crate is in `api`, which forbids unsafe code. The scaffolding exports its C
+//! functions with `#[unsafe(no_mangle)]`: `Cargo.toml` denies unsafe code instead of forbidding
+//! it, and the module `scaffolding` alone allows it. It includes the scaffolding and holds
+//! nothing else, which `tests/lints.rs` checks.
 
 mod api;
 
@@ -29,4 +25,18 @@ pub use api::{
     core_version, open_bundle,
 };
 
-uniffi::include_scaffolding!("schuss");
+#[allow(
+    unsafe_code,
+    reason = "the scaffolding of UniFFI exports its C functions with #[unsafe(no_mangle)]"
+)]
+mod scaffolding {
+    use super::{
+        BoundingBox, BundleError, Connectivity, DifficultyConvention, Resort, ResortSummary,
+        core_version, open_bundle,
+    };
+
+    uniffi::include_scaffolding!("schuss");
+}
+
+// The code that the scaffolding derives for the types of `api` names `crate::UniFfiTag`.
+use scaffolding::UniFfiTag;

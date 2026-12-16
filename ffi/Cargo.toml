@@ -27,8 +27,8 @@ required-features = ["cli"]
 cli = ["dep:uniffi_bindgen", "dep:camino"]
 
 # The lints of the workspace, but unsafe code is denied, not forbidden: the scaffolding of UniFFI
-# exports its C functions with #[unsafe(no_mangle)], which src/lib.rs allows at the root of the
-# crate alone. The code of the crate, in src/api.rs, forbids unsafe code itself.
+# exports its C functions with #[unsafe(no_mangle)], which the module of src/lib.rs that includes
+# it alone allows. The code of the crate, in src/api.rs, forbids unsafe code itself.
 [lints.rust]
 unsafe_code = "deny"
 missing_docs = "warn"

@@ -25,9 +25,10 @@ ni option de plus ([décision 0007](0007-coeur-no-std.md)).
   contrat, et ne lit ni `uniffi.toml` ni `cargo metadata`. Le paquet Kotlin est celui par
   défaut, `uniffi.schuss` ;
 - l'échafaudage exporte ses fonctions C avec `#[unsafe(no_mangle)]`. `ffi/Cargo.toml` reprend
-  les lints du workspace, mais refuse le code non sûr (`deny`) au lieu de l'interdire : la
-  racine du crate l'admet pour l'échafaudage seul, et `ffi/src/api.rs`, qui porte le code,
-  l'interdit (`forbid`).
+  les lints du workspace, mais refuse le code non sûr (`deny`) au lieu de l'interdire : le
+  module `scaffolding` de `ffi/src/lib.rs`, qui inclut l'échafaudage et rien d'autre, l'admet,
+  lui seul, et `ffi/src/api.rs`, qui porte le code, l'interdit (`forbid`). `ffi/tests/lints.rs`
+  vérifie les deux.
 
 **wasm-bindgen 0.2.130 pour le web** (`wasm/`, crate `schuss-wasm`), écrit à la main avec les
 noms d'UniFFI. Les enregistrements sont des classes aux champs `readonly` ; les énumérations, des

@@ -41,8 +41,9 @@ conversion `From` par type du cœur.
   `unwrap` sur une donnée des apps.
 - **Le code non sûr.** L'échafaudage d'UniFFI exporte ses fonctions C avec
   `#[unsafe(no_mangle)]` : `ffi/Cargo.toml` refuse le code non sûr (`deny`) au lieu de
-  l'interdire, la racine de `ffi/src/lib.rs` l'admet pour l'échafaudage seul, et
-  `ffi/src/api.rs` l'interdit (`forbid`). Le reste du code va dans `api.rs`.
+  l'interdire, le module `scaffolding` de `ffi/src/lib.rs` l'admet, lui seul, et
+  `ffi/src/api.rs` l'interdit (`forbid`). Ce module inclut l'échafaudage et ne contient rien
+  d'autre : `ffi/tests/lints.rs` le vérifie. Le reste du code va dans `api.rs`.
 - **Les cibles.** Le cœur ne se construit que pour les cibles de `xtask/src/no_std.rs` : wasm32,
   iOS et son simulateur, Android et son émulateur, Linux. Une autre se demande d'abord.
 - **MPL-2.0.** UniFFI est sous MPL-2.0, admise dans `deny.toml` pour ses seules crates. Ses
