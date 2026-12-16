@@ -41,8 +41,10 @@ remettre l'architecture en cause.
   - les contrats (format 1 du paquet, API 1 du cœur, textes, spec de la connexité) et la
     station de référence ;
   - l'ouverture de chaque couloir, une PR chacun, dans l'ordre core, pipeline, ffi, design,
-    web, android, ios : son squelette, un premier vrai test, toutes ses étapes de CI du jalon 0
-    et leur reprise dans `verify`, ses outils dans l'image Coder et son `CLAUDE.md`
+    puis web, android et ios en parallèle
+    ([décision 0012](decisions/0012-ouverture-parallele-des-apps.md)) : son squelette, un
+    premier vrai test, toutes ses étapes de CI du jalon 0 et leur reprise dans `verify`, ses
+    outils dans l'image Coder et son `CLAUDE.md`
     ([décision 0006](decisions/0006-ouverture-des-couloirs.md)) ;
   - les fiches de tâche de la vague 1.
 - **Vague 1**, sept tâches en parallèle, en deux workflows :
