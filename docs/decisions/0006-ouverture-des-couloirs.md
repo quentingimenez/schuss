@@ -1,7 +1,8 @@
 # 0006 : l'orchestrateur ouvre chaque couloir avant sa première tâche
 
 - Date : 16 décembre 2026
-- Statut : accepté
+- Statut : accepté. Pour web, android et ios, « L'ordre » est remplacé par la
+  [décision 0012](0012-ouverture-parallele-des-apps.md) : ils s'ouvrent en parallèle.
 
 ## Contexte
 
