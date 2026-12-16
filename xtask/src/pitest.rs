@@ -67,33 +67,171 @@ pub fn run(offline: bool) -> u8 {
 /// The Gradle command line, with `--offline` before the task when asked for.
 #[must_use]
 pub fn gradle(offline: bool) -> Vec<&'static str> {
-    let _ = offline;
-    Vec::new()
+    let mut argv = GRADLE.to_vec();
+    if offline {
+        argv.insert(GRADLE.len() - 1, "--offline");
+    }
+    argv
 }
 
 /// Where Pitest writes the CSV report of `module`, from the root (`timestampedReports = false`).
 #[must_use]
 pub fn report(module: &str) -> String {
-    let _ = module;
-    String::new()
+    format!("android/{module}/build/reports/pitest/mutations.csv")
 }
 
 /// The stage, in the repository at `root`.
 #[must_use]
 pub fn step(root: &Path, offline: bool) -> Verdict {
-    let _ = (root, offline, run_command, git_output, upstream);
-    Verdict::Fail(None)
+    match changes(root) {
+        Ok((base, changes)) if changes.is_empty() => Verdict::Pass(Some(format!(
+            "nothing to mutate: no line of android/core or android/strings changed since {base}"
+        ))),
+        Ok((_, changes)) => mutate(root, &changes, offline),
+        Err(reason) => Verdict::Fail(Some(reason)),
+    }
+}
+
+/// The merge base with the upstream, and the changed lines of [`MODULES`] since then.
+fn changes(root: &Path) -> Result<(String, Changes), String> {
+    let base = git_output(root, &["merge-base", "HEAD", &upstream()])?;
+    let base = base.trim().to_owned();
+    let sources: Vec<String> = MODULES
+        .iter()
+        .map(|module| format!("android/{module}/src/main"))
+        .collect();
+    let mut untracked = vec!["ls-files", "--others", "--exclude-standard", "--"];
+    untracked.extend(sources.iter().map(String::as_str));
+    let untracked = git_output(root, &untracked)?;
+    let untracked: Vec<&str> = untracked.lines().filter(|line| !line.is_empty()).collect();
+    if !untracked.is_empty() {
+        return Err(format!(
+            "untracked files left out of the diff: {}; run `git add -N .` first",
+            untracked.join(", ")
+        ));
+    }
+    // The diff, whatever the user's git config says about colours, external diff tools, relative
+    // paths, prefixes or renames: a moved file is mutated as new.
+    let mut diff = vec![
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-relative",
+        "--no-renames",
+        "-U0",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        &base,
+        "--",
+    ];
+    diff.extend(sources.iter().map(String::as_str));
+    let diff = git_output(root, &diff)?;
+    let mut changes = Changes::new();
+    for (path, lines) in changed_lines(&diff)? {
+        let source = std::fs::read_to_string(root.join(&path))
+            .map_err(|error| format!("could not read {path}: {error}"))?;
+        changes.insert(place(&path, &source)?, lines);
+    }
+    Ok((base, changes))
+}
+
+/// Runs Pitest on [`MODULES`] without the reports of an earlier run, then judges their mutants.
+fn mutate(root: &Path, changes: &Changes, offline: bool) -> Verdict {
+    for module in MODULES {
+        if let Err(error) = std::fs::remove_file(root.join(report(module)))
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            return Verdict::Fail(Some(format!(
+                "could not remove {}: {error}",
+                report(module)
+            )));
+        }
+    }
+    if let failed @ Verdict::Fail(_) = run_command(root, &gradle(offline)) {
+        return failed;
+    }
+    let mut reports = Vec::new();
+    for module in MODULES {
+        if !changes.keys().any(|(changed, _)| changed == module) {
+            continue;
+        }
+        let csv = match std::fs::read_to_string(root.join(report(module))) {
+            Ok(csv) => csv,
+            Err(error) => {
+                return Verdict::Fail(Some(format!(
+                    "no report of Pitest for {module}: {}: {error}",
+                    report(module)
+                )));
+            }
+        };
+        match mutants(&csv) {
+            Ok(mutants) => reports.push((module, mutants)),
+            Err(reason) => return Verdict::Fail(Some(reason)),
+        }
+    }
+    judge(changes, &reports)
 }
 
 /// The lines each file gained in `diff`, a unified diff of `git diff -U0`, by its path on the new
-/// side: the first and the last of each run.
+/// side: the first and the last of each run. A deleted file, or one that only lost lines, has
+/// none.
 ///
 /// # Errors
 ///
 /// When a hunk header cannot be read, or a hunk holds other lines than its header counts.
 pub fn changed_lines(diff: &str) -> Result<BTreeMap<String, Vec<(u32, u32)>>, String> {
-    let _ = diff;
-    Ok(BTreeMap::new())
+    let mut changed: BTreeMap<String, Vec<(u32, u32)>> = BTreeMap::new();
+    let mut file: Option<String> = None;
+    // The lines of the current hunk still to come, old and new: they are content, never headers.
+    let mut left = (0_u32, 0_u32);
+    for line in diff.lines() {
+        if left != (0, 0) {
+            let unexpected = || format!("unexpected line in a hunk of the diff: {line}");
+            match line.as_bytes().first() {
+                Some(b'-') => left.0 = left.0.checked_sub(1).ok_or_else(unexpected)?,
+                Some(b'+') => left.1 = left.1.checked_sub(1).ok_or_else(unexpected)?,
+                // `\ No newline at end of file`, after the line it speaks of.
+                Some(b'\\') => {}
+                // No context line with -U0.
+                _ => return Err(unexpected()),
+            }
+            continue;
+        }
+        if let Some(path) = line.strip_prefix("+++ ") {
+            file = path.strip_prefix("b/").map(str::to_owned);
+        } else if line.starts_with("@@") {
+            let unreadable = || format!("unreadable hunk header in the diff: {line}");
+            let (old, new) = hunk(line).ok_or_else(unreadable)?;
+            left = (old, new.1);
+            if let (Some(file), true) = (&file, new.1 > 0) {
+                changed
+                    .entry(file.clone())
+                    .or_default()
+                    .push((new.0, new.0 + (new.1 - 1)));
+            }
+        }
+    }
+    Ok(changed)
+}
+
+/// The old line count and the new start and count of a hunk header, `@@ -a,b +c,d @@`.
+fn hunk(header: &str) -> Option<(u32, (u32, u32))> {
+    let mut words = header.split(' ');
+    let (Some("@@"), Some(old), Some(new), Some("@@")) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return None;
+    };
+    let range = |text: &str| -> Option<(u32, u32)> {
+        match text.split_once(',') {
+            Some((start, count)) => Some((start.parse().ok()?, count.parse().ok()?)),
+            None => Some((text.parse().ok()?, 1)),
+        }
+    };
+    Some((
+        range(old.strip_prefix('-')?)?.1,
+        range(new.strip_prefix('+')?)?,
+    ))
 }
 
 /// The module of `path` and its path under `src/main/kotlin/`, when `source`, its text, declares
@@ -104,25 +242,106 @@ pub fn changed_lines(diff: &str) -> Result<BTreeMap<String, Vec<(u32, u32)>>, St
 /// When `path` is not a Kotlin file under `android/<module>/src/main/kotlin/`, or not in the
 /// directory of its package.
 pub fn place(path: &str, source: &str) -> Result<(String, String), String> {
-    let _ = (path, source);
-    Err(String::new())
+    let outside = || {
+        format!("Pitest mutates the Kotlin of android/<module>/src/main/kotlin/ only, not {path}")
+    };
+    let (module, file) = path
+        .strip_prefix("android/")
+        .and_then(|rest| rest.split_once("/src/main/kotlin/"))
+        .ok_or_else(outside)?;
+    let name = file.rsplit('/').next().unwrap_or(file);
+    if module.contains('/') || name.strip_suffix(".kt").is_none_or(str::is_empty) {
+        return Err(outside());
+    }
+    let package = source.lines().find_map(|line| {
+        let rest = line.strip_prefix("package")?;
+        rest.starts_with([' ', '\t']).then(|| rest.trim())
+    });
+    let expected = match package {
+        Some(package) => format!("{}/{name}", package.replace('.', "/")),
+        None => name.to_owned(),
+    };
+    if file == expected {
+        Ok((module.to_owned(), expected))
+    } else {
+        Err(format!(
+            "{path} is not in the directory of its package, {}",
+            package.unwrap_or("the default one")
+        ))
+    }
 }
 
-/// The mutants of `csv`, a CSV report of Pitest.
+/// The mutants of `csv`, a CSV report of Pitest: `sourceFile,mutatedClass,mutator,method,
+/// lineNumber,status,killingTest`, without a header.
 ///
 /// # Errors
 ///
 /// When a line has fewer fields or a line number that is not one.
 pub fn mutants(csv: &str) -> Result<Vec<Mutant>, String> {
-    let _ = csv;
-    Ok(Vec::new())
+    csv.lines()
+        .map(|line| line.trim_end_matches('\r'))
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let unreadable = || format!("unreadable line in a report of Pitest: {line}");
+            // The killing test, last, can hold commas: the fields before it cannot.
+            let fields: Vec<&str> = line.splitn(7, ',').collect();
+            let [source, class, mutator, method, number, status, _] = fields.as_slice() else {
+                return Err(unreadable());
+            };
+            let package = class.rsplit_once('.').map(|(package, _)| package);
+            Ok(Mutant {
+                file: match package {
+                    Some(package) => format!("{}/{source}", package.replace('.', "/")),
+                    None => (*source).to_owned(),
+                },
+                line: number.parse().map_err(|_| unreadable())?,
+                mutator: (*mutator).to_owned(),
+                method: (*method).to_owned(),
+                status: (*status).to_owned(),
+            })
+        })
+        .collect()
 }
 
-/// The verdict on the mutants of each module, `reports`, for the lines of `changes`.
+/// The verdict on the mutants of each module, `reports`, for the lines of `changes`: a pass that
+/// counts the mutants of changed lines that ran, or a failure that names those no test detected.
 #[must_use]
 pub fn judge(changes: &Changes, reports: &[(&str, Vec<Mutant>)]) -> Verdict {
-    let _ = (changes, reports, DETECTED, NON_VIABLE);
-    Verdict::Fail(None)
+    let mut tested = 0_usize;
+    let mut missed = Vec::new();
+    for (module, mutants) in reports {
+        for mutant in mutants {
+            let on_a_changed_line = changes
+                .get(&((*module).to_owned(), mutant.file.clone()))
+                .is_some_and(|runs| {
+                    runs.iter()
+                        .any(|(first, last)| *first <= mutant.line && mutant.line <= *last)
+                });
+            if !on_a_changed_line || mutant.status == NON_VIABLE {
+                continue;
+            }
+            if DETECTED.contains(&mutant.status.as_str()) {
+                tested += 1;
+            } else {
+                let mutator = mutant.mutator.rsplit('.').next().unwrap_or(&mutant.mutator);
+                missed.push(format!(
+                    "{module} {}:{} {mutator} in {} {}",
+                    mutant.file, mutant.line, mutant.method, mutant.status
+                ));
+            }
+        }
+    }
+    let plural = |count: usize| if count == 1 { "mutant" } else { "mutants" };
+    if missed.is_empty() {
+        Verdict::Pass(Some(format!("{tested} {} tested", plural(tested))))
+    } else {
+        Verdict::Fail(Some(format!(
+            "{} {} not detected: {}",
+            missed.len(),
+            plural(missed.len()),
+            missed.join("; ")
+        )))
+    }
 }
 
 #[cfg(test)]
