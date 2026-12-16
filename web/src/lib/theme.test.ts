@@ -1,9 +1,23 @@
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 
-import { type Appearance, type Scheme, SCHEMES, THEMES, appearance, apply, follow } from './theme';
+import {
+  type Appearance,
+  type Scheme,
+  SCHEMES,
+  STORAGE_KEY,
+  THEMES,
+  appearance,
+  apply,
+  follow,
+} from './theme';
 
 const givre = (scheme: Scheme): Appearance => ({ theme: 'givre', scheme });
+
+// A stored format: under another key, the app would lose every preference stored before.
+test('the preference stays under its key', () => {
+  expect(STORAGE_KEY).toBe('schuss.appearance');
+});
 
 describe('appearance', () => {
   test('is Givre in the scheme of the device when nothing is stored', () => {
