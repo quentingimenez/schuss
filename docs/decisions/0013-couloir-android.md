@@ -18,7 +18,9 @@ contrats : les textes (`strings/fr.json`), les jetons (`design/dist/SchussTokens
 `android/gradle/libs.versions.toml`. Le wrapper télécharge Gradle et vérifie sa somme
 (`distributionSha256Sum`) ; la CI valide en plus le jar du wrapper. Chaque configuration est
 verrouillée en mode strict (`*.lockfile`, ceux du buildscript et des settings compris), et
-`gradle/verification-metadata.xml` vérifie la somme SHA-256 de chaque artefact. Les dépôts sont
+`gradle/verification-metadata.xml` vérifie la somme SHA-256 de chaque artefact. Ces sommes
+s'écrivent depuis un home Gradle vide, comme celui de la CI : le cache partagé de l'espace Coder
+saute des métadonnées que la CI télécharge, et leurs sommes manqueraient. Les dépôts sont
 fixés dans `settings.gradle.kts` : Google, limité à `com.android`, `com.google` et `androidx`,
 Maven Central, et pour les plugins seulement, le portail des plugins de Gradle ; aucun module
 n'ajoute le sien. `android.builder.sdkDownload=false` : un paquet du SDK qui manque fait échouer

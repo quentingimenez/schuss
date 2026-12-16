@@ -65,10 +65,15 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
   ensuite `android/app/src/test/snapshots/` par `scp`, depuis le chemin de copie que
   `projet run` affiche, et regarde chaque image avant de la committer ;
 - la mutation : `projet run --copy <id> 'git add -N . && cargo xtask pitest'` ;
-- après un changement de version : `projet run --copy <id> 'sh android/gradlew -p android
-  --write-locks --write-verification-metadata sha256 resolveDependencies verify pitest
+- après un changement de version, depuis un home Gradle vide, comme la CI (le cache partagé de
+  l'espace sauterait des métadonnées que la CI télécharge, et leurs sommes manqueraient), et sans
+  l'ancien `gradle/verification-metadata.xml` (il garderait les sommes des anciennes versions) :
+  `projet run --copy <id> 'rm -rf /tmp/gh-<id> android/gradle/verification-metadata.xml &&
+  GRADLE_USER_HOME=/tmp/gh-<id> sh android/gradlew -p android --write-locks
+  --write-verification-metadata sha256 resolveDependencies verify pitest
   :app:assembleDebugAndroidTest'`, puis ramène les `*.lockfile` et
-  `gradle/verification-metadata.xml` ;
+  `gradle/verification-metadata.xml`. Arrête ensuite le daemon de ce home (`--stop`, avec le même
+  `GRADLE_USER_HOME`) et efface `/tmp/gh-<id>` ;
 - avant la PR : `projet run --copy <id> 'cargo xtask verify'`, puis
   `projet run --copy <id> 'git add -N . && cargo xtask verify --mutants'`.
 
