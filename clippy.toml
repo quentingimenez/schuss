@@ -1,2 +1,4 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
+# Names of products, not code, that the docs write as is; ".." keeps clippy's own list.
+doc-valid-idents = ["UniFFI", ".."]

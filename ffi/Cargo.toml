@@ -1,0 +1,66 @@
+[package]
+name = "schuss-ffi"
+description = "The core of Schuss for Swift and Kotlin: contracts/schuss.udl through UniFFI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+# `lib` for the tests and the static libraries of iOS (`cargo rustc --crate-type staticlib`);
+# `cdylib` for Android, and for uniffi-bindgen, which reads the API in it (library mode).
+crate-type = ["lib", "cdylib"]
+
+# The generator of the Kotlin and Swift bindings, with the `cli` feature only: never in an app.
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["cli"]
+
+# Runs uniffi-bindgen.
+[[test]]
+name = "bindings"
+required-features = ["cli"]
+
+[features]
+cli = ["dep:uniffi_bindgen", "dep:camino"]
+
+# The lints of the workspace, but unsafe code is denied, not forbidden: the scaffolding of UniFFI
+# exports its C functions with #[unsafe(no_mangle)], which the module of src/lib.rs that includes
+# it alone allows. The code of the crate, in src/api.rs, forbids unsafe code itself.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+invalid_html_tags = "deny"
+invalid_codeblock_attributes = "deny"
+invalid_rust_codeblocks = "deny"
+bare_urls = "deny"
+redundant_explicit_links = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+
+[dependencies]
+schuss-core = { path = "../core" }
+# The runtime of the scaffolding, without the cargo metadata that only bindgen reads.
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+# uniffi-bindgen, without `cargo metadata`: the binary gives it the UDL of the contract.
+uniffi_bindgen = { version = "=0.33.0", default-features = false, optional = true }
+camino = { version = "=1.2.6", optional = true }
+
+[build-dependencies]
+# Generates the scaffolding from contracts/schuss.udl.
+uniffi = { version = "=0.33.0", default-features = false, features = ["build"] }
+
+[dev-dependencies]
+# Read contracts/schuss.udl in the parity test, as UniFFI reads it.
+uniffi_udl = "=0.33.0"
+uniffi_meta = "=0.33.0"

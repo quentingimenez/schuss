@@ -21,12 +21,15 @@ RUN rustup target add x86_64-unknown-linux-gnu wasm32-unknown-unknown aarch64-ap
 # (checked by xtask/tests/ci_pins.rs). The stable toolchain stays the default.
 RUN rustup toolchain install nightly-2026-12-15 --profile minimal
 
+# wasm-bindgen-cli has the version of the wasm-bindgen crate in Cargo.lock, as in
+# .github/workflows/ffi.yml (checked by xtask/tests/ci_pins.rs).
 RUN cargo install --locked \
         cargo-nextest@0.9.154 \
         cargo-deny@0.22.3 \
         cargo-audit@0.23.0 \
         cargo-mutants@27.1.0 \
         cargo-fuzz@0.13.2 \
+        wasm-bindgen-cli@0.2.130 \
     && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
 
 # actionlint and shellcheck: same versions and checksums as .github/workflows/repo.yml

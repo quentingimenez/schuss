@@ -10,3 +10,6 @@ fixtures/** -text
 *.otf binary
 # Generated from fixtures/minimal/cases.json by `npm run fixtures`
 fixtures/minimal/corpus.jsonl linguist-generated=true
+# The bindings of the ffi lane, written by uniffi-bindgen and wasm-bindgen (`cargo xtask bindings`).
+ffi/bindings/** linguist-generated=true
+wasm/bindings/** linguist-generated=true

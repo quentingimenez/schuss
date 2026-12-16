@@ -25,7 +25,7 @@
 //! runs in the Coder workspace (Linux), which has the tools of `.devcontainer`.
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Options of `verify`.
@@ -46,6 +46,8 @@ pub enum Workflow {
     Repo,
     /// `.github/workflows/gate-mutation.yml`.
     GateMutation,
+    /// `.github/workflows/ffi.yml`.
+    Ffi,
 }
 
 /// A stage of the battery: one command line of a workflow.
@@ -166,6 +168,41 @@ pub const STAGES: &[Stage] = &[
         command: &["cargo", "xtask", "fuzz-check"],
         offline: Some((3, "--offline")),
     },
+    // The bindings of the ffi lane against the committed ones (see `crate::bindings`).
+    Stage {
+        name: crate::bindings::NAME,
+        workflow: Workflow::Ffi,
+        command: &["cargo", "xtask", "bindings"],
+        offline: Some((3, "--offline")),
+    },
+    // The tests of the wasm crate under Node, with the runner of `.cargo/config.toml`.
+    Stage {
+        name: "wasm-tests",
+        workflow: Workflow::Ffi,
+        command: &[
+            "cargo",
+            "test",
+            "-p",
+            "schuss-wasm",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--locked",
+        ],
+        offline: Some((7, "--offline")),
+    },
+    // The static libraries of the iPhone and its simulator, which Linux builds without Xcode.
+    Stage {
+        name: "ios",
+        workflow: Workflow::Ffi,
+        command: IOS[0],
+        offline: Some((10, "--offline")),
+    },
+    Stage {
+        name: "ios-sim",
+        workflow: Workflow::Ffi,
+        command: IOS[1],
+        offline: Some((10, "--offline")),
+    },
     Stage {
         name: "npm",
         workflow: Workflow::Repo,
@@ -192,6 +229,34 @@ pub const STAGES: &[Stage] = &[
         command: &["node", "scripts/ci/npm-audit.mjs"],
         offline: None,
     },
+];
+
+/// The command lines that build the static library of the ffi crate for iOS, which Xcode links.
+const IOS: [&[&str]; 2] = [
+    &[
+        "cargo",
+        "rustc",
+        "-p",
+        "schuss-ffi",
+        "--lib",
+        "--crate-type",
+        "staticlib",
+        "--target",
+        "aarch64-apple-ios",
+        "--locked",
+    ],
+    &[
+        "cargo",
+        "rustc",
+        "-p",
+        "schuss-ffi",
+        "--lib",
+        "--crate-type",
+        "staticlib",
+        "--target",
+        "aarch64-apple-ios-sim",
+        "--locked",
+    ],
 ];
 
 /// The stages that `--mutants` adds, after its Rust mutation step, `mutants`.
@@ -282,6 +347,38 @@ pub fn root() -> &'static Path {
     xtask.parent().unwrap_or(xtask)
 }
 
+/// The arguments of the cargo command that gives its target directory, before `--offline`.
+pub const METADATA: [&str; 5] = ["metadata", "--format-version", "1", "--no-deps", "--locked"];
+
+/// Cargo's target directory for the workspace at `root`, as `cargo metadata` gives it: cargo
+/// counts `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR` and `build.target-dir` of its config.
+///
+/// # Errors
+///
+/// When cargo fails, or gives no target directory; the reason says which.
+pub fn target_dir(root: &Path, offline: bool) -> Result<PathBuf, String> {
+    let mut args = METADATA.to_vec();
+    if offline {
+        args.push("--offline");
+    }
+    target_directory(&program_output(root, "cargo", &args)?)
+}
+
+/// The `target_directory` of `metadata`, the output of `cargo metadata`.
+///
+/// # Errors
+///
+/// When `metadata` is not JSON, or has no `target_directory` string at its top level.
+pub fn target_directory(metadata: &str) -> Result<PathBuf, String> {
+    let metadata: serde_json::Value =
+        serde_json::from_str(metadata).map_err(|error| format!("cargo metadata: {error}"))?;
+    metadata
+        .get("target_directory")
+        .and_then(serde_json::Value::as_str)
+        .map(PathBuf::from)
+        .ok_or_else(|| "cargo metadata gave no target_directory".to_owned())
+}
+
 /// The steps in the order they run.
 fn steps(options: Options) -> impl Iterator<Item = Step> {
     let battery = STAGES.iter().flat_map(|stage| {
@@ -302,6 +399,7 @@ pub fn mutants_command(offline: bool) -> Vec<&'static str> {
         MUTANTS_DIFF,
         "--test-tool",
         "nextest",
+        "--all-features",
         "--cargo-arg=--locked",
     ];
     if offline {
@@ -579,21 +677,24 @@ pub fn program_output(dir: &Path, program: &str, args: &[&str]) -> Result<String
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
 
     use super::{
-        COMMITS, MUTANTS_CI, MUTATION_STAGES, Options, STAGES, Verdict, Workflow, commits_command,
-        drive, git_output, mutants_command, mutants_found, mutants_tested, run_cargo_mutants,
-        run_command, run_commits, stage_names, verdict_line,
+        COMMITS, METADATA, MUTANTS_CI, MUTATION_STAGES, Options, STAGES, Verdict, Workflow,
+        commits_command, drive, git_output, mutants_command, mutants_found, mutants_tested, root,
+        run_cargo_mutants, run_command, run_commits, stage_names, target_directory, verdict_line,
     };
     use crate::workflow::{self, Step};
 
     const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
     const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
     const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
+    const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
 
     /// The workflows that `verify` replays, by file name: each one runs only its own stages.
-    const REPLAYED: [(&str, Workflow); 3] = [
+    const REPLAYED: [(&str, Workflow); 4] = [
+        ("ffi.yml", Workflow::Ffi),
         ("gate-mutation.yml", Workflow::GateMutation),
         ("repo.yml", Workflow::Repo),
         ("rust.yml", Workflow::Rust),
@@ -629,12 +730,13 @@ mod tests {
     /// The environment the workflows may set, and why none of it changes a verdict: tool pins
     /// (checked by `ci_pins`), the commit range, the colour of cargo's output, and CI builds
     /// from scratch (`CARGO_INCREMENTAL`).
-    const ALLOWED_ENV: [&str; 11] = [
+    const ALLOWED_ENV: [&str; 12] = [
         "CARGO_TERM_COLOR",
         "CARGO_INCREMENTAL",
         "CARGO_NEXTEST",
         "CARGO_SUPPLY_CHAIN",
         "CARGO_MUTANTS",
+        "CARGO_WASM_BINDGEN",
         "ACTIONLINT_VERSION",
         "ACTIONLINT_SHA256",
         "SHELLCHECK_VERSION",
@@ -671,6 +773,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             Workflow::Rust => RUST_YML,
             Workflow::Repo => REPO_YML,
             Workflow::GateMutation => GATE_MUTATION_YML,
+            Workflow::Ffi => FFI_YML,
         }
     }
 
@@ -723,12 +826,13 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     fn mutants_command_locks_every_cargo_call_and_keeps_it_offline_when_asked() {
         assert_eq!(
             mutants_command(false).join(" "),
-            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked"
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
+             --cargo-arg=--locked"
         );
         assert_eq!(
             mutants_command(true).join(" "),
-            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked \
-             --cargo-arg=--offline"
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
+             --cargo-arg=--locked --cargo-arg=--offline"
         );
     }
 
@@ -787,6 +891,10 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "deny",
                 "audit",
                 "fuzz-check",
+                "bindings",
+                "wasm-tests",
+                "ios",
+                "ios-sim",
                 "npm",
                 "commits",
                 "repo-tests",
@@ -838,10 +946,39 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         }
     }
 
-    /// The one single-line run that checks nothing: it installs the targets of `no-std`, which
-    /// `ci_pins` compares with the Dockerfile. `verify` does not replay it.
-    fn no_std_install() -> Vec<String> {
-        words(&[&["rustup", "target", "add"][..], &crate::no_std::TARGETS].concat())
+    /// The single-line runs that check nothing: each installs targets of `no-std`, which
+    /// `ci_pins` compares with the Dockerfile. `verify` does not replay them.
+    fn installs_targets(line: &[String]) -> bool {
+        match line {
+            [rustup, target, add, targets @ ..] => {
+                [rustup, target, add] == ["rustup", "target", "add"]
+                    && !targets.is_empty()
+                    && targets
+                        .iter()
+                        .all(|target| crate::no_std::TARGETS.contains(&target.as_str()))
+            }
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn a_target_install_names_targets_of_the_apps_only() {
+        let line = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        assert!(installs_targets(&line(
+            "rustup target add wasm32-unknown-unknown"
+        )));
+        let all = format!("rustup target add {}", crate::no_std::TARGETS.join(" "));
+        assert!(installs_targets(&line(&all)));
+        for other in [
+            "rustup target add",
+            "rustup target add wasm32-wasip1",
+            "rustup target add wasm32-unknown-unknown x86_64-pc-windows-msvc",
+            "rustup target remove wasm32-unknown-unknown",
+            "rustup toolchain add wasm32-unknown-unknown",
+            "cargo target add wasm32-unknown-unknown",
+        ] {
+            assert!(!installs_targets(&line(other)), "{other}");
+        }
     }
 
     /// Stages that another workflow runs too, by that workflow and the stage name: each one
@@ -862,11 +999,10 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             }
             if workflow == Workflow::Rust {
                 replayed.push(words(MUTANTS_CI));
-                replayed.push(no_std_install());
             }
             for line in commands(workflow_text(workflow)) {
                 assert!(
-                    replayed.contains(&line),
+                    replayed.contains(&line) || installs_targets(&line),
                     "{name} runs {line:?}, which no stage of its own replays"
                 );
             }
@@ -1136,6 +1272,24 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 ("deny", "cargo deny --offline --locked check".to_owned()),
                 ("audit", "cargo audit --no-fetch".to_owned()),
                 ("fuzz-check", "cargo xtask fuzz-check --offline".to_owned()),
+                ("bindings", "cargo xtask bindings --offline".to_owned()),
+                (
+                    "wasm-tests",
+                    "cargo test -p schuss-wasm --target wasm32-unknown-unknown --locked --offline"
+                        .to_owned()
+                ),
+                (
+                    "ios",
+                    "cargo rustc -p schuss-ffi --lib --crate-type staticlib --target \
+                     aarch64-apple-ios --locked --offline"
+                        .to_owned()
+                ),
+                (
+                    "ios-sim",
+                    "cargo rustc -p schuss-ffi --lib --crate-type staticlib --target \
+                     aarch64-apple-ios-sim --locked --offline"
+                        .to_owned()
+                ),
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),
@@ -1277,6 +1431,51 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             run_cargo_mutants(Path::new("."), &[]),
             Verdict::Fail(Some("empty command".to_owned()))
         );
+    }
+
+    #[test]
+    fn target_directory_reads_the_target_directory_at_the_top_level() {
+        // The metadata of a package can hold a key of that name: it is not the target directory.
+        let metadata = r#"{"packages":[{"metadata":{"target_directory":"/not/this"}}],
+            "target_directory":"/work/out \\ \"a\"","version":1}"#;
+        assert_eq!(
+            target_directory(metadata),
+            Ok(PathBuf::from("/work/out \\ \"a\""))
+        );
+    }
+
+    #[test]
+    fn target_directory_fails_without_a_target_directory_string() {
+        for metadata in [
+            "",
+            "{",
+            "{\"target_directory\":1}",
+            "[\"target_directory\"]",
+        ] {
+            assert!(target_directory(metadata).is_err(), "{metadata}");
+        }
+        assert_eq!(
+            target_directory("{\"version\":1}"),
+            Err("cargo metadata gave no target_directory".to_owned())
+        );
+    }
+
+    #[test]
+    fn cargo_metadata_gives_the_target_directory_of_the_config_of_cargo() {
+        // `CARGO_BUILD_TARGET_DIR`, which a guess from `CARGO_TARGET_DIR` alone misses, as it
+        // misses `build.target-dir`.
+        let dir = std::env::temp_dir().join(format!("xtask-target-{}", std::process::id()));
+        let output = Command::new("cargo")
+            .current_dir(root())
+            .args(METADATA)
+            .env_remove("CARGO_TARGET_DIR")
+            .env("CARGO_BUILD_TARGET_DIR", &dir)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        let metadata = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(target_directory(&metadata), Ok(dir));
     }
 
     #[test]

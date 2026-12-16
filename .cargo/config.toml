@@ -1,3 +1,8 @@
 [alias]
 # `cargo xtask <task>`: tooling of the workspace (see xtask/src/lib.rs).
 xtask = "run --package xtask --locked --quiet --"
+
+# `cargo test --target wasm32-unknown-unknown` runs the tests of the wasm crate under Node, with
+# the runner of wasm-bindgen-cli (.devcontainer/Dockerfile, .github/workflows/ffi.yml).
+[target.wasm32-unknown-unknown]
+runner = "wasm-bindgen-test-runner"

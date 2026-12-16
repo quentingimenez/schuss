@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "pipeline", "xtask"]
+members = ["core", "pipeline", "ffi", "wasm", "xtask"]
 
 [workspace.package]
 version = "0.0.0"
