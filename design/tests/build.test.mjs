@@ -173,7 +173,9 @@ test('the web theme gives the root the palette of its theme and scheme, in all 3
   for (const device of ['light', 'dark']) {
     for (const theme of [undefined, 'givre', 'poudreuse', 'heureRose']) {
       for (const scheme of [undefined, 'light', 'dark', 'auto']) {
-        const values = cascade(sheet, device, { 'data-theme': theme, 'data-scheme': scheme });
+        // The type scale, the spacing and the radii are pinned by a test of their own.
+        const all = cascade(sheet, device, { 'data-theme': theme, 'data-scheme': scheme });
+        const values = new Map([...all].filter(([property]) => !/^--schuss-(type|space|radius)-/.test(property)));
         // Givre unless data-theme is poudreuse; the scheme of data-scheme, or else of the device.
         const own = palette(theme === 'poudreuse' ? 'poudreuse' : 'givre', ['light', 'dark'].includes(scheme) ? scheme : device);
         const expected = [
@@ -302,6 +304,81 @@ test('the fonts and the touch target are constants of every platform', async () 
     const text = files.get(name);
     for (const line of lines) assert.ok(text.includes(`\n${line}\n`), `${name}: ${line}`);
   }
+});
+
+test('the type scale, the spacing and the radii are constants of every platform', async () => {
+  // design/directions.html: the question of a screen in Archivo 800 at width 75 % (Givre), 36 pt
+  // with a line height of 1.02 and a tracking of -0.005 em; the names on the map at 11.5 pt; the
+  // margin of a screen, 20 pt; the pill, rounded all the way.
+  const files = await outputs(TOKENS);
+  const css = files.get('schuss-theme.css');
+  const root = css.slice(css.indexOf(':root {'), css.indexOf('}'));
+  for (const line of [
+    '--schuss-type-title-family: "Archivo";',
+    '--schuss-type-title-size: 36px;',
+    '--schuss-type-title-line-height: 1.02;',
+    '--schuss-type-title-weight: 800;',
+    '--schuss-type-title-width: 75%;',
+    '--schuss-type-title-tracking: -0.005em;',
+    '--schuss-type-display-family: "Schuss Mono";',
+    '--schuss-type-map-label-size: 11.5px;',
+    '--schuss-type-figure-tracking: 0em;',
+    '--schuss-space-xl: 20px;',
+    '--schuss-radius-pill: 999px;',
+  ]) {
+    assert.ok(root.includes(`\n  ${line}\n`), line);
+  }
+  // Ten roles of six properties, six spaces and six radii.
+  const count = (prefix) => root.split('\n').filter((line) => line.startsWith(`  --schuss-${prefix}-`)).length;
+  assert.deepEqual([count('type'), count('space'), count('radius')], [60, 6, 6]);
+  const roles = ['display', 'title', 'figure', 'heading', 'headline', 'button', 'body', 'callout', 'caption', 'map-label'];
+  const properties = ['family', 'size', 'line-height', 'weight', 'width', 'tracking'];
+  const named = root.split('\n').filter((line) => line.startsWith('  --schuss-type-')).map((line) => line.split(':')[0].trim());
+  assert.deepEqual(named, roles.flatMap((role) => properties.map((property) => `--schuss-type-${role}-${property}`)));
+  const swift = files.get('SchussTokens.swift');
+  for (const line of [
+    'public struct SchussTextStyle: Sendable {',
+    '    public static let typeTitle = SchussTextStyle(family: "Archivo", size: 36, lineHeight: 1.02, weight: 800, width: 75, tracking: -0.005)',
+    '    public static let typeMapLabel = SchussTextStyle(family: "Archivo", size: 11.5, lineHeight: 1.3, weight: 700, width: 100, tracking: 0)',
+    '    public static let spaceXl: CGFloat = 20',
+    '    public static let radiusPill: CGFloat = 999',
+  ]) {
+    assert.ok(swift.includes(`\n${line}\n`), line);
+  }
+  assert.ok(swift.includes('\n    public init(\n        family: String,\n        size: CGFloat,\n        lineHeight: CGFloat,\n        weight: Int,\n        width: CGFloat,\n        tracking: CGFloat\n    ) {\n'));
+  const kotlin = files.get('SchussTokens.kt');
+  for (const line of [
+    'import androidx.compose.ui.text.font.FontWeight',
+    'import androidx.compose.ui.unit.TextUnit',
+    'import androidx.compose.ui.unit.em',
+    'import androidx.compose.ui.unit.sp',
+    'data class SchussTextStyle(',
+    '    val typeTitle = SchussTextStyle(family = "Archivo", size = 36.sp, lineHeight = 1.02.em, weight = FontWeight(800), width = 75f, tracking = (-0.005).em)',
+    '    val typeMapLabel = SchussTextStyle(family = "Archivo", size = 11.5.sp, lineHeight = 1.3.em, weight = FontWeight(700), width = 100f, tracking = 0.em)',
+    '    val spaceXl = 20.dp',
+    '    val radiusPill = 999.dp',
+  ]) {
+    assert.ok(kotlin.includes(`\n${line}\n`), line);
+  }
+  for (const [text, start] of [[swift, '    public static let type'], [kotlin, '    val type']]) {
+    assert.equal(text.split('\n').filter((line) => line.startsWith(start)).length, 10);
+  }
+});
+
+test('the colour roles of the contract keep their names (design/README.md)', async () => {
+  const roles = 'bg card text text2 line accent onAccent pill onPill banner2 mapBase mapLo mapHi contour contourIdx label halo clabel lift poiBg poiFg runGreen runBlue runRed runBlack runCasing runCasingBlack sosBg sosText bannerBg bannerText';
+  const swift = (await outputs(TOKENS)).get('SchussTokens.swift');
+  const fields = swift.slice(swift.indexOf('public struct SchussPalette'), swift.indexOf('public init(')).match(/public let \w+/g);
+  assert.deepEqual(fields.map((field) => field.slice(11)), roles.split(' '));
+});
+
+test('a type role in another unit fails the build, named', async () => {
+  const size = structuredClone(TOKENS);
+  size.type.body.$value.fontSize.unit = 'rem';
+  await assert.rejects(outputs(size), { message: 'typeBody: a size in rem, not px' });
+  const tracking = structuredClone(TOKENS);
+  tracking.type.title.$value.letterSpacing.unit = 'px';
+  await assert.rejects(outputs(tracking), { message: 'typeTitle: a tracking in px, not em' });
 });
 
 test('a palette without a colour of the others fails the build, named', async () => {

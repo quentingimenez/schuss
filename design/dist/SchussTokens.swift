@@ -103,11 +103,59 @@ public struct SchussPalette: Sendable {
     }
 }
 
+/// A role of the type scale: its font, its size in points, its line height as a multiple of the size, its weight from 100 to 900, its width in percent (font-stretch) and its tracking in ems.
+public struct SchussTextStyle: Sendable {
+    public let family: String
+    public let size: CGFloat
+    public let lineHeight: CGFloat
+    public let weight: Int
+    public let width: CGFloat
+    public let tracking: CGFloat
+
+    public init(
+        family: String,
+        size: CGFloat,
+        lineHeight: CGFloat,
+        weight: Int,
+        width: CGFloat,
+        tracking: CGFloat
+    ) {
+        self.family = family
+        self.size = size
+        self.lineHeight = lineHeight
+        self.weight = weight
+        self.width = width
+        self.tracking = tracking
+    }
+}
+
 /// The tokens of the identity. Givre is the default theme.
 public enum SchussTokens {
     public static let fontText = "Archivo"
     public static let fontDigits = "Schuss Mono"
     public static let touchTarget: CGFloat = 56
+    public static let typeDisplay = SchussTextStyle(family: "Schuss Mono", size: 112, lineHeight: 0.95, weight: 600, width: 100, tracking: -0.02)
+    public static let typeTitle = SchussTextStyle(family: "Archivo", size: 36, lineHeight: 1.02, weight: 800, width: 75, tracking: -0.005)
+    public static let typeFigure = SchussTextStyle(family: "Schuss Mono", size: 28, lineHeight: 1, weight: 600, width: 100, tracking: 0)
+    public static let typeHeading = SchussTextStyle(family: "Archivo", size: 25, lineHeight: 1, weight: 800, width: 75, tracking: -0.005)
+    public static let typeHeadline = SchussTextStyle(family: "Archivo", size: 19, lineHeight: 1.3, weight: 800, width: 100, tracking: 0)
+    public static let typeButton = SchussTextStyle(family: "Archivo", size: 18, lineHeight: 1.3, weight: 700, width: 100, tracking: 0)
+    public static let typeBody = SchussTextStyle(family: "Archivo", size: 17, lineHeight: 1.3, weight: 400, width: 100, tracking: 0)
+    public static let typeCallout = SchussTextStyle(family: "Archivo", size: 15, lineHeight: 1.3, weight: 400, width: 100, tracking: 0)
+    public static let typeCaption = SchussTextStyle(family: "Archivo", size: 13, lineHeight: 1.3, weight: 400, width: 100, tracking: 0)
+    public static let typeMapLabel = SchussTextStyle(family: "Archivo", size: 11.5, lineHeight: 1.3, weight: 700, width: 100, tracking: 0)
+    public static let spaceXs: CGFloat = 4
+    public static let spaceS: CGFloat = 8
+    public static let spaceM: CGFloat = 12
+    public static let spaceL: CGFloat = 16
+    public static let spaceXl: CGFloat = 20
+    public static let spaceXxl: CGFloat = 24
+    public static let radiusXs: CGFloat = 4
+    public static let radiusS: CGFloat = 18
+    public static let radiusM: CGFloat = 22
+    public static let radiusL: CGFloat = 26
+    public static let radiusXl: CGFloat = 30
+    public static let radiusPill: CGFloat = 999
 
     public static let givreLight = SchussPalette(
         bg: Color(red: 0.929, green: 0.945, blue: 0.957, opacity: 1),

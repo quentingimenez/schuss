@@ -24,6 +24,15 @@ reçoivent une palette par thème et par mode (`SchussTokens.givreLight`…). Un
 Le test de contraste ([`checks.json`](checks.json)) mesure chaque paire de la planche dans les
 quatre palettes, et l'écart entre l'accent et chaque piste en daltonisme simulé.
 
+Les mêmes fichiers donnent les constantes de mise en page, les mêmes sur chaque plateforme :
+- l'échelle de texte `type` : dix rôles (`display`, `title`, `figure`, `heading`, `headline`,
+  `button`, `body`, `callout`, `caption`, `mapLabel`), chacun avec sa famille, sa taille en px
+  (des pt sur iOS, des sp sur Android), son interligne, sa graisse, sa largeur (l'axe `wdth`
+  d'Archivo) et son approche en em. En CSS, six variables par rôle
+  (`--schuss-type-title-size`…) ; en Swift et en Kotlin, un `SchussTextStyle` (`typeTitle`…) ;
+- les espacements `space` (`xs` 4 à `xxl` 24), les rayons `radius` (`xs` 4 à `xl` 30, et
+  `pill`), et la cible tactile `touchTarget` de 56.
+
 ## Les planches
 
 - [`directions.html`](directions.html) : les trois directions d'identité proposées au cadrage.

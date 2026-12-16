@@ -53,13 +53,33 @@ function palettes(tokens) {
   return all;
 }
 
-// The tokens that are not colours, each written by `write.font` or `write.dimension`.
+// A role of the type scale, from a DTCG typography value with its fontWidth.
+function style(name, { fontFamily, fontSize, lineHeight, fontWeight, fontWidth, letterSpacing }) {
+  if (fontSize.unit !== 'px') throw new Error(`${name}: a size in ${fontSize.unit}, not px`);
+  if (letterSpacing.unit !== 'em') throw new Error(`${name}: a tracking in ${letterSpacing.unit}, not em`);
+  return { family: JSON.stringify(fontFamily), size: fontSize.value, lineHeight, weight: fontWeight, width: fontWidth, tracking: letterSpacing.value };
+}
+
+// The fields of a role of the type scale, in Swift and in Kotlin.
+const TEXT_STYLE = [
+  ['family', 'String', 'String'],
+  ['size', 'CGFloat', 'TextUnit'],
+  ['lineHeight', 'CGFloat', 'TextUnit'],
+  ['weight', 'Int', 'FontWeight'],
+  ['width', 'CGFloat', 'Float'],
+  ['tracking', 'CGFloat', 'TextUnit'],
+];
+const TEXT_STYLE_DOC =
+  'A role of the type scale: its font, its size in points, its line height as a multiple of the size, its weight from 100 to 900, its width in percent (font-stretch) and its tracking in ems.';
+
+// The tokens that are not colours, each written by `write.font`, `write.dimension` or `write.text`.
 function constants(tokens, write) {
   return tokens
     .filter((token) => token.$type !== 'color')
-    .map((token) => {
+    .flatMap((token) => {
       const name = camel(token.path);
       if (token.$type === 'fontFamily') return write.font(name, JSON.stringify(token.$value));
+      if (token.$type === 'typography') return write.text(name, style(name, token.$value));
       if (token.$type !== 'dimension') throw new Error(`${name}: no output for a token of type ${token.$type}`);
       if (token.$value.unit !== 'px') throw new Error(`${name}: a dimension in ${token.$value.unit}, not px`);
       return write.dimension(name, token.$value.value);
@@ -84,6 +104,10 @@ function css({ dictionary }) {
     block('', ':root', constants(dictionary.allTokens, {
       font: (name, value) => `--schuss-${kebab(name)}: ${value};`,
       dimension: (name, value) => `--schuss-${kebab(name)}: ${value}px;`,
+      text: (name, { family, size, lineHeight, weight, width, tracking }) =>
+        [['family', family], ['size', `${size}px`], ['line-height', lineHeight], ['weight', weight], ['width', `${width}%`], ['tracking', `${tracking}em`]].map(
+          ([property, value]) => `--schuss-${kebab(name)}-${property}: ${value};`,
+        ),
     })),
     '',
     ...scheme('light').flatMap((palette) => [block('', root(palette), variables(palette)), '']),
@@ -113,11 +137,24 @@ function swift({ dictionary }) {
     '    }',
     '}',
     '',
+    `/// ${TEXT_STYLE_DOC}`,
+    'public struct SchussTextStyle: Sendable {',
+    ...TEXT_STYLE.map(([name, type]) => `    public let ${name}: ${type}`),
+    '',
+    '    public init(',
+    TEXT_STYLE.map(([name, type]) => `        ${name}: ${type}`).join(',\n'),
+    '    ) {',
+    ...TEXT_STYLE.map(([name]) => `        self.${name} = ${name}`),
+    '    }',
+    '}',
+    '',
     '/// The tokens of the identity. Givre is the default theme.',
     'public enum SchussTokens {',
     ...constants(dictionary.allTokens, {
       font: (name, value) => `    public static let ${name} = ${value}`,
       dimension: (name, value) => `    public static let ${name}: CGFloat = ${value}`,
+      text: (name, { family, size, lineHeight, weight, width, tracking }) =>
+        `    public static let ${name} = SchussTextStyle(family: ${family}, size: ${size}, lineHeight: ${lineHeight}, weight: ${weight}, width: ${width}, tracking: ${tracking})`,
     }),
     ...all.flatMap((palette) => [
       '',
@@ -138,11 +175,20 @@ function kotlin({ dictionary }) {
     'package io.github.quentingimenez.schuss.design',
     '',
     'import androidx.compose.ui.graphics.Color',
+    'import androidx.compose.ui.text.font.FontWeight',
+    'import androidx.compose.ui.unit.TextUnit',
     'import androidx.compose.ui.unit.dp',
+    'import androidx.compose.ui.unit.em',
+    'import androidx.compose.ui.unit.sp',
     '',
     '/** The colours of a theme in a scheme, light or dark. */',
     'data class SchussPalette(',
     ...all[0].colours.map(([name]) => `    val ${name}: Color,`),
+    ')',
+    '',
+    `/** ${TEXT_STYLE_DOC} */`,
+    'data class SchussTextStyle(',
+    ...TEXT_STYLE.map(([name, , type]) => `    val ${name}: ${type},`),
     ')',
     '',
     '/** The tokens of the identity. Givre is the default theme. */',
@@ -150,6 +196,9 @@ function kotlin({ dictionary }) {
     ...constants(dictionary.allTokens, {
       font: (name, value) => `    val ${name} = ${value}`,
       dimension: (name, value) => `    val ${name} = ${value}.dp`,
+      // A negative number takes parentheses: -0.005.em would be -(0.005.em).
+      text: (name, { family, size, lineHeight, weight, width, tracking }) =>
+        `    val ${name} = SchussTextStyle(family = ${family}, size = ${size}.sp, lineHeight = ${lineHeight}.em, weight = FontWeight(${weight}), width = ${width}f, tracking = ${tracking < 0 ? `(${tracking})` : tracking}.em)`,
     }),
     ...all.flatMap((palette) => [
       '',
