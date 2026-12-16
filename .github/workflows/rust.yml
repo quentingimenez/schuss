@@ -88,22 +88,23 @@ jobs:
     name: rust mutants
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # On main the diff is empty: only a PR has lines to mutate, so every step runs on a PR only.
+    # No rust-cache: the mutation builds in copies of the tree, which leave target/ out.
     steps:
       # The whole history, for the merge base of the PR with origin/main.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        if: github.event_name == 'pull_request'
         with:
           tool: ${{ env.CARGO_NEXTEST }}
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        if: github.event_name == 'pull_request'
         with:
           tool: ${{ env.CARGO_MUTANTS }}
-      # On main the diff is empty: only a PR has lines to mutate.
       - name: Mutation of the diff
         if: github.event_name == 'pull_request'
         run: cargo xtask mutants

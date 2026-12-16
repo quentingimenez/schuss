@@ -7,10 +7,11 @@
 //! `.rs` lines changed since the merge base of `HEAD` and `origin/main`, then Stryker on the
 //! gate scripts, as the `gate mutation` workflow runs it.
 //!
-//! Every stage runs a command line of `rust.yml` or `repo.yml` verbatim. The tests of this
-//! module read the workflows (with [`crate::workflow`]) and fail when a stage is missing from
-//! them, when a check of a workflow is missing from the stages, or when a workflow holds
-//! something that could change a command without the stages seeing it.
+//! Every stage runs a command line of a workflow verbatim. The Rust mutation step is the one
+//! exception: `rust.yml` runs it through `cargo xtask mutants` ([`MUTANTS_CI`]), the same code.
+//! The tests of this module read the workflows (with [`crate::workflow`]) and fail when a stage
+//! is missing from them, when a check of a workflow is missing from the stages, or when a
+//! workflow holds something that could change a command without the stages seeing it.
 //!
 //! `--offline` adds, to each command that has one, the flag that keeps it off the network. It
 //! needs caches filled by an online run, and it reads the local advisory database, which can be
@@ -649,6 +650,29 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             commands(RUST_YML).contains(&words(MUTANTS_CI)),
             "rust.yml does not run the mutation of the diff"
         );
+    }
+
+    /// On `main` the diff is empty: the job that mutates it installs, caches and runs nothing.
+    #[test]
+    fn the_mutation_job_runs_on_a_pr_only() {
+        let jobs = workflow::read(RUST_YML).unwrap().jobs;
+        let ci = MUTANTS_CI.join(" ");
+        let job = jobs
+            .iter()
+            .find(|job| {
+                job.steps
+                    .iter()
+                    .any(|step| step.run.as_deref() == Some(ci.as_str()))
+            })
+            .expect("rust.yml has no job that runs the mutation of the diff");
+        for step in &job.steps {
+            assert_eq!(
+                step.condition.as_deref(),
+                Some(ALLOWED_IF),
+                "job {} runs a step on main: {step:?}",
+                job.id
+            );
+        }
     }
 
     /// Stages that another workflow runs too, by that workflow and the stage name: each one

@@ -2,9 +2,9 @@
 
 > **État : en place pour Rust et les scripts du dépôt.** `cargo xtask verify` et la CI existent
 > pour le cœur Rust (vide pour l'instant), les scripts du dépôt et les workflows ; `--mutants`
-> mute le diff Rust et les scripts de `scripts/ci/`. La mutation du diff en CI, le fuzz, le web,
-> Android, iOS et le contraste arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape
-> n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
+> mute le diff Rust et les scripts de `scripts/ci/`, et la CI mute le diff Rust de chaque PR.
+> Le fuzz, le web, Android, iOS et le contraste arrivent avec leurs couloirs au jalon 0 ; tant
+> qu'une étape n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
@@ -98,8 +98,9 @@ Comme dans LiveChat :
   changées depuis la base commune de `HEAD` et `origin/main`, puis `gate-mutation`
   (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate et l'audit npm). Un fichier `.rs` non suivi par Git
   échappe à `git diff` : l'étape échoue alors en le nommant, d'où le `git add -N .` d'avant.
-  En CI, le job `rust mutants` lance la même étape seule, `cargo xtask mutants`, sur chaque PR
-  qui touche au Rust.
+- En CI, le job `rust mutants` lance la même étape seule : `cargo xtask mutants`. Il tourne sur
+  chaque PR que suit `rust.yml`, d'après ses chemins : le Rust, mais aussi les contrats, les
+  fixtures et les workflows. Sans ligne Rust changée, il n'a aucun mutant à tester, et passe.
 - Les commandes écrivent leur sortie sur stderr ; stdout ne porte que les lignes de verdict.
 - Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS) ne tournent que dans GitHub
   Actions.
@@ -141,9 +142,10 @@ n'admet que des listes fermées, à chaque niveau :
 - les clés d'un workflow, d'un job, d'un pas et de `on.pull_request` : pas de `defaults`, de `if`
   sur un job, de `continue-on-error`, de `shell` ni de `working-directory` ;
 - les variables d'environnement ;
-- une seule condition de pas, `github.event_name == 'pull_request'` : le contrôle des commits
-  en a besoin, et `verify` a toujours une plage de commits. Le test l'admet sur n'importe quel
-  pas ;
+- une seule condition de pas, `github.event_name == 'pull_request'`. Le contrôle des commits en
+  a besoin, comme la mutation du diff : sur `main`, il n'y a ni plage de commits ni diff, et
+  `verify` a toujours les deux. Le test l'admet sur n'importe quel pas. Le job `rust mutants` la
+  met sur chacun de ses pas : sur `main`, il n'installe ni ne lance rien, et un test le vérifie ;
 - quatre actions (checkout, setup-node, install-action, rust-cache), épinglées par commit, chacune
   avec une liste fermée d'entrées. Les valeurs qui touchent une commande sont fixées : un `tool`
   nomme une variable `CARGO_*` de la liste, et `ci_pins` compare ces versions et celle de Node
@@ -179,7 +181,6 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 | schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
 | contrast | le test de contraste des jetons d'identité et l'écart entre l'accent et les pistes (CIEDE2000, en daltonisme simulé), sur les quatre palettes : Givre et Poudreuse, en clair et en sombre |
 | generated | les fichiers générés (liaisons, textes, jetons) sont à jour |
-| mutants en CI | la mutation du diff Rust dans `rust.yml`, que `--mutants` rejouera |
 | mutants des couloirs (`--mutants`) | Pitest (Android), Stryker (web), en tuer ou justifier |
 
 ## La table : phase → technique → commande → contrôle

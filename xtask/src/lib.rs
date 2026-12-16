@@ -72,7 +72,10 @@ pub fn run(args: &[String]) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Task, parse, verify::Options};
+    use super::{
+        Task, parse,
+        verify::{MUTANTS_CI, Options},
+    };
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| (*arg).to_owned()).collect()
@@ -103,6 +106,17 @@ mod tests {
         assert_eq!(
             parse(&args(&["mutants", "--mutants"])),
             Err("unknown flag for mutants: --mutants".to_owned())
+        );
+    }
+
+    #[test]
+    fn the_ci_command_of_the_mutation_is_the_mutants_task_online() {
+        let (cargo_xtask, task) = MUTANTS_CI.split_at(2);
+        assert_eq!(cargo_xtask, ["cargo", "xtask"], "{MUTANTS_CI:?}");
+        assert_eq!(
+            parse(&args(task)),
+            Ok(Task::Mutants { offline: false }),
+            "{MUTANTS_CI:?}"
         );
     }
 
