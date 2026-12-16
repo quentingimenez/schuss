@@ -489,6 +489,38 @@ fn mutants_notes_how_many_mutants_cargo_mutants_tested() {
 
 #[cfg(unix)]
 #[test]
+fn mutants_keeps_the_count_when_lines_follow_the_summary() {
+    let dir = stand_ins("stand-ins-mutants-alone-after-summary", 0);
+    std::fs::write(
+        dir.join("cargo.out"),
+        "Found 1 mutant to test\n1 mutant tested in 3s: 1 caught\nsee mutants.out\n",
+    )
+    .unwrap();
+    let output = xtask_with(&dir, &["mutants"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "PASS mutants (1 mutant tested)\nmutants: 1 passed, 0 failed\n"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn mutants_fails_when_cargo_mutants_announces_mutants_without_a_summary() {
+    // As a cargo-mutants whose summary changed would do: the pass cannot say how many it tested.
+    let dir = stand_ins("stand-ins-mutants-alone-no-summary", 0);
+    std::fs::write(dir.join("cargo.out"), "Found 2 mutants to test\n").unwrap();
+    let output = xtask_with(&dir, &["mutants"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL mutants (cargo-mutants found 2 mutants to test, but printed no summary)\n\
+         mutants: 0 passed, 1 failed (mutants)\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
 fn mutants_diffs_a_pr_against_the_branch_it_merges_into() {
     let dir = stand_ins("stand-ins-mutants-alone-stacked", 0);
     let output = xtask_with_env(&dir, &["mutants"], &[("GITHUB_BASE_REF", "feat/base")]);

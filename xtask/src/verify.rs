@@ -453,7 +453,8 @@ pub fn upstream() -> String {
 
 /// Runs the cargo-mutants command line `argv` in `dir`, its stdout copied to stderr line by
 /// line, like the output of [`run_command`]. A pass notes how many mutants it tested, from its
-/// summary line; without one, as on a diff without mutants, the note says 0.
+/// summary line; without one, as on a diff without mutants, the note says 0. A pass that
+/// announced mutants (`Found 2 mutants to test`) but printed no summary fails.
 fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
     let Some((program, arguments)) = argv.split_first() else {
         return Verdict::Fail(Some("empty command".to_owned()));
@@ -468,20 +469,40 @@ fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
         Err(error) => return Verdict::Fail(Some(format!("could not start {program}: {error}"))),
     };
     let mut tested = None;
+    let mut found = 0;
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
             let line = String::from_utf8_lossy(&line);
             // A broken stderr must not stop cargo-mutants: the verdict still comes.
             let _ = writeln!(std::io::stderr(), "{line}");
             tested = mutants_tested(&line).or(tested);
+            found = mutants_found(&line).unwrap_or(found);
         }
     }
     match child.wait() {
-        Ok(status) if status.success() => Verdict::Pass(Some(
-            tested.unwrap_or_else(|| "0 mutants tested".to_owned()),
-        )),
+        Ok(status) if status.success() => match tested {
+            Some(tested) => Verdict::Pass(Some(tested)),
+            // A summary that changed with a new cargo-mutants must not read as a pass without
+            // mutants.
+            None if found > 0 => Verdict::Fail(Some(format!(
+                "cargo-mutants found {found} mutants to test, but printed no summary"
+            ))),
+            None => Verdict::Pass(Some("0 mutants tested".to_owned())),
+        },
         _ => Verdict::Fail(None),
     }
+}
+
+/// The count of the line where cargo-mutants announces its mutants: 2 for
+/// `Found 2 mutants to test`; `None` for any other line.
+fn mutants_found(line: &str) -> Option<u64> {
+    let mut words = line.split_whitespace();
+    if words.next()? != "Found" {
+        return None;
+    }
+    let count = words.next()?.parse().ok()?;
+    let rest: Vec<&str> = words.collect();
+    matches!(rest.as_slice(), ["mutant" | "mutants", "to", "test"]).then_some(count)
 }
 
 /// The count of the summary line of cargo-mutants: `2 mutants tested` for
@@ -523,8 +544,8 @@ mod tests {
 
     use super::{
         COMMITS, MUTANTS_CI, MUTATION_STAGES, Options, STAGES, Verdict, Workflow, commits_command,
-        drive, git_output, mutants_command, mutants_tested, run_cargo_mutants, run_command,
-        run_commits, stage_names, verdict_line,
+        drive, git_output, mutants_command, mutants_found, mutants_tested, run_cargo_mutants,
+        run_command, run_commits, stage_names, verdict_line,
     };
     use crate::workflow::{self, Step};
 
@@ -665,6 +686,25 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked \
              --cargo-arg=--offline"
         );
+    }
+
+    #[test]
+    fn mutants_found_reads_the_count_that_cargo_mutants_announces() {
+        assert_eq!(mutants_found("Found 2 mutants to test"), Some(2));
+        assert_eq!(mutants_found("Found 1 mutant to test\n"), Some(1));
+        assert_eq!(mutants_found("Found 0 mutants to test"), Some(0));
+        for line in [
+            "2 mutants tested in 6s: 2 caught",
+            "Found 2 mutants",
+            "Found 2 mutants to",
+            "Found 2 tests to test",
+            "Found 2 mutants to test now",
+            "Found two mutants to test",
+            "found 2 mutants to test",
+            "",
+        ] {
+            assert_eq!(mutants_found(line), None, "{line:?}");
+        }
     }
 
     #[test]
