@@ -20,6 +20,12 @@
 
 extern crate alloc;
 
+mod bundle;
+
+pub use bundle::{
+    BoundingBox, BundleError, DifficultyConvention, Resort, ResortSummary, open_bundle,
+};
+
 /// The version of the core: the version of the workspace, in the root `Cargo.toml`, which
 /// `core/tests/version.rs` compares with it.
 #[must_use]
