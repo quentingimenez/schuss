@@ -6,18 +6,26 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { GateError, defaultSleep, main, readConfig, runGate } from '../gate.mjs';
+import { GateError, defaultSleep, main, readConfig, runGate as runGateOn } from '../gate.mjs';
 
-const SENTINEL = 'repo checks';
+const SENTINEL = 'repo checks (main)';
 const ENV = {
   REPO: 'o/r',
+  PR_NUMBER: '14',
   PR_HEAD_SHA: 'sha',
+  PR_BASE_REF: 'main',
+  GATE_SENTINEL: SENTINEL,
   GITHUB_TOKEN: 'token',
   GATE_TIMEOUT_SECONDS: '30',
   GATE_POLL_SECONDS: '1',
   GATE_STABILITY_SECONDS: '2',
 };
+const REQUIRED = 'REPO PR_NUMBER PR_HEAD_SHA PR_BASE_REF GATE_SENTINEL GITHUB_TOKEN'.split(' ');
+const MISSING_ALL = `missing environment variables: ${REQUIRED.join(', ')}`;
 const CHECK_RUNS_PATH = '/repos/o/r/commits/sha/check-runs';
+const PR_PATH = '/repos/o/r/pulls/14';
+// The PR as GitHub gives it now: the same head and base as the event of the run.
+const LIVE_PR = { number: 14, head: { sha: 'sha' }, base: { ref: 'main' } };
 
 let nextId = 1;
 
@@ -34,12 +42,25 @@ function run(name, status = 'completed', conclusion = 'success', app = 'github-a
   return { id, name, status, conclusion, app: { slug: app } };
 }
 
+// Answers the read of the PR with its live state, and passes every other request on.
+function withPr(inner) {
+  return async (input, init) =>
+    new URL(input).pathname === PR_PATH ? json(LIVE_PR) : inner(input, init);
+}
+
+// The fakes of most tests answer the check runs only: this runGate answers the read of the PR,
+// which comes first, for them. The tests of that read call runGateOn with makeFetch.
+function runGate(options) {
+  return runGateOn({ ...options, fetchImpl: options.fetchImpl && withPr(options.fetchImpl) });
+}
+
 // Serves one page of check runs per call; the last page repeats.
-function makeFetch(pages, calls = []) {
+function makeFetch(pages, calls = [], pr = LIVE_PR) {
   let pageIndex = 0;
   return async (input, init) => {
     const url = new URL(input);
     calls.push({ url, init });
+    if (url.pathname === PR_PATH) return json(pr);
     if (url.pathname === CHECK_RUNS_PATH) {
       const current = pages[Math.min(pageIndex, pages.length - 1)];
       pageIndex += 1;
@@ -183,7 +204,7 @@ test('times out when the sentinel never appears', async () => {
   await assert.rejects(gate(pages, { ...ENV, GATE_TIMEOUT_SECONDS: '3' }), (error) => {
     assert.ok(error instanceof GateError);
     assert.match(error.message, /ci-gate timeout after 3 s/);
-    assert.match(error.message, /sentinel "repo checks" missing/);
+    assert.match(error.message, /sentinel "repo checks \(main\)" missing/);
     return true;
   });
 });
@@ -285,8 +306,26 @@ test('does not retry a 4xx answer other than 429', async () => {
 });
 
 test('readConfig lists every missing variable', () => {
-  assert.throws(() => readConfig({}), /missing environment variables: REPO, PR_HEAD_SHA, GITHUB_TOKEN/);
-  assert.throws(() => readConfig({ ...ENV, GITHUB_TOKEN: '' }), /missing environment variables: GITHUB_TOKEN$/);
+  assert.throws(() => readConfig({}), { message: MISSING_ALL });
+  for (const name of REQUIRED) {
+    assert.throws(() => readConfig({ ...ENV, [name]: '' }), {
+      name: 'GateError',
+      message: `missing environment variables: ${name}`,
+    });
+  }
+});
+
+test('readConfig wants the sentinel of the base of the PR', () => {
+  for (const sentinel of ['repo checks', 'repo checks (fix/x)', 'repo checks (main) (x)']) {
+    assert.throws(() => readConfig({ ...ENV, GATE_SENTINEL: sentinel }), {
+      name: 'GateError',
+      message: `GATE_SENTINEL must end with " (main)", the base of the PR, got "${sentinel}"`,
+    });
+  }
+  const config = readConfig({ ...ENV, PR_BASE_REF: 'fix/x', GATE_SENTINEL: 'repo checks (fix/x)' });
+  assert.equal(config.sentinel, 'repo checks (fix/x)');
+  assert.equal(config.family, 'repo checks');
+  assert.equal(config.baseRef, 'fix/x');
 });
 
 test('readConfig falls back to GITHUB_REPOSITORY and rejects a malformed repo', () => {
@@ -299,19 +338,27 @@ test('readConfig falls back to GITHUB_REPOSITORY and rejects a malformed repo', 
 });
 
 test('readConfig applies the defaults', () => {
-  const config = readConfig({ REPO: 'o/r', PR_HEAD_SHA: 'sha', GITHUB_TOKEN: 't' });
+  const required = Object.fromEntries(REQUIRED.map((name) => [name, ENV[name]]));
+  const config = readConfig(required);
+  assert.equal(config.prNumber, 14);
+  assert.equal(config.headSha, 'sha');
+  assert.equal(config.baseRef, 'main');
   assert.equal(config.sentinel, SENTINEL);
+  assert.equal(config.family, 'repo checks');
   assert.equal(config.checkName, 'ci-gate');
   assert.equal(config.checkApp, 'github-actions');
   assert.equal(config.timeoutMs, 3_300_000);
   assert.equal(config.pollMs, 15_000);
   assert.equal(config.stabilityMs, 60_000);
+  assert.equal(config.staleGraceMs, 60_000);
 });
 
 test('readConfig accepts positive integers and rejects anything else', () => {
   assert.equal(readConfig({ ...ENV, GATE_POLL_SECONDS: '1' }).pollMs, 1000);
   assert.equal(readConfig({ ...ENV, GATE_POLL_SECONDS: '' }).pollMs, 15_000);
-  for (const name of ['GATE_TIMEOUT_SECONDS', 'GATE_POLL_SECONDS', 'GATE_STABILITY_SECONDS']) {
+  assert.equal(readConfig({ ...ENV, GATE_STALE_GRACE_SECONDS: '7' }).staleGraceMs, 7000);
+  const waits = ['TIMEOUT', 'POLL', 'STABILITY', 'STALE_GRACE'].map((w) => `GATE_${w}_SECONDS`);
+  for (const name of ['PR_NUMBER', ...waits]) {
     for (const value of ['0', '-1', '1.5', 'abc']) {
       assert.throws(() => readConfig({ ...ENV, [name]: value }), {
         name: 'GateError',
@@ -395,9 +442,9 @@ test('counts no check run when the answer has no check_runs field', async () => 
 
   await assert.rejects(
     runGate({ env: { ...ENV, GATE_TIMEOUT_SECONDS: '2' }, fetchImpl, now, sleep, log: (m) => logs.push(m) }),
-    { message: 'ci-gate timeout after 2 s: sentinel "repo checks" missing' },
+    { message: 'ci-gate timeout after 2 s: sentinel "repo checks (main)" missing' },
   );
-  assert.deepEqual(logs, ['ci-gate: waiting for the sentinel "repo checks" (0 check(s))']);
+  assert.deepEqual(logs, ['ci-gate: waiting for the sentinel "repo checks (main)" (0 check(s))']);
 });
 
 test('handles a check run that carries no app', async () => {
@@ -455,8 +502,8 @@ test('reports its progress at most every 30 s, with what it waits for', async ()
 
   assert.equal(result.elapsedMs, 64_000);
   assert.deepEqual(logs, [
-    '0 s ci-gate: waiting for the sentinel "repo checks" (0 check(s))',
-    '30 s ci-gate: waiting for the sentinel "repo checks" (0 check(s))',
+    '0 s ci-gate: waiting for the sentinel "repo checks (main)" (0 check(s))',
+    '30 s ci-gate: waiting for the sentinel "repo checks (main)" (0 check(s))',
     '60 s ci-gate: 2 check(s) running (test:in_progress, build:queued)',
     '64 s ci-gate: OK, 3 PR check(s) completed and stable',
   ]);
@@ -488,7 +535,7 @@ test('says that the sentinel is missing at the timeout, even when other checks r
   const pages = [{ total_count: 1, check_runs: [run('fmt', 'in_progress', null)] }];
 
   await assert.rejects(gate(pages, { ...ENV, GATE_TIMEOUT_SECONDS: '3' }), {
-    message: 'ci-gate timeout after 3 s: sentinel "repo checks" missing',
+    message: 'ci-gate timeout after 3 s: sentinel "repo checks (main)" missing',
   });
 });
 
@@ -578,7 +625,7 @@ test('main prints a gate error without its stack and returns 1', async () => {
   const code = await main({ env: {}, log: () => {}, error: (m) => err.push(m) });
 
   assert.equal(code, 1);
-  assert.deepEqual(err, ['missing environment variables: REPO, PR_HEAD_SHA, GITHUB_TOKEN']);
+  assert.deepEqual(err, [MISSING_ALL]);
 });
 
 test('main prints the stack of an unexpected error', async () => {
@@ -616,19 +663,33 @@ test('main prints a thrown value that is not an error as text', async () => {
 test('the command line runs the gate and exits with 1 on an error', () => {
   const script = fileURLToPath(new URL('../gate.mjs', import.meta.url));
   // Keeps the rest of the environment (the mutation tool passes the active mutant through it).
-  const env = { ...process.env, REPO: '', GITHUB_REPOSITORY: '', PR_HEAD_SHA: '', GITHUB_TOKEN: '' };
+  const cleared = Object.fromEntries(REQUIRED.map((name) => [name, '']));
+  const env = { ...process.env, ...cleared, GITHUB_REPOSITORY: '' };
   const result = spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
 
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
-  assert.equal(result.stderr, 'missing environment variables: REPO, PR_HEAD_SHA, GITHUB_TOKEN\n');
+  assert.equal(result.stderr, `${MISSING_ALL}\n`);
 });
 
 test('does not take a repo checks run from another app for the sentinel', async () => {
   const pages = [{ total_count: 1, check_runs: [run(SENTINEL, 'completed', 'success', 'other-app')] }];
 
   await assert.rejects(gate(pages, { ...ENV, GATE_TIMEOUT_SECONDS: '3' }), {
-    message: 'ci-gate timeout after 3 s: sentinel "repo checks" missing',
+    message: 'ci-gate timeout after 3 s: sentinel "repo checks (main)" missing',
+  });
+});
+
+test('does not take a near-miss name for the sentinel', async () => {
+  const nearMisses = [
+    run('repo checks (fix/x)'),
+    run('repo checks'),
+    run('repo checks (main) (x)'),
+  ];
+  const env = { ...ENV, GATE_TIMEOUT_SECONDS: '3', GATE_STALE_GRACE_SECONDS: '60' };
+
+  await assert.rejects(gate([{ total_count: 3, check_runs: nearMisses }], env), {
+    message: 'ci-gate timeout after 3 s: sentinel "repo checks (main)" missing',
   });
 });
 
@@ -778,7 +839,7 @@ test('does not take a repo checks run without an app for the sentinel', async ()
   const appless = { ...run(SENTINEL), app: null };
 
   await assert.rejects(gate([{ total_count: 1, check_runs: [appless] }], { ...ENV, GATE_TIMEOUT_SECONDS: '3' }), {
-    message: 'ci-gate timeout after 3 s: sentinel "repo checks" missing',
+    message: 'ci-gate timeout after 3 s: sentinel "repo checks (main)" missing',
   });
 });
 
@@ -860,4 +921,87 @@ test('sends no ETag when the answer had none', async () => {
 
   assert.ok(calls.length >= 3, `${calls.length} request(s)`);
   for (const { init } of calls) assert.equal('if-none-match' in init.headers, false);
+});
+
+test('reads the PR once, before the check runs', async () => {
+  const calls = [];
+  const { now, sleep } = clock();
+  const fetchImpl = makeFetch([{ total_count: 1, check_runs: [run(SENTINEL)] }], calls);
+
+  await runGateOn({ env: ENV, fetchImpl, now, sleep, log: () => {} });
+
+  const paths = calls.map((call) => call.url.pathname);
+  assert.equal(paths[0], PR_PATH);
+  assert.equal(paths.filter((path) => path === PR_PATH).length, 1);
+  assert.ok(paths.length >= 3, `${paths.length} request(s)`);
+});
+
+// A rerun of an old ci-gate run keeps the event of its first run: the head and the base it was
+// started for. The PR, read when the gate starts, says whether they are still those of the PR.
+for (const [what, pr, state] of [
+  ['base', { ...LIVE_PR, base: { ref: 'develop' } }, 'sha on develop'],
+  ['head', { ...LIVE_PR, head: { sha: 'newer' } }, 'newer on main'],
+]) {
+  test(`fails a stale run whose PR has another ${what} now, before reading any check`, async () => {
+    const calls = [];
+    const { now, sleep } = clock();
+    const fetchImpl = makeFetch([{ total_count: 1, check_runs: [run(SENTINEL)] }], calls, pr);
+
+    await assert.rejects(runGateOn({ env: ENV, fetchImpl, now, sleep, log: () => {} }), {
+      name: 'GateError',
+      message:
+        `ci-gate: stale run, started for sha on main while the PR is now at ${state} (a rerun ` +
+        `keeps the event of its first run). Rebase the branch on ${pr.base.ref} and push: the ` +
+        'CI runs again for it.',
+    });
+    assert.deepEqual(calls.map((call) => call.url.pathname), [PR_PATH]);
+  });
+}
+
+// After a change of base, the checks of the commit carry the sentinel of the old base. A push
+// makes GitHub create the one of the new base a few seconds later: the gate waits that long.
+test('fails at the end of the grace when only the sentinels of other bases are there', async () => {
+  const c = clock();
+  const runs = [run('repo checks (fix/x)'), run('fmt'), run('repo checks (dev)')];
+  const env = { ...ENV, GATE_STALE_GRACE_SECONDS: '3' };
+  const fetchImpl = makeFetch([{ total_count: 3, check_runs: runs }]);
+
+  await assert.rejects(runGate({ env, fetchImpl, now: c.now, sleep: c.sleep, log: () => {} }), {
+    name: 'GateError',
+    message:
+      'ci-gate: sentinel "repo checks (main)" missing, and the checks of this commit ran for ' +
+      'another base: repo checks (fix/x), repo checks (dev). Rebase the branch on main and push: ' +
+      'the CI runs again for it.',
+  });
+  // Still waiting at 2 s, failed at 3 s: three polls of 1 s.
+  assert.deepEqual(c.sleeps, [1000, 1000, 1000]);
+});
+
+test('waits for the sentinel of the new base until the end of the grace', async () => {
+  const old = run('repo checks (fix/x)');
+  const pages = [
+    { total_count: 1, check_runs: [old] },
+    { total_count: 1, check_runs: [old] },
+    { total_count: 1, check_runs: [old] },
+    // At 3 s, the end of the grace.
+    { total_count: 2, check_runs: [old, run(SENTINEL)] },
+  ];
+
+  const result = await gate(pages, { ...ENV, GATE_STALE_GRACE_SECONDS: '3' });
+
+  assert.deepEqual(names(result), ['repo checks (fix/x)', SENTINEL]);
+});
+
+test('does not fail fast without the sentinel of another base', async () => {
+  const nearMisses = [
+    run('test (ubuntu-latest)'),
+    run('repo checks (dev) lint'),
+    run('repo checks (dev)', 'completed', 'success', 'other-app'),
+    { ...run('repo checks (dev)'), app: null },
+  ];
+  const env = { ...ENV, GATE_TIMEOUT_SECONDS: '3', GATE_STALE_GRACE_SECONDS: '1' };
+
+  await assert.rejects(gate([{ total_count: 4, check_runs: nearMisses }], env), {
+    message: 'ci-gate timeout after 3 s: sentinel "repo checks (main)" missing',
+  });
 });

@@ -1,7 +1,9 @@
 name: repo
 
 # Repository-wide checks. They run on every PR, without a path filter: the `repo checks` job is
-# the sentinel that ci-gate waits for, the proof that the CI of the PR has started.
+# the sentinel that ci-gate waits for, the proof that the CI of the PR has started. Its name
+# carries the branch the run was for (the base of the PR, or the branch pushed to): after a change
+# of base, ci-gate waits for a run on the new one.
 
 on:
   pull_request:
@@ -26,7 +28,7 @@ env:
 jobs:
   checks:
     # ci-gate waits for this exact name (GATE_SENTINEL): renaming it blocks every PR.
-    name: repo checks
+    name: repo checks (${{ github.base_ref || github.ref_name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
