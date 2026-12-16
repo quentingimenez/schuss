@@ -1,15 +1,19 @@
 //! The lints of the ffi crate. `Cargo.toml` denies unsafe code, and one module of `src/lib.rs`
 //! allows it: `scaffolding`, which includes the scaffolding of UniFFI and holds nothing else. The
-//! scaffolding exports its C functions with `#[unsafe(no_mangle)]`.
+//! scaffolding exports its C functions with `#[unsafe(no_mangle)]`. The other lints are those of
+//! the workspace, copied: a crate that takes the lints of the workspace cannot change one.
 
 #![allow(
     clippy::unwrap_used,
     reason = "the helpers of these tests: a failed unwrap fails the test"
 )]
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 const LIB: &str = include_str!("../src/lib.rs");
+const MANIFEST: &str = include_str!("../Cargo.toml");
+const WORKSPACE: &str = include_str!("../../Cargo.toml");
 
 /// Each line of the Rust files under `dir` that names the lint `unsafe_code`, line comments
 /// apart, trimmed, with the path of its file from `dir`. Sorted.
@@ -111,4 +115,64 @@ fn allowed_item_reads_the_module_after_the_attribute() {
             ]
         )
     );
+}
+
+/// The tables of `manifest` whose header starts with `prefix`, by the rest of their header, each
+/// with its lines, trimmed, comments and blank lines apart.
+fn tables(manifest: &str, prefix: &str) -> BTreeMap<String, Vec<String>> {
+    let mut found = BTreeMap::new();
+    let mut table: Option<&mut Vec<String>> = None;
+    for line in manifest.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            let name = line
+                .strip_prefix('[')
+                .and_then(|header| header.strip_prefix(prefix))
+                .and_then(|header| header.strip_suffix(']'));
+            table = name.map(|name| found.entry(name.to_owned()).or_default());
+        } else if let Some(table) = table.as_mut() {
+            table.push(line.to_owned());
+        }
+    }
+    found
+}
+
+/// Takes the line of the lint `unsafe_code` out of the table `rust` of `tables`.
+fn take_unsafe_code(tables: &mut BTreeMap<String, Vec<String>>) -> Option<String> {
+    let rust = tables.get_mut("rust")?;
+    let at = rust
+        .iter()
+        .position(|line| line.starts_with("unsafe_code ="))?;
+    Some(rust.remove(at))
+}
+
+#[test]
+fn the_lints_of_the_crate_are_those_of_the_workspace_but_unsafe_code() {
+    let mut workspace = tables(WORKSPACE, "workspace.lints.");
+    let mut crate_lints = tables(MANIFEST, "lints.");
+    assert_eq!(
+        take_unsafe_code(&mut workspace).as_deref(),
+        Some("unsafe_code = \"forbid\"")
+    );
+    assert_eq!(
+        take_unsafe_code(&mut crate_lints).as_deref(),
+        Some("unsafe_code = \"deny\"")
+    );
+    assert!(workspace.values().any(|lines| !lines.is_empty()));
+    assert_eq!(crate_lints, workspace);
+}
+
+#[test]
+fn tables_reads_the_tables_of_a_prefix_alone() {
+    let manifest = "[package]\nname = \"x\"\n\n# A comment.\n[lints.rust]\na = \"deny\"\n\n\
+                    [[bin]]\nname = \"y\"\n[lints.clippy]\n  b = \"warn\"\n[lintsx]\nc = 1\n";
+    let found = tables(manifest, "lints.");
+    let expected: BTreeMap<String, Vec<String>> = [
+        ("clippy".to_owned(), vec!["b = \"warn\"".to_owned()]),
+        ("rust".to_owned(), vec!["a = \"deny\"".to_owned()]),
+    ]
+    .into();
+    assert_eq!(found, expected);
 }
