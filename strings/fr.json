@@ -1,7 +1,10 @@
 {
   "app.name": "Schuss",
   "map.loading": "Chargement de la carte…",
+  "map.title": "Carte",
+  "map.attribution": "© OpenStreetMap contributors, OpenSkiMap",
   "map.attribution.title": "Sources de la carte",
+  "map.unavailable": "Ton navigateur ne peut pas afficher la carte. Essaie avec un autre navigateur ou mets-le à jour.",
   "map.offline.missing": "{resort}\u00a0: la carte n’est pas encore sur cet appareil. Télécharge-la avant de partir.",
   "bundle.error.malformed": "Le fichier de la station est abîmé. Télécharge-le à nouveau.",
   "bundle.error.unsupported_version": "Ce fichier de station est trop récent pour ton app. Mets Schuss à jour.",
