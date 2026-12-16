@@ -148,12 +148,15 @@ Les étapes en place :
 | deny | `cargo deny --locked check` | `rust.yml` |
 | audit | `cargo audit` | `rust.yml` |
 | fuzz-check | `cargo xtask fuzz-check` : dans chaque `<couloir>/fuzz/`, chaque cible est un `[[bin]]` avec ses graines non vides, puis rustfmt, clippy, `cargo deny` avec le `deny.toml` de la racine et `cargo audit` sur son `Cargo.lock`, sur la toolchain stable ; une crate de fuzz ailleurs échoue ([décision 0008](decisions/0008-fuzz-avant-la-vague-1.md)). Les graines, un test de chaque couloir les rejoue (étape tests) | `rust.yml` |
+| bindings | `cargo xtask bindings` : construit `schuss-ffi` et `schuss-wasm`, régénère leurs liaisons (uniffi-bindgen, wasm-bindgen) dans `target/bindings/` et les compare octet pour octet à `ffi/bindings/` et `wasm/bindings/` ([décision 0009](decisions/0009-couloir-ffi.md)) | `ffi.yml` |
+| wasm-tests | `cargo test -p schuss-wasm --target wasm32-unknown-unknown --locked`, sous Node | `ffi.yml` |
+| ios, ios-sim | `cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios[-sim] --locked` | `ffi.yml` |
 | npm | `npm ci --ignore-scripts` | `repo.yml` |
 | commits | `npx --no -- commitlint --from <merge-base avec origin/main> --to HEAD --verbose` | `repo.yml` |
 | repo-tests | `npm run test:repo` | `repo.yml` |
 | actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
 | npm-audit | `node scripts/ci/npm-audit.mjs` : `npm audit --json --include=dev --offline=false --registry=https://registry.npmjs.org/`, puis la liste d'exceptions | `repo.yml` |
-| mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked` | `rust.yml` (`cargo xtask mutants`) |
+| mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features --cargo-arg=--locked` | `rust.yml` (`cargo xtask mutants`) |
 | gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et
@@ -169,7 +172,9 @@ n'admet que des listes fermées, à chaque niveau :
   avec une liste fermée d'entrées. Les valeurs qui touchent une commande sont fixées : un `tool`
   nomme une variable `CARGO_*` de la liste, et `ci_pins` compare ces versions et celle de Node
   au Dockerfile ;
-- un seul bloc `run:` multiligne, l'installation d'actionlint et de shellcheck, au texte exact.
+- un seul bloc `run:` multiligne, l'installation d'actionlint et de shellcheck, au texte exact ;
+- une seule commande d'une ligne hors des étapes : `rustup target add`, avec des cibles des apps
+  (`xtask/src/no_std.rs`) seulement.
 
 Chaque commande d'une ligne, mot pour mot, est une étape, et chaque étape est une commande d'un
 workflow, dans le même ordre. Un nouveau workflow doit être rejoué ou exclu avec sa raison.
@@ -198,7 +203,7 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 | android | `./gradlew verify` : ktlint, Android Lint, tests unitaires, build debug |
 | schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
 | contrast | le test de contraste des jetons d'identité et l'écart entre l'accent et les pistes (CIEDE2000, en daltonisme simulé), sur les quatre palettes : Givre et Poudreuse, en clair et en sombre |
-| generated | les fichiers générés (liaisons, textes, jetons) sont à jour |
+| generated | les fichiers générés (textes, jetons) sont à jour ; les liaisons le sont déjà (`bindings`) |
 | mutants des couloirs (`--mutants`) | Pitest (Android), Stryker (web), en tuer ou justifier |
 
 ## La table : phase → technique → commande → contrôle

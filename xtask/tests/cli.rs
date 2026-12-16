@@ -15,7 +15,7 @@ use std::process::Command;
 
 #[test]
 fn a_usage_error_exits_with_64_and_prints_the_usage() {
-    let cases: [(&[&str], &str); 7] = [
+    let cases: [(&[&str], &str); 8] = [
         (&[], "xtask: missing task\n"),
         (&["build"], "xtask: unknown task: build\n"),
         (
@@ -35,6 +35,10 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
             "xtask: unknown flag for fuzz-check: --mutants\n",
         ),
         (&["fuzz"], "xtask: fuzz takes --seconds <n>\n"),
+        (
+            &["bindings", "--mutants"],
+            "xtask: unknown flag for bindings: --mutants\n",
+        ),
     ];
     for (args, reason) in cases {
         let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
@@ -49,7 +53,8 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
                  cargo xtask mutants [--offline]\n       \
                  cargo xtask no-std [--offline]\n       \
                  cargo xtask fuzz-check [--offline]\n       \
-                 cargo xtask fuzz --seconds <n>\n"
+                 cargo xtask fuzz --seconds <n>\n       \
+                 cargo xtask bindings [--offline]\n"
             ),
             "{args:?}"
         );
@@ -57,7 +62,7 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 14] = [
+const STAGES: [&str; 18] = [
     "fmt",
     "clippy",
     "doc",
@@ -67,6 +72,10 @@ const STAGES: [&str; 14] = [
     "deny",
     "audit",
     "fuzz-check",
+    "bindings",
+    "wasm-tests",
+    "ios",
+    "ios-sim",
     "npm",
     "commits",
     "repo-tests",
@@ -96,7 +105,16 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
     let log = dir.join("calls.log");
     let cwd = dir.join("cwd.log");
     let flags = dir.join("flags.log");
-    for program in ["cargo", "npm", "npx", "node", "git", "actionlint", "rustc"] {
+    for program in [
+        "cargo",
+        "npm",
+        "npx",
+        "node",
+        "git",
+        "actionlint",
+        "rustc",
+        "wasm-bindgen",
+    ] {
         let code = codes
             .iter()
             .find(|(named, _)| *named == program)
@@ -211,6 +229,10 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "cargo deny --locked check",
             "cargo audit",
             "cargo xtask fuzz-check",
+            "cargo xtask bindings",
+            "cargo test -p schuss-wasm --target wasm32-unknown-unknown --locked",
+            "cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios --locked",
+            "cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios-sim --locked",
             "npm ci --ignore-scripts",
             "git merge-base HEAD origin/main",
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
@@ -223,7 +245,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
     // without any says so.
     let line = "PASS fuzz-check (1 fuzz workspace)\n";
     let passed = verdicts("PASS").replace("PASS fuzz-check\n", line);
-    let expected = format!("{passed}verify: 14 passed, 0 failed\n");
+    let expected = format!("{passed}verify: 18 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -245,6 +267,10 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "cargo deny --offline --locked check",
             "cargo audit --no-fetch",
             "cargo xtask fuzz-check --offline",
+            "cargo xtask bindings --offline",
+            "cargo test -p schuss-wasm --target wasm32-unknown-unknown --locked --offline",
+            "cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios --locked --offline",
+            "cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios-sim --locked --offline",
             "npm ci --ignore-scripts --offline",
             "git merge-base HEAD origin/main",
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
@@ -264,7 +290,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 20, "{cwds}");
+    assert_eq!(cwds.lines().count(), 24, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -294,7 +320,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 14 failed ({})\n",
+        "{}verify: 0 passed, 18 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -302,7 +328,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(14));
+    assert_eq!(output.status.code(), Some(18));
 }
 
 #[cfg(unix)]
@@ -321,7 +347,7 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL commits (could not start git: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(14));
+    assert_eq!(output.status.code(), Some(18));
 }
 
 #[cfg(unix)]
@@ -331,16 +357,16 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[15..],
+        calls[19..],
         argvs(&[&MUTATION_CALLS[..], &["npm run test:mutation"]].concat())
     );
-    assert_eq!(calls.len(), 20, "{calls:?}");
+    assert_eq!(calls.len(), 24, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
             "PASS mutants (0 mutants tested)
 PASS gate-mutation
-verify: 16 passed, 0 failed
+verify: 20 passed, 0 failed
 "
         ),
         "{stdout}"
@@ -358,12 +384,12 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     assert!(
         stdout.ends_with(
             "FAIL mutants\nPASS gate-mutation\n\
-             verify: 6 passed, 10 failed \
-             (fmt, clippy, doc, no-std, tests, doctests, deny, audit, fuzz-check, mutants)\n"
+             verify: 6 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
+             audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
         ),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(10));
+    assert_eq!(output.status.code(), Some(14));
 }
 
 #[cfg(unix)]
@@ -373,8 +399,8 @@ fn verify_mutants_offline_keeps_cargo_mutants_offline() {
     let output = verify_with(&dir, &["--offline", "--mutants"]);
     assert!(calls(&dir).contains(
         &argvs(&[
-            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked \
-             --cargo-arg=--offline"
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
+             --cargo-arg=--locked --cargo-arg=--offline"
         ])[0]
     ));
     assert_eq!(output.status.code(), Some(0));
@@ -433,7 +459,8 @@ const MUTATION_CALLS: [&str; 4] = [
     "git ls-files --others --exclude-standard -- *.rs",
     "git diff --no-color --no-ext-diff --no-relative --src-prefix=a/ --dst-prefix=b/ \
      --output=target/mutants.diff 0123abc -- *.rs",
-    "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked",
+    "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
+     --cargo-arg=--locked",
 ];
 
 #[cfg(unix)]
@@ -463,8 +490,8 @@ fn mutants_offline_keeps_cargo_mutants_offline() {
     assert_eq!(
         calls(&dir).last(),
         argvs(&[
-            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --cargo-arg=--locked \
-             --cargo-arg=--offline"
+            "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
+             --cargo-arg=--locked --cargo-arg=--offline"
         ])
         .first()
     );
@@ -813,4 +840,91 @@ fn fuzz_prints_one_verdict_line_for_every_fuzz_target() {
          fuzz: 0 passed, 1 failed (fuzz)\n"
     );
     assert_eq!(output.status.code(), Some(1));
+}
+
+/// `cargo xtask bindings` with the stand-ins, whose cargo target directory is `target` in theirs.
+#[cfg(unix)]
+fn bindings_with(dir: &std::path::Path, flags: &[&str]) -> std::process::Output {
+    let target = dir.join("target");
+    let args = [&["bindings"], flags].concat();
+    xtask_with_env(
+        dir,
+        &args,
+        &[("CARGO_TARGET_DIR", target.to_str().unwrap())],
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn bindings_generates_each_set_into_the_target_directory_then_compares_it() {
+    let dir = stand_ins("stand-ins-bindings", 0);
+    // What an earlier run generated goes first: the stand-ins generate nothing.
+    let stale = dir.join("target/bindings/wasm/schuss_wasm.d.ts");
+    std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    std::fs::copy("../wasm/bindings/schuss_wasm.d.ts", &stale).unwrap();
+    let output = bindings_with(&dir, &[]);
+    let target = dir.join("target");
+    let t = target.display();
+    let lines = [
+        "cargo build --locked -p schuss-ffi --lib".to_owned(),
+        format!(
+            "cargo run --locked -p schuss-ffi --features cli --bin uniffi-bindgen -- \
+             {t}/debug/libschuss_ffi.so {t}/bindings/ffi"
+        ),
+        "cargo build --locked -p schuss-wasm --lib --target wasm32-unknown-unknown".to_owned(),
+        format!(
+            "wasm-bindgen --target web --out-dir {t}/bindings/wasm \
+             {t}/wasm32-unknown-unknown/debug/schuss_wasm.wasm"
+        ),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    assert_eq!(calls(&dir), argvs(&lines));
+    assert!(!stale.exists());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL ffi (ffi/bindings is stale: kotlin/uniffi/schuss/schuss.kt, swift/schuss.swift, \
+         swift/schussFFI.h, swift/schussFFI.modulemap)\n\
+         FAIL wasm (wasm/bindings is stale: schuss_wasm.d.ts)\n\
+         bindings: 0 passed, 2 failed (ffi, wasm)\n"
+    );
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[cfg(unix)]
+#[test]
+fn bindings_stops_a_set_at_its_first_failed_command() {
+    let dir = stand_ins_with("stand-ins-bindings-failing", 0, &[("cargo", 101)]);
+    let output = bindings_with(&dir, &["--offline"]);
+    assert_eq!(
+        calls(&dir),
+        argvs(&[
+            "cargo build --locked --offline -p schuss-ffi --lib",
+            "cargo build --locked --offline -p schuss-wasm --lib --target wasm32-unknown-unknown",
+        ])
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL ffi (cargo build --locked --offline -p schuss-ffi --lib failed)\n\
+         FAIL wasm (cargo build --locked --offline -p schuss-wasm --lib --target \
+         wasm32-unknown-unknown failed)\n\
+         bindings: 0 passed, 2 failed (ffi, wasm)\n"
+    );
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[cfg(unix)]
+#[test]
+fn bindings_fails_a_set_whose_directory_it_cannot_empty_without_generating_it() {
+    let dir = stand_ins("stand-ins-bindings-stuck", 0);
+    // A file where the directory of the set goes: it cannot be emptied as a directory.
+    let stuck = dir.join("target/bindings/ffi");
+    std::fs::create_dir_all(stuck.parent().unwrap()).unwrap();
+    std::fs::write(&stuck, "not a directory").unwrap();
+    let output = bindings_with(&dir, &[]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let empty = format!("FAIL ffi (could not empty {}: ", stuck.display());
+    assert!(stdout.starts_with(&empty), "{stdout}");
+    let ffi = "schuss-ffi".to_owned();
+    assert!(!calls(&dir).iter().any(|call| call.contains(&ffi)));
+    assert_eq!(output.status.code(), Some(2));
 }

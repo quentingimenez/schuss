@@ -12,6 +12,8 @@ const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
 const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
 const CI_GATE_YML: &str = include_str!("../../.github/workflows/ci-gate.yml");
 const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
+const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
+const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 
 /// The text of the nightly workflow.
 fn nightly_yml() -> String {
@@ -116,12 +118,31 @@ fn node_has_the_same_version_in_every_workflow_and_in_the_workspace() {
         ("repo.yml", REPO_YML),
         ("ci-gate.yml", CI_GATE_YML),
         ("gate-mutation.yml", GATE_MUTATION_YML),
+        ("ffi.yml", FFI_YML),
     ] {
         let pins = all_after(workflow, "node-version: ");
         assert!(!pins.is_empty(), "{name} sets no node-version");
         for pin in pins {
             assert_eq!(pin, version, "{name}");
         }
+    }
+}
+
+/// wasm-bindgen refuses a `.wasm` that another version of the crate wrote: its CLI, in CI and in
+/// the workspace, has the version of the crate in `Cargo.lock`.
+#[test]
+fn the_wasm_bindgen_cli_has_the_version_of_the_wasm_bindgen_crate() {
+    let package = CARGO_LOCK
+        .split("[[package]]")
+        .find(|package| package.contains("\nname = \"wasm-bindgen\"\n"))
+        .expect("Cargo.lock has no wasm-bindgen");
+    let version = after(package, "\nversion = \"");
+    for (name, text, pinned) in [
+        ("Dockerfile", DOCKERFILE, "wasm-bindgen-cli@"),
+        ("ffi.yml", FFI_YML, "CARGO_WASM_BINDGEN: wasm-bindgen@"),
+    ] {
+        let pins = all_after(text, pinned);
+        assert_eq!(pins, [version], "{name}: {pinned}");
     }
 }
 

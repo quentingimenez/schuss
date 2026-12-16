@@ -7,9 +7,12 @@
 //!   (see [`no_std`]).
 //! - `cargo xtask fuzz-check [--offline]`: checks each fuzz workspace on the stable toolchain;
 //!   `cargo xtask fuzz --seconds <n>`: runs each fuzz target on the nightly (see [`fuzz`]).
+//! - `cargo xtask bindings [--offline]`: generates the bindings of the ffi lane and compares them
+//!   with the committed ones (see [`bindings`]).
 //!
 //! Exit codes: the number of failed stages, [`USAGE_EXIT`] for a usage error.
 
+pub mod bindings;
 pub mod fuzz;
 pub mod no_std;
 pub mod purity;
@@ -24,7 +27,8 @@ pub const USAGE: &str = "usage: cargo xtask verify [--offline] [--mutants]\n    
                           cargo xtask mutants [--offline]\n       \
                           cargo xtask no-std [--offline]\n       \
                           cargo xtask fuzz-check [--offline]\n       \
-                          cargo xtask fuzz --seconds <n>";
+                          cargo xtask fuzz --seconds <n>\n       \
+                          cargo xtask bindings [--offline]";
 
 /// A task of the command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,6 +55,11 @@ pub enum Task {
         /// How long each target runs.
         seconds: u32,
     },
+    /// `bindings`, the bindings of the ffi lane against the committed ones.
+    Bindings {
+        /// Keep cargo off the network.
+        offline: bool,
+    },
 }
 
 /// Parses the arguments that follow the program name.
@@ -74,9 +83,11 @@ pub fn parse(args: &[String]) -> Result<Task, String> {
     let mut options = verify::Options::default();
     for flag in flags {
         match (task.as_str(), flag.as_str()) {
-            ("verify" | "mutants" | "no-std" | "fuzz-check", "--offline") => options.offline = true,
+            ("verify" | "mutants" | "no-std" | "fuzz-check" | "bindings", "--offline") => {
+                options.offline = true;
+            }
             ("verify", "--mutants") => options.mutants = true,
-            ("verify" | "mutants" | "no-std" | "fuzz-check", other) => {
+            ("verify" | "mutants" | "no-std" | "fuzz-check" | "bindings", other) => {
                 return Err(format!("unknown flag for {task}: {other}"));
             }
             _ => return Err(format!("unknown task: {task}")),
@@ -93,6 +104,9 @@ pub fn parse(args: &[String]) -> Result<Task, String> {
         "fuzz-check" => Ok(Task::FuzzCheck {
             offline: options.offline,
         }),
+        "bindings" => Ok(Task::Bindings {
+            offline: options.offline,
+        }),
         _ => Err(format!("unknown task: {task}")),
     }
 }
@@ -106,6 +120,7 @@ pub fn run(args: &[String]) -> u8 {
         Ok(Task::NoStd { offline }) => no_std::run(offline),
         Ok(Task::FuzzCheck { offline }) => fuzz::run_check(offline),
         Ok(Task::Fuzz { seconds }) => fuzz::run_fuzz(seconds),
+        Ok(Task::Bindings { offline }) => bindings::run(offline),
         Err(message) => {
             eprintln!("xtask: {message}\n{USAGE}");
             USAGE_EXIT
@@ -203,6 +218,24 @@ mod tests {
         let (cargo_xtask, task) = stage.command.split_at(2);
         assert_eq!(cargo_xtask, ["cargo", "xtask"], "{:?}", stage.command);
         assert_eq!(parse(&args(task)), fuzz_check(false));
+    }
+
+    #[test]
+    fn bindings_compares_the_bindings_alone_and_is_the_stage_of_verify() {
+        let bindings = |offline| Ok(Task::Bindings { offline });
+        assert_eq!(parse(&args(&["bindings"])), bindings(false));
+        assert_eq!(parse(&args(&["bindings", "--offline"])), bindings(true));
+        assert_eq!(
+            parse(&args(&["bindings", "--mutants"])),
+            Err("unknown flag for bindings: --mutants".to_owned())
+        );
+        let stage = STAGES
+            .iter()
+            .find(|stage| stage.name == "bindings")
+            .unwrap();
+        let (cargo_xtask, task) = stage.command.split_at(2);
+        assert_eq!(cargo_xtask, ["cargo", "xtask"], "{:?}", stage.command);
+        assert_eq!(parse(&args(task)), bindings(false));
     }
 
     #[test]
