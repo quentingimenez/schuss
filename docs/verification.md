@@ -94,14 +94,27 @@ Comme dans LiveChat :
   que celle de la CI : un vert hors-ligne ne remplace pas un vert en ligne. npm n'a pas d'audit
   hors-ligne : `npm-audit` interroge toujours le registre public de npm (`--offline=false
   --registry=https://registry.npmjs.org/`), et échoue sans réseau.
+- L'alias `cargo xtask` compile xtask avant de lancer la tâche. Cette compilation ne voit pas le
+  `--offline` de la tâche, et peut aller sur le réseau. Hors réseau, donne-le aussi à cargo :
+  `cargo --offline xtask verify --offline`, ou `CARGO_NET_OFFLINE=true cargo xtask …`.
 - `--mutants` ajoute, après la batterie, l'étape `mutants` : cargo-mutants sur les lignes `.rs`
-  changées depuis la base commune de `HEAD` et `origin/main`, puis `gate-mutation`
-  (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate, l'audit npm et
-  le garde-fou des fixtures dorées). Un fichier `.rs` non suivi par Git échappe à `git diff` :
-  l'étape échoue alors en le nommant, d'où le `git add -N .` d'avant.
+  changées depuis la base commune de `HEAD` et de la base du diff (plus bas), puis
+  `gate-mutation` (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate,
+  l'audit npm et le garde-fou des fixtures dorées). Un fichier `.rs` non suivi par Git échappe à
+  `git diff` : l'étape échoue alors en le nommant, d'où le `git add -N .` d'avant.
+- La ligne de l'étape `mutants` donne le nombre de mutants testés, lu dans le résumé de
+  cargo-mutants : `PASS mutants (12 mutants tested)`. Sans mutant, cargo-mutants n'écrit rien sur
+  stdout, et la ligne dit `PASS mutants (0 mutants tested)` : un vert sans mutant se voit. S'il
+  annonce des mutants (`Found 2 mutants to test`) sans écrire de résumé, comme le ferait une
+  version au résumé changé, l'étape échoue.
 - En CI, le job `rust mutants` lance la même étape seule : `cargo xtask mutants`. Il tourne sur
   chaque PR que suit `rust.yml`, d'après ses chemins : le Rust, mais aussi les contrats, les
-  fixtures et les workflows. Sans ligne Rust changée, il n'a aucun mutant à tester, et passe.
+  fixtures et les workflows. Sans ligne Rust changée, il passe avec 0 mutant.
+- La base du diff : en CI d'une PR, la branche où elle sera fusionnée (`GITHUB_BASE_REF`), et
+  une PR empilée ne mute que ses propres lignes ; ailleurs, `origin/main`. La copie de Coder n'a
+  que `origin/main` : une branche empilée y mute aussi les lignes de sa base, ce qui est plus
+  strict. Si la base de la PR change, `ci-gate` refuse les contrôles de l'ancienne : rebase la
+  branche et pousse.
 - Les commandes écrivent leur sortie sur stderr ; stdout ne porte que les lignes de verdict.
 - Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS) ne tournent que dans GitHub
   Actions.

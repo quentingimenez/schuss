@@ -61,9 +61,9 @@ const STAGES: [&str; 12] = [
 
 /// A directory of stand-ins for the programs `verify` starts. Each one appends its argv to
 /// `calls.log` (one call a line, arguments apart) and its directory to `cwd.log`, prints a line
-/// on stdout, and exits with `code`. The git stand-in prints a commit for `git merge-base`, the
-/// content of `untracked` for `git ls-files`, and nothing otherwise; it writes the content of
-/// `git.err` on stderr.
+/// on stdout, then the content of `<program>.out` when there is one, and exits with `code`. The
+/// git stand-in prints a commit for `git merge-base`, the content of `untracked` for
+/// `git ls-files`, and nothing otherwise; it writes the content of `git.err` on stderr.
 #[cfg(unix)]
 fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
     stand_ins_with(name, code, &[])
@@ -91,7 +91,10 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
                 dir.display()
             )
         } else {
-            format!("echo 'output of {program}'")
+            format!(
+                "echo 'output of {program}'\n/bin/cat '{}/{program}.out' 2>/dev/null",
+                dir.display()
+            )
         };
         let script = format!(
             "#!/bin/sh\nprintf '%s' '{program}' >> '{log}'\n\
@@ -119,10 +122,23 @@ fn verdicts(label: &str) -> String {
 
 #[cfg(unix)]
 fn xtask_with(path: &std::path::Path, args: &[&str]) -> std::process::Output {
+    xtask_with_env(path, args, &[])
+}
+
+/// `xtask` with `args`, started in `path` with only `path` on the PATH. `GITHUB_BASE_REF`, which
+/// the CI of a PR sets, is set only when `env` sets it.
+#[cfg(unix)]
+fn xtask_with_env(
+    path: &std::path::Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
         .current_dir(path)
         .env("PATH", path)
+        .env_remove("GITHUB_BASE_REF")
+        .envs(env.iter().copied())
         .output()
         .unwrap()
 }
@@ -286,7 +302,9 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     assert_eq!(calls.len(), 18, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with("PASS mutants\nPASS gate-mutation\nverify: 14 passed, 0 failed\n"),
+        stdout.ends_with(
+            "PASS mutants (0 mutants tested)\nPASS gate-mutation\nverify: 14 passed, 0 failed\n"
+        ),
         "{stdout}"
     );
     assert_eq!(output.status.code(), Some(0));
@@ -385,9 +403,10 @@ fn mutants_runs_the_mutation_of_the_diff_alone_at_the_root() {
     let dir = stand_ins("stand-ins-mutants-alone", 0);
     let output = xtask_with(&dir, &["mutants"]);
     assert_eq!(calls(&dir), argvs(&MUTATION_CALLS));
+    // The stand-in prints no summary, as cargo-mutants on a diff without mutants.
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "PASS mutants\nmutants: 1 passed, 0 failed\n"
+        "PASS mutants (0 mutants tested)\nmutants: 1 passed, 0 failed\n"
     );
     assert_eq!(output.status.code(), Some(0));
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
@@ -416,8 +435,14 @@ fn mutants_offline_keeps_cargo_mutants_offline() {
 #[cfg(unix)]
 #[test]
 fn mutants_exits_with_1_when_cargo_mutants_fails() {
-    // cargo-mutants exits with 2 when it misses a mutant; git succeeds.
+    // cargo-mutants exits with 2 when it misses a mutant; git succeeds. A failure prints no
+    // count, even after a summary.
     let dir = stand_ins_with("stand-ins-mutants-alone-missed", 0, &[("cargo", 2)]);
+    std::fs::write(
+        dir.join("cargo.out"),
+        "3 mutants tested in 6s: 1 missed, 2 caught\n",
+    )
+    .unwrap();
     let output = xtask_with(&dir, &["mutants"]);
     assert_eq!(calls(&dir), argvs(&MUTATION_CALLS));
     assert_eq!(
@@ -439,4 +464,78 @@ fn mutants_fails_with_the_git_reason_before_cargo_mutants_runs() {
          mutants: 0 passed, 1 failed (mutants)\n"
     );
     assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn mutants_notes_how_many_mutants_cargo_mutants_tested() {
+    let dir = stand_ins("stand-ins-mutants-alone-count", 0);
+    // The stdout of cargo-mutants 27.1.0 on a diff with two mutants.
+    let summary = "Found 2 mutants to test\nok       Unmutated baseline in 2s build + 0s test\n\
+                   2 mutants tested in 6s: 2 caught\n";
+    std::fs::write(dir.join("cargo.out"), summary).unwrap();
+    let output = xtask_with(&dir, &["mutants"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "PASS mutants (2 mutants tested)\nmutants: 1 passed, 0 failed\n"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains(&format!("output of cargo\n{summary}")),
+        "{stderr}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn mutants_keeps_the_count_when_lines_follow_the_summary() {
+    let dir = stand_ins("stand-ins-mutants-alone-after-summary", 0);
+    std::fs::write(
+        dir.join("cargo.out"),
+        "Found 1 mutant to test\n1 mutant tested in 3s: 1 caught\nsee mutants.out\n",
+    )
+    .unwrap();
+    let output = xtask_with(&dir, &["mutants"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "PASS mutants (1 mutant tested)\nmutants: 1 passed, 0 failed\n"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn mutants_fails_when_cargo_mutants_announces_mutants_without_a_summary() {
+    // As a cargo-mutants whose summary changed would do: the pass cannot say how many it tested.
+    let dir = stand_ins("stand-ins-mutants-alone-no-summary", 0);
+    std::fs::write(dir.join("cargo.out"), "Found 2 mutants to test\n").unwrap();
+    let output = xtask_with(&dir, &["mutants"]);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL mutants (cargo-mutants found 2 mutants to test, but printed no summary)\n\
+         mutants: 0 passed, 1 failed (mutants)\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn mutants_diffs_a_pr_against_the_branch_it_merges_into() {
+    let dir = stand_ins("stand-ins-mutants-alone-stacked", 0);
+    let output = xtask_with_env(&dir, &["mutants"], &[("GITHUB_BASE_REF", "feat/base")]);
+    assert_eq!(
+        calls(&dir).first(),
+        argvs(&["git merge-base HEAD origin/feat/base"]).first()
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn mutants_diffs_against_main_when_github_base_ref_is_empty() {
+    let dir = stand_ins("stand-ins-mutants-alone-no-base", 0);
+    let output = xtask_with_env(&dir, &["mutants"], &[("GITHUB_BASE_REF", "")]);
+    assert_eq!(calls(&dir), argvs(&MUTATION_CALLS));
+    assert_eq!(output.status.code(), Some(0));
 }
