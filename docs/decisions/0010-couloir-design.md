@@ -43,6 +43,17 @@ paires de la planche par référence aux jetons, avec leur niveau (AA 4,5, AAA 7
 et l'écart minimal ΔE00 de 20 entre l'accent et chaque piste, en vision normale, deutéranopie,
 protanopie et tritanopie. Une référence à un jeton absent fait échouer le test.
 
+**Le liseré de la piste noire en sombre : #848B94.** En sombre, la piste noire se voit par son
+liseré, et la planche mesurait l'accent contre la noire seule (#0A0B0D). Le liseré proposé,
+#D9DEE3, se confondait avec les deux accents sombres en daltonisme : ΔE00 3,89 contre Givre en
+deutéranopie, 12,4 au mieux contre Poudreuse. `checks.json` mesure donc aussi l'accent contre
+ce liseré, en sombre seulement (une paire ΔE accepte `schemes`, comme une paire de contraste).
+L'utilisateur a choisi #848B94 le 16 décembre 2026, commun aux deux thèmes ; le liseré clair ne
+change pas. Mesures : ΔE00 minimal sur les quatre visions 21,5 contre l'accent Givre et 23,0
+contre l'accent Poudreuse ; contraste 5,63 et 5,73 sur le fond de carte, 3,91 et 4,23 sur le
+relief éclairé, 5,72 entre la noire et son liseré. `directions.html` reste tel quel : c'est la
+trace de la proposition.
+
 **La CI.** `.github/workflows/design.yml` tourne sur les PR qui touchent `design/`, l'audit
 npm ou le workflow, et sur `main`. `cargo xtask verify` en rejoue les commandes : `design-npm`,
 `design-tests`, `design-dist`, `design-audit` (`scripts/ci/npm-audit.mjs design`, le même audit

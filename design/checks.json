@@ -48,7 +48,8 @@
       { "pair": "accent / green run", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.green}" },
       { "pair": "accent / blue run", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.blue}" },
       { "pair": "accent / red run", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.red}" },
-      { "pair": "accent / black run", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.black}" }
+      { "pair": "accent / black run", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.black}" },
+      { "pair": "accent / black run casing", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.casingBlack}", "schemes": ["dark"] }
     ]
   }
 }

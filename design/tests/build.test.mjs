@@ -161,7 +161,7 @@ test('the web theme: Givre by default, Poudreuse by data-theme, dark by the devi
   const blocks = css.split('{').slice(2).map((block) => block.split('\n').filter((line) => line.includes('--schuss-')));
   assert.deepEqual(blocks.map((lines) => lines.length), [31, 31, 0, 31, 31, 31, 31]);
   assert.ok(blocks[1].includes('  --schuss-run-casing-black: #ffffff;'));
-  assert.ok(blocks[3].includes('    --schuss-run-casing-black: #d9dee3;'));
+  assert.ok(blocks[3].includes('    --schuss-run-casing-black: #848b94;'));
   assert.ok(blocks[5].includes('  --schuss-on-accent: #00201c;'));
   assert.ok(blocks[6].includes('  --schuss-sos-text: #000000;'));
 });
@@ -231,7 +231,8 @@ test('each palette of SwiftUI and Compose takes its own colours and those of its
       return text.slice(from, text.indexOf(end, from));
     });
   const white = ['Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1)', 'Color(0xffffffff)'];
-  const casing = ['Color(red: 0.851, green: 0.871, blue: 0.890, opacity: 1)', 'Color(0xffd9dee3)'];
+  // #848B94: 132/255 = 0.518, 139/255 = 0.545, 148/255 = 0.580.
+  const casing = ['Color(red: 0.518, green: 0.545, blue: 0.580, opacity: 1)', 'Color(0xff848b94)'];
   const expected = [
     [['Color(red: 0.000, green: 0.824, blue: 0.729, opacity: 1)', 'Color(0xff00d2ba)'], white],
     [['Color(red: 0.302, green: 0.961, blue: 0.886, opacity: 1)', 'Color(0xff4df5e2)'], casing],

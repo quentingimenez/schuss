@@ -20,15 +20,17 @@ function withToken(path, value) {
   return tokens;
 }
 
-test('the decided palettes pass the gate: 33 contrasts and 16 distances in each', () => {
+test('the decided palettes pass the gate: 33 contrasts in each, 16 distances in light, 20 in dark', () => {
   const results = gate(TOKENS, CHECKS);
   assert.deepEqual(failures(results), []);
+  // In dark, the accent is also measured against the casing of the black run, in four visions.
   for (const palette of PALETTES) {
     const own = results.filter((result) => result.palette === palette);
     assert.equal(own.filter((result) => result.vision === undefined).length, 33, palette);
-    assert.equal(own.filter((result) => result.vision !== undefined).length, 16, palette);
+    assert.equal(own.filter((result) => result.vision !== undefined).length, palette.endsWith('dark') ? 20 : 16, palette);
   }
-  assert.equal(results.length, 196);
+  assert.equal(results.length, 2 * (33 + 16) + 2 * (33 + 20));
+  assert.equal(results.length, 204);
   assert.ok(results.every((result) => result.pass && result.value >= result.required));
 });
 
@@ -60,12 +62,14 @@ test('a pair takes the colours of its palette, its level, and its schemes only',
   assert.equal(find('givre light', 'black run / its casing').length, 0);
   assert.equal(find('poudreuse dark', 'black run / its casing').length, 1);
   assert.equal(find('givre dark', 'accent / red run', 'tritanopia').length, 1);
+  assert.equal(find('givre light', 'accent / black run casing', 'normal').length, 0);
+  assert.equal(find('poudreuse dark', 'accent / black run casing', 'deuteranopia').length, 1);
 });
 
 test('each palette is held to the levels of docs/identite.md: AAA for map names and key figures', () => {
   // docs/identite.md: "contrastes au moins WCAG AA partout, et AAA pour les noms sur la carte et
   // les chiffres clés"; the board adds 3:1 (WCAG 1.4.11) for a run line on the relief. In dark,
-  // the black run is seen through its light casing.
+  // the black run is seen through its casing.
   assert.deepEqual(CHECKS.levels, { AA: 4.5, AAA: 7, graphic: 3 });
   const AAA = [
     'banner distance / banner',
