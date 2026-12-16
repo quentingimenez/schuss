@@ -62,7 +62,7 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 22] = [
+const STAGES: [&str; 30] = [
     "fmt",
     "clippy",
     "doc",
@@ -85,6 +85,14 @@ const STAGES: [&str; 22] = [
     "design-tests",
     "design-dist",
     "design-audit",
+    "web-npm",
+    "web-format",
+    "web-lint",
+    "web-types",
+    "web-tests",
+    "web-build",
+    "web-e2e",
+    "web-audit",
 ];
 
 /// A directory of stand-ins for the programs `verify` and `no-std` start. Each one appends its
@@ -133,6 +141,18 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
             )
         } else if program == "rustc" {
             format!("echo '{}/toolchain'", dir.display())
+        } else if program == "npm" {
+            // The mutation of web/ says what it tested on its last line: by default, that there
+            // was nothing to mutate.
+            format!(
+                "echo 'output of npm'\n/bin/cat '{0}/npm.out' 2>/dev/null\n\
+                 if [ \"$*\" = '--prefix web run test:mutation' ]; then\n\
+                 /bin/cat '{0}/mutate-diff.out' 2>/dev/null || \
+                 echo 'mutate-diff: nothing to mutate, no line changed since 0123abc'\n\
+                 [ -f '{0}/mutate-diff.code' ] && exit \"$(/bin/cat '{0}/mutate-diff.code')\"\n\
+                 fi",
+                dir.display()
+            )
         } else if program == "cargo" {
             let metadata = codes
                 .iter()
@@ -260,13 +280,21 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "npm --prefix design test",
             "npm --prefix design run check",
             "node scripts/ci/npm-audit.mjs design",
+            "npm --prefix web ci --ignore-scripts",
+            "npm --prefix web run format:check",
+            "npm --prefix web run lint",
+            "npm --prefix web run typecheck",
+            "npm --prefix web test",
+            "npm --prefix web run build",
+            "npm --prefix web run e2e",
+            "node scripts/ci/npm-audit.mjs web",
         ])
     );
     // The pass of fuzz-check counts the fuzz workspaces, as `cargo xtask fuzz-check` does: a pass
     // without any says so.
     let line = "PASS fuzz-check (1 fuzz workspace)\n";
     let passed = verdicts("PASS").replace("PASS fuzz-check\n", line);
-    let expected = format!("{passed}verify: 22 passed, 0 failed\n");
+    let expected = format!("{passed}verify: 30 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -302,6 +330,14 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "npm --prefix design test",
             "npm --prefix design run check",
             "node scripts/ci/npm-audit.mjs design",
+            "npm --prefix web ci --ignore-scripts --offline",
+            "npm --prefix web run format:check",
+            "npm --prefix web run lint",
+            "npm --prefix web run typecheck",
+            "npm --prefix web test",
+            "npm --prefix web run build",
+            "npm --prefix web run e2e",
+            "node scripts/ci/npm-audit.mjs web",
         ])
     );
     assert_eq!(output.status.code(), Some(0));
@@ -315,7 +351,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 29, "{cwds}");
+    assert_eq!(cwds.lines().count(), 38, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -345,7 +381,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 22 failed ({})\n",
+        "{}verify: 0 passed, 30 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -353,7 +389,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(22));
+    assert_eq!(output.status.code(), Some(30));
 }
 
 #[cfg(unix)]
@@ -372,7 +408,7 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL commits (could not start git: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(22));
+    assert_eq!(output.status.code(), Some(30));
 }
 
 #[cfg(unix)]
@@ -382,26 +418,28 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[23..],
+        calls[31..],
         argvs(
             &[
                 &MUTATION_CALLS[..],
                 &[
                     "npm run test:mutation",
                     "npm --prefix design run test:mutation",
+                    "npm --prefix web run test:mutation",
                 ],
             ]
             .concat()
         )
     );
-    assert_eq!(calls.len(), 29, "{calls:?}");
+    assert_eq!(calls.len(), 38, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
             "PASS mutants (0 mutants tested)
 PASS gate-mutation
 PASS design-mutation
-verify: 25 passed, 0 failed
+PASS web-mutation (nothing to mutate)
+verify: 34 passed, 0 failed
 "
         ),
         "{stdout}"
@@ -419,12 +457,72 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     assert!(
         stdout.ends_with(
             "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\n\
-             verify: 11 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
+             PASS web-mutation (nothing to mutate)\n\
+             verify: 20 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
              audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
         ),
         "{stdout}"
     );
     assert_eq!(output.status.code(), Some(14));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_notes_how_many_mutants_stryker_tested_in_web() {
+    let dir = stand_ins("stand-ins-web-mutation-count", 0);
+    std::fs::write(
+        dir.join("mutate-diff.out"),
+        "mutate-diff: 35 mutants tested\n",
+    )
+    .unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with("PASS web-mutation (35 mutants tested)\nverify: 34 passed, 0 failed\n"),
+        "{stdout}"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("output of npm\nmutate-diff: 35 mutants tested\n"),
+        "{stderr}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_fails_the_mutation_of_web_when_it_does_not_say_what_it_tested() {
+    let dir = stand_ins("stand-ins-web-mutation-silent", 0);
+    std::fs::write(dir.join("mutate-diff.out"), "Stryker done\n").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with(
+            "FAIL web-mutation (it did not say what it tested)\n\
+             verify: 33 passed, 1 failed (web-mutation)\n"
+        ),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_fails_the_mutation_of_web_when_stryker_fails() {
+    let dir = stand_ins("stand-ins-web-mutation-failed", 0);
+    std::fs::write(
+        dir.join("mutate-diff.out"),
+        "mutate-diff: stryker failed: exit code 1\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("mutate-diff.code"), "1").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with("FAIL web-mutation\nverify: 33 passed, 1 failed (web-mutation)\n"),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(1));
 }
 
 #[cfg(unix)]
@@ -435,7 +533,7 @@ fn verify_mutants_offline_keeps_cargo_mutants_offline() {
     assert!(calls(&dir).contains(
         &argvs(&[
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-             --cargo-arg=--locked --cargo-arg=--offline"
+             --copy-vcs=true --cargo-arg=--locked --cargo-arg=--offline"
         ])[0]
     ));
     assert_eq!(output.status.code(), Some(0));
@@ -495,7 +593,7 @@ const MUTATION_CALLS: [&str; 4] = [
     "git diff --no-color --no-ext-diff --no-relative --src-prefix=a/ --dst-prefix=b/ \
      --output=target/mutants.diff 0123abc -- *.rs",
     "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-     --cargo-arg=--locked",
+     --copy-vcs=true --cargo-arg=--locked",
 ];
 
 #[cfg(unix)]
@@ -526,7 +624,7 @@ fn mutants_offline_keeps_cargo_mutants_offline() {
         calls(&dir).last(),
         argvs(&[
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-             --cargo-arg=--locked --cargo-arg=--offline"
+             --copy-vcs=true --cargo-arg=--locked --cargo-arg=--offline"
         ])
         .first()
     );

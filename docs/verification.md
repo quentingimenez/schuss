@@ -1,13 +1,14 @@
 # Vérification : le pipeline de LiveChat, appliqué à Schuss
 
-> **État : en place pour Rust, les scripts du dépôt et le design.** `cargo xtask verify` et la CI
-> existent pour les crates Rust (le cœur et le pipeline, des squelettes pour l'instant), les
-> scripts du dépôt, les workflows et le couloir design (jetons et contraste) ; `--mutants` mute
-> le diff Rust, les scripts de `scripts/ci/` et le JavaScript de `design/`, et la CI mute le
-> diff Rust de chaque PR.
-> Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Le web,
-> Android et iOS arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape n'existe pas, rien
-> de ce qu'elle couvrirait ne peut être présenté comme vérifié.
+> **État : en place pour Rust, les scripts du dépôt, le design et le web.** `cargo xtask verify`
+> et la CI existent pour les crates Rust (le cœur et le pipeline, des squelettes pour
+> l'instant), les scripts du dépôt, les workflows, le couloir design (jetons et contraste) et
+> le couloir web (une coquille : format, lint, types, Vitest, build, Playwright avec axe) ;
+> `--mutants` mute le diff Rust, les scripts de `scripts/ci/`, le JavaScript de `design/` et
+> les lignes changées de `web/`, et la CI mute le diff Rust de chaque PR.
+> Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Android
+> et iOS arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape n'existe pas, rien de ce
+> qu'elle couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
@@ -103,8 +104,12 @@ Comme dans LiveChat :
 - `--mutants` ajoute, après la batterie, l'étape `mutants` : cargo-mutants sur les lignes `.rs`
   changées depuis la base commune de `HEAD` et de la base du diff (plus bas), puis
   `gate-mutation` (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate,
-  l'audit npm et le garde-fou des fixtures dorées), et `design-mutation`
-  (`npm --prefix design run test:mutation`, Stryker sur tout le JavaScript de `design/`). Un
+  l'audit npm et le garde-fou des fixtures dorées), `design-mutation`
+  (`npm --prefix design run test:mutation`, Stryker sur tout le JavaScript de `design/`) et
+  `web-mutation` (`npm --prefix web run test:mutation`, Stryker sur les lignes de `web/src` et
+  des scripts de `web/scripts` changées depuis la même base ; sa ligne donne le nombre de mutants
+  testés, `PASS web-mutation (35 mutants tested)`, ou `(nothing to mutate)` sans ligne
+  changée, et une fin qui ne dit ni l'un ni l'autre échoue). Un
   fichier `.rs` non suivi par Git échappe à `git diff` : l'étape échoue alors en le nommant,
   d'où le `git add -N .` d'avant.
 - La ligne de l'étape `mutants` donne le nombre de mutants testés, lu dans le résumé de
@@ -159,13 +164,20 @@ Les étapes en place :
 | repo-tests | `npm run test:repo` | `repo.yml` |
 | actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
 | npm-audit | `node scripts/ci/npm-audit.mjs` : `npm audit --json --include=dev --offline=false --registry=https://registry.npmjs.org/`, puis la liste d'exceptions | `repo.yml` |
-| mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features --cargo-arg=--locked` | `rust.yml` (`cargo xtask mutants`) |
+| mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features --copy-vcs=true --cargo-arg=--locked` (la copie garde `.git`, que des tests de `xtask` lisent) | `rust.yml` (`cargo xtask mutants`) |
 | gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |
 | design-npm | `npm --prefix design ci --ignore-scripts` : le lockfile du couloir design | `design.yml` |
 | design-tests | `npm --prefix design test` : le contraste WCAG de chaque paire de `design/checks.json` dans les quatre palettes (Givre et Poudreuse, en clair et en sombre), l'écart CIEDE2000 entre l'accent et chaque piste en vision normale et en daltonisme simulé (Machado 2009), la génération des jetons ([décision 0010](decisions/0010-couloir-design.md)) | `design.yml` |
 | design-dist | `npm --prefix design run check` : `design/dist/` est, octet pour octet, ce qu'écrit la génération, sans l'écraser | `design.yml` |
 | design-audit | `node scripts/ci/npm-audit.mjs design` : l'audit de `npm-audit` sur `design/package-lock.json` | `design.yml` |
 | design-mutation (`--mutants`) | `npm --prefix design run test:mutation` | `design.yml`, sur une PR |
+| web-npm | `npm --prefix web ci --ignore-scripts` : le lockfile du couloir web | `web.yml` |
+| web-format, web-lint, web-types | `npm --prefix web run format:check` (Prettier), `run lint` (ESLint avec les types, 0 avertissement), `run typecheck` (`tsc`) | `web.yml` |
+| web-tests | `npm --prefix web test` : Vitest, sous jsdom, avec fast-check ([décision 0011](decisions/0011-couloir-web.md)) | `web.yml` |
+| web-build | `npm --prefix web run build` : `vite build` | `web.yml` |
+| web-e2e | `npm --prefix web run e2e` : `web/scripts/e2e.mjs` construit l'app (un build raté arrête l'étape), puis Playwright la teste, servie par `vite preview` sur un port libre de 127.0.0.1 propre à chaque lancement, sur ordinateur et sur mobile, en clair et en sombre, avec axe | `web.yml` |
+| web-audit | `node scripts/ci/npm-audit.mjs web` : l'audit de `npm-audit` sur `web/package-lock.json` | `web.yml` |
+| web-mutation (`--mutants`) | `npm --prefix web run test:mutation` | `web.yml`, sur une PR |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et
 n'admet que des listes fermées, à chaque niveau :
@@ -175,14 +187,18 @@ n'admet que des listes fermées, à chaque niveau :
 - une seule condition de pas, `github.event_name == 'pull_request'`. Le contrôle des commits en
   a besoin, comme la mutation du diff : sur `main`, il n'y a ni plage de commits ni diff, et
   `verify` a toujours les deux. Le test l'admet sur n'importe quel pas. Le job `rust mutants` la
-  met sur chacun de ses pas : sur `main`, il n'installe ni ne lance rien, et un test le vérifie ;
-- quatre actions (checkout, setup-node, install-action, rust-cache), épinglées par commit, chacune
-  avec une liste fermée d'entrées. Les valeurs qui touchent une commande sont fixées : un `tool`
-  nomme une variable `CARGO_*` de la liste, et `ci_pins` compare ces versions et celle de Node
-  au Dockerfile ;
+  met sur chacun de ses pas : sur `main`, il n'installe ni ne lance rien, et un test le vérifie.
+  Une seule autre, `failure()`, et sur `upload-artifact` seulement : il garde le rapport d'un
+  run rouge, après le verdict ;
+- cinq actions (checkout, setup-node, install-action, rust-cache, upload-artifact), épinglées par
+  commit, chacune avec une liste fermée d'entrées. Les valeurs qui touchent une commande sont
+  fixées : un `tool` nomme une variable `CARGO_*` de la liste, `cache-dependency-path` le
+  lockfile d'un couloir, et `ci_pins` compare ces versions et celle de Node au Dockerfile ;
 - un seul bloc `run:` multiligne, l'installation d'actionlint et de shellcheck, au texte exact ;
-- une seule commande d'une ligne hors des étapes : `rustup target add`, avec des cibles des apps
-  (`xtask/src/no_std.rs`) seulement.
+- deux commandes d'une ligne hors des étapes : `rustup target add`, avec des cibles des apps
+  (`xtask/src/no_std.rs`) seulement, et l'installation du navigateur de Playwright, mot pour mot
+  (`PLAYWRIGHT_INSTALL`) : elle installe des paquets système, et l'image Coder a le même
+  navigateur, à la version de `@playwright/test` du lockfile (`ci_pins`).
 
 Chaque commande d'une ligne, mot pour mot, est une étape, et chaque étape est une commande d'un
 workflow, dans le même ordre. Un nouveau workflow doit être rejoué ou exclu avec sa raison.
@@ -193,27 +209,26 @@ workflow, dans le même ordre. Un nouveau workflow doit être rejoué ou exclu a
 dépendance, dès le niveau modéré pour npm. Une alerte se corrige d'abord : mise à jour, ou
 `overrides` dans `package.json`, limité au paquet qui tire la version touchée. Un override
 garde un test qui échoue dès que sa raison change (`scripts/tests/dependencies.test.mjs`, et
-`design/tests/dependencies.test.mjs` pour le lockfile de design) : il part quand le paquet
-demande enfin une version saine.
+`design/tests/dependencies.test.mjs` et `web/tests/dependencies.test.ts` pour les lockfiles de
+ces couloirs) : il part quand le paquet demande enfin une version saine.
 
 Quand aucune version corrigée n'existe, l'alerte entre dans la liste d'exceptions, avec sa
 raison : ce qui est touché, pourquoi le risque est acceptable ici, et ce qu'on attend pour la
 retirer.
 - Rust : `deny.toml` et `.cargo/audit.toml`, avec la même raison dans les deux.
 - npm : `scripts/ci/npm-audit-allow.json` (identifiant GHSA → raison), et
-  `npm-audit-allow-<couloir>.json` pour le lockfile d'un couloir (`design`). Une exception sans
-  raison, ou que npm ne signale plus, fait échouer l'audit : la liste ne garde que ce qui
-  sert.
+  `npm-audit-allow-<couloir>.json` pour le lockfile d'un couloir (`design`, `web`). Une
+  exception sans raison, ou que npm ne signale plus, fait échouer l'audit : la liste ne garde
+  que ce qui sert.
 
 Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 
 | Étape | Ce qu'elle lance |
 |---|---|
-| web | types, Vitest, build |
 | android | `./gradlew verify` : ktlint, Android Lint, tests unitaires, build debug |
 | schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
 | generated | les textes générés sont à jour ; les liaisons et les jetons le sont déjà (`bindings`, `design-dist`) |
-| mutants des couloirs (`--mutants`) | Pitest (Android), Stryker (web), en tuer ou justifier |
+| mutants des couloirs (`--mutants`) | Pitest (Android), en tuer ou justifier |
 
 ## La table : phase → technique → commande → contrôle
 

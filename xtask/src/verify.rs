@@ -5,8 +5,11 @@
 //!
 //! `--mutants` adds, after the battery, the mutation testing of the diff: cargo-mutants on the
 //! `.rs` lines changed since the merge base of `HEAD` and [`upstream`], then Stryker on the
-//! gate scripts, as the `gate mutation` workflow runs it. The verdict line of the Rust step
+//! gate scripts, as the `gate mutation` workflow runs it, on design/, and on the changed lines of
+//! web/. The verdict line of the Rust step
 //! notes how many mutants cargo-mutants tested: a pass without mutants shows `0 mutants tested`.
+//! The one of `web-mutation` notes how many mutants Stryker tested, or `nothing to mutate`, from
+//! the last line of `web/scripts/mutate-diff.mjs`.
 //!
 //! Every stage runs a command line of a workflow verbatim. The Rust mutation step is the one
 //! exception: `rust.yml` runs it through `cargo xtask mutants` ([`MUTANTS_CI`]), the same code.
@@ -50,6 +53,8 @@ pub enum Workflow {
     Ffi,
     /// `.github/workflows/design.yml`.
     Design,
+    /// `.github/workflows/web.yml`.
+    Web,
 }
 
 /// A stage of the battery: one command line of a workflow.
@@ -258,6 +263,57 @@ pub const STAGES: &[Stage] = &[
         command: &["node", "scripts/ci/npm-audit.mjs", "design"],
         offline: None,
     },
+    // The web lane, from the root as well. Its end-to-end tests need the build of the stage before,
+    // and the browser of Playwright, which the image has ([`PLAYWRIGHT_INSTALL`]).
+    Stage {
+        name: "web-npm",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "ci", "--ignore-scripts"],
+        offline: Some((5, "--offline")),
+    },
+    Stage {
+        name: "web-format",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "format:check"],
+        offline: None,
+    },
+    Stage {
+        name: "web-lint",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "lint"],
+        offline: None,
+    },
+    Stage {
+        name: "web-types",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "typecheck"],
+        offline: None,
+    },
+    Stage {
+        name: "web-tests",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "test"],
+        offline: None,
+    },
+    Stage {
+        name: "web-build",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "build"],
+        offline: None,
+    },
+    Stage {
+        name: "web-e2e",
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "e2e"],
+        offline: None,
+    },
+    // As npm-audit: without the network, the stage fails.
+    Stage {
+        name: "web-audit",
+        workflow: Workflow::Web,
+        command: &["node", "scripts/ci/npm-audit.mjs", "web"],
+        offline: None,
+    },
 ];
 
 /// The command lines that build the static library of the ffi crate for iOS, which Xcode links.
@@ -288,6 +344,23 @@ const IOS: [&[&str]; 2] = [
     ],
 ];
 
+/// The line of `web.yml` that installs the browser of the end-to-end tests: Chromium's headless
+/// shell of the `@playwright/test` of `web/package-lock.json`, with its system libraries. No stage
+/// replays it: it installs system packages (apt, as root), and the Coder image has the same browser,
+/// which `xtask/tests/ci_pins.rs` checks.
+pub const PLAYWRIGHT_INSTALL: &[&str] = &[
+    "npm",
+    "--prefix",
+    "web",
+    "exec",
+    "--",
+    "playwright",
+    "install",
+    "--with-deps",
+    "--only-shell",
+    "chromium",
+];
+
 /// The stages that `--mutants` adds, after its Rust mutation step, `mutants`.
 pub const MUTATION_STAGES: &[Stage] = &[
     Stage {
@@ -302,10 +375,20 @@ pub const MUTATION_STAGES: &[Stage] = &[
         command: &["npm", "--prefix", "design", "run", "test:mutation"],
         offline: None,
     },
+    // The changed lines of web/, from the merge base with the upstream of `run_mutants`.
+    Stage {
+        name: WEB_MUTATION,
+        workflow: Workflow::Web,
+        command: &["npm", "--prefix", "web", "run", "test:mutation"],
+        offline: None,
+    },
 ];
 
 /// Name of the Rust mutation step of `--mutants`.
 const MUTANTS_NAME: &str = "mutants";
+
+/// Name of the mutation stage of web/, whose pass notes what `web/scripts/mutate-diff.mjs` says.
+const WEB_MUTATION: &str = "web-mutation";
 
 /// The command line of the CI job that runs the Rust mutation step: `cargo xtask mutants`, the
 /// same code as the step of `--mutants`.
@@ -365,6 +448,9 @@ impl Step {
     fn run(self, offline: bool) -> Verdict {
         let root = root();
         match self {
+            Step::Stage(stage) if stage.name == WEB_MUTATION => {
+                run_noted(root, &stage.argv(offline), mutate_diff_note)
+            }
             Step::Stage(stage) => match run_command(root, &stage.argv(offline)) {
                 Verdict::Pass(None) if stage.name == crate::fuzz::CHECK => {
                     crate::fuzz::stage_passed(&crate::fuzz::search_root())
@@ -437,6 +523,8 @@ pub fn mutants_command(offline: bool) -> Vec<&'static str> {
         "--test-tool",
         "nextest",
         "--all-features",
+        // The copy keeps .git: tests of xtask list the files of the repository with git.
+        "--copy-vcs=true",
         "--cargo-arg=--locked",
     ];
     if offline {
@@ -615,13 +703,12 @@ pub fn upstream() -> String {
     }
 }
 
-/// Runs the cargo-mutants command line `argv` in `dir`, its stdout copied to stderr line by
-/// line, like the output of [`run_command`]. A pass notes how many mutants it tested, from its
-/// summary line; without one, as on a diff without mutants, the note says 0. A pass that
-/// announced mutants (`Found 2 mutants to test`) but printed no summary fails.
-fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
+/// Runs the command line `argv` in `dir`, its stdout copied to stderr line by line, like the output
+/// of [`run_command`], and each line given to `line`. Whether the command passed, or a verdict when
+/// it could not start.
+fn run_streamed(dir: &Path, argv: &[&str], mut line: impl FnMut(&str)) -> Result<bool, Verdict> {
     let Some((program, arguments)) = argv.split_first() else {
-        return Verdict::Fail(Some("empty command".to_owned()));
+        return Err(Verdict::Fail(Some("empty command".to_owned())));
     };
     let child = Command::new(program)
         .current_dir(dir)
@@ -630,21 +717,36 @@ fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
         .spawn();
     let mut child = match child {
         Ok(child) => child,
-        Err(error) => return Verdict::Fail(Some(format!("could not start {program}: {error}"))),
+        Err(error) => {
+            return Err(Verdict::Fail(Some(format!(
+                "could not start {program}: {error}"
+            ))));
+        }
     };
-    let mut tested = None;
-    let mut found = 0;
     if let Some(stdout) = child.stdout.take() {
-        for line in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
-            let line = String::from_utf8_lossy(&line);
-            // A broken stderr must not stop cargo-mutants: the verdict still comes.
-            let _ = writeln!(std::io::stderr(), "{line}");
-            tested = mutants_tested(&line).or(tested);
-            found = mutants_found(&line).unwrap_or(found);
+        for read in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+            let read = String::from_utf8_lossy(&read);
+            // A broken stderr must not stop the command: the verdict still comes.
+            let _ = writeln!(std::io::stderr(), "{read}");
+            line(&read);
         }
     }
-    match child.wait() {
-        Ok(status) if status.success() => match tested {
+    Ok(child.wait().is_ok_and(|status| status.success()))
+}
+
+/// Runs the cargo-mutants command line `argv` in `dir`, as [`run_streamed`] does. A pass notes how
+/// many mutants it tested, from its summary line; without one, as on a diff without mutants, the
+/// note says 0. A pass that announced mutants (`Found 2 mutants to test`) but printed no summary
+/// fails.
+fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
+    let mut tested = None;
+    let mut found = 0;
+    let passed = run_streamed(dir, argv, |line| {
+        tested = mutants_tested(line).or(tested.take());
+        found = mutants_found(line).unwrap_or(found);
+    });
+    match passed {
+        Ok(true) => match tested {
             Some(tested) => Verdict::Pass(Some(tested)),
             // A summary that changed with a new cargo-mutants must not read as a pass without
             // mutants.
@@ -653,8 +755,34 @@ fn run_cargo_mutants(dir: &Path, argv: &[&str]) -> Verdict {
             ))),
             None => Verdict::Pass(Some("0 mutants tested".to_owned())),
         },
-        _ => Verdict::Fail(None),
+        Ok(false) => Verdict::Fail(None),
+        Err(verdict) => verdict,
     }
+}
+
+/// Runs the command line `argv` in `dir`, as [`run_streamed`] does. A pass notes the last note
+/// that `note` reads in a line of its stdout, and fails without one: it must say what it did.
+fn run_noted(dir: &Path, argv: &[&str], note: fn(&str) -> Option<String>) -> Verdict {
+    let mut noted = None;
+    match run_streamed(dir, argv, |line| noted = note(line).or(noted.take())) {
+        Ok(true) => noted.map_or_else(
+            || Verdict::Fail(Some("it did not say what it tested".to_owned())),
+            |noted| Verdict::Pass(Some(noted)),
+        ),
+        Ok(false) => Verdict::Fail(None),
+        Err(verdict) => verdict,
+    }
+}
+
+/// The note of the last line of `web/scripts/mutate-diff.mjs`: `35 mutants tested` for
+/// `mutate-diff: 35 mutants tested`, `nothing to mutate` for `mutate-diff: nothing to mutate, no
+/// line changed since …`; `None` for any other line.
+fn mutate_diff_note(line: &str) -> Option<String> {
+    let said = line.strip_prefix("mutate-diff: ")?;
+    if said.starts_with("nothing to mutate") {
+        return Some("nothing to mutate".to_owned());
+    }
+    mutants_tested(said)
 }
 
 /// The count of the line where cargo-mutants announces its mutants: 2 for
@@ -718,9 +846,10 @@ mod tests {
     use std::process::Command;
 
     use super::{
-        COMMITS, METADATA, MUTANTS_CI, MUTATION_STAGES, Options, STAGES, Verdict, Workflow,
-        commits_command, drive, git_output, mutants_command, mutants_found, mutants_tested, root,
-        run_cargo_mutants, run_command, run_commits, stage_names, target_directory, verdict_line,
+        COMMITS, METADATA, MUTANTS_CI, MUTATION_STAGES, Options, PLAYWRIGHT_INSTALL, STAGES,
+        Verdict, Workflow, commits_command, drive, git_output, mutants_command, mutants_found,
+        mutants_tested, mutate_diff_note, root, run_cargo_mutants, run_command, run_commits,
+        stage_names, target_directory, verdict_line,
     };
     use crate::workflow::{self, Step};
 
@@ -729,14 +858,16 @@ mod tests {
     const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
     const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
     const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
+    const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
 
     /// The workflows that `verify` replays, by file name: each one runs only its own stages.
-    const REPLAYED: [(&str, Workflow); 5] = [
+    const REPLAYED: [(&str, Workflow); 6] = [
         ("design.yml", Workflow::Design),
         ("ffi.yml", Workflow::Ffi),
         ("gate-mutation.yml", Workflow::GateMutation),
         ("repo.yml", Workflow::Repo),
         ("rust.yml", Workflow::Rust),
+        ("web.yml", Workflow::Web),
     ];
 
     /// The workflows that `verify` does not replay, and why.
@@ -758,8 +889,9 @@ mod tests {
     const PULL_REQUEST_KEYS: [&str; 2] = ["types", "paths"];
 
     /// The actions a replayed workflow may use, pinned by commit, and the inputs each may take.
-    /// Each one only sets up a tool or a cache: none can change a command.
-    const ACTIONS: [(&str, &[&str]); 4] = [
+    /// Each one sets up a tool or a cache, or keeps a report of a failed run: none can change a
+    /// command.
+    const ACTIONS: [(&str, &[&str]); 5] = [
         ("actions/checkout", &["persist-credentials", "fetch-depth"]),
         (
             "actions/setup-node",
@@ -767,6 +899,10 @@ mod tests {
         ),
         ("taiki-e/install-action", &["tool"]),
         ("Swatinem/rust-cache", &["save-if"]),
+        (
+            "actions/upload-artifact",
+            &["name", "path", "if-no-files-found", "retention-days"],
+        ),
     ];
 
     /// The environment the workflows may set, and why none of it changes a verdict: tool pins
@@ -790,6 +926,11 @@ mod tests {
     /// The only condition a step may have: the commit check and the mutation of the diff need the
     /// range of a PR, and `verify` always has one.
     const ALLOWED_IF: &str = "github.event_name == 'pull_request'";
+
+    /// The condition of a step that keeps the report of a failed run, which every upload has: it
+    /// runs after a verdict, and cannot change one.
+    const UPLOAD_IF: &str = "failure()";
+    const UPLOAD: &str = "actions/upload-artifact@";
 
     /// The multi-line runs, by workflow and step name, with their exact text: each one installs
     /// a tool, whose versions and checksums `ci_pins` compares with the Dockerfile.
@@ -817,6 +958,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             Workflow::GateMutation => GATE_MUTATION_YML,
             Workflow::Ffi => FFI_YML,
             Workflow::Design => DESIGN_YML,
+            Workflow::Web => WEB_YML,
         }
     }
 
@@ -864,7 +1006,12 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         assert_eq!(with_mutants[..battery.len()], battery[..]);
         assert_eq!(
             with_mutants[battery.len()..],
-            ["mutants", "gate-mutation", "design-mutation"]
+            [
+                "mutants",
+                "gate-mutation",
+                "design-mutation",
+                "web-mutation"
+            ]
         );
     }
 
@@ -873,12 +1020,12 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         assert_eq!(
             mutants_command(false).join(" "),
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-             --cargo-arg=--locked"
+             --copy-vcs=true --cargo-arg=--locked"
         );
         assert_eq!(
             mutants_command(true).join(" "),
             "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
-             --cargo-arg=--locked --cargo-arg=--offline"
+             --copy-vcs=true --cargo-arg=--locked --cargo-arg=--offline"
         );
     }
 
@@ -924,6 +1071,28 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     }
 
     #[test]
+    fn mutate_diff_note_reads_the_last_line_of_the_mutation_of_web() {
+        assert_eq!(
+            mutate_diff_note("mutate-diff: 35 mutants tested"),
+            Some("35 mutants tested".to_owned())
+        );
+        assert_eq!(
+            mutate_diff_note("mutate-diff: nothing to mutate, no line changed since 0123abc"),
+            Some("nothing to mutate".to_owned())
+        );
+        for line in [
+            "35 mutants tested",
+            "nothing to mutate",
+            "mutate-diff: stryker failed: exit code 1",
+            "mutate-diff: no report of Stryker: ENOENT",
+            "> node scripts/mutate-diff.mjs",
+            "",
+        ] {
+            assert_eq!(mutate_diff_note(line), None, "{line:?}");
+        }
+    }
+
+    #[test]
     fn the_battery_runs_the_ci_stages_in_order() {
         assert_eq!(
             stage_names(Options::default()),
@@ -949,7 +1118,15 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "design-npm",
                 "design-tests",
                 "design-dist",
-                "design-audit"
+                "design-audit",
+                "web-npm",
+                "web-format",
+                "web-lint",
+                "web-types",
+                "web-tests",
+                "web-build",
+                "web-e2e",
+                "web-audit"
             ]
         );
     }
@@ -994,11 +1171,13 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             .lines()
             .filter(|path| !path.split('/').any(|part| part == "node_modules"))
             .collect();
-        assert!(
-            lockfiles.contains(&"package-lock.json")
-                && lockfiles.contains(&"design/package-lock.json"),
-            "{lockfiles:?}"
-        );
+        for lane in [
+            "package-lock.json",
+            "design/package-lock.json",
+            "web/package-lock.json",
+        ] {
+            assert!(lockfiles.contains(&lane), "{lane} is not in {lockfiles:?}");
+        }
         for lockfile in lockfiles {
             let mut audit = vec!["node", "scripts/ci/npm-audit.mjs"];
             if let Some(dir) = lockfile.strip_suffix("/package-lock.json") {
@@ -1053,6 +1232,48 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         }
     }
 
+    /// The single-line run that installs the browser of the end-to-end tests of web/, exactly
+    /// [`PLAYWRIGHT_INSTALL`]: the Playwright of the lockfile, Chromium's headless shell. `verify`
+    /// does not replay it, and `ci_pins` compares its version with the Dockerfile.
+    fn installs_browser(line: &[String]) -> bool {
+        line == words(PLAYWRIGHT_INSTALL)
+    }
+
+    /// The single-line runs of `workflow` that no stage replays: the targets of the apps, and in
+    /// web.yml only, the browser of its end-to-end tests.
+    fn exempt(workflow: Workflow, line: &[String]) -> bool {
+        installs_targets(line) || (workflow == Workflow::Web && installs_browser(line))
+    }
+
+    #[test]
+    fn a_browser_install_is_the_one_of_the_lockfile_only() {
+        let line = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+        assert!(installs_browser(&line(
+            "npm --prefix web exec -- playwright install --with-deps --only-shell chromium"
+        )));
+        let install = words(PLAYWRIGHT_INSTALL);
+        assert!(exempt(Workflow::Web, &install));
+        for workflow in [
+            Workflow::Design,
+            Workflow::Ffi,
+            Workflow::GateMutation,
+            Workflow::Repo,
+            Workflow::Rust,
+        ] {
+            assert!(!exempt(workflow, &install), "{workflow:?}");
+        }
+        for other in [
+            "npx playwright install --with-deps --only-shell chromium",
+            "npx playwright@1.66.0 install --with-deps --only-shell chromium",
+            "npm --prefix web exec -- playwright install --with-deps --only-shell chromium firefox",
+            "npm --prefix web exec -- playwright install --with-deps chromium",
+            "npm --prefix web exec -- playwright test",
+            "npm --prefix design exec -- playwright install --with-deps --only-shell chromium",
+        ] {
+            assert!(!installs_browser(&line(other)), "{other}");
+        }
+    }
+
     #[test]
     fn a_target_install_names_targets_of_the_apps_only() {
         let line = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
@@ -1094,7 +1315,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             }
             for line in commands(workflow_text(workflow)) {
                 assert!(
-                    replayed.contains(&line) || installs_targets(&line),
+                    replayed.contains(&line) || exempt(workflow, &line),
                     "{name} runs {line:?}, which no stage of its own replays"
                 );
             }
@@ -1176,8 +1397,21 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     fn check_step(workflow: &str, step: &Step) {
         only(workflow, "a step", &step.keys, &STEP_KEYS);
         only(workflow, "a step", &step.env, &ALLOWED_ENV);
-        if let Some(condition) = &step.condition {
-            assert_eq!(condition, ALLOWED_IF, "{workflow}: {step:?}");
+        let upload = step
+            .uses
+            .as_deref()
+            .is_some_and(|uses| uses.starts_with(UPLOAD));
+        if upload {
+            assert_eq!(
+                step.condition.as_deref(),
+                Some(UPLOAD_IF),
+                "{workflow}: an upload runs if {UPLOAD_IF} only: {step:?}"
+            );
+        } else if let Some(condition) = &step.condition {
+            assert_eq!(
+                condition, ALLOWED_IF,
+                "{workflow}: a step runs if {ALLOWED_IF} only: {step:?}"
+            );
         }
         match (&step.uses, &step.run) {
             (Some(uses), None) => check_action(workflow, uses, step),
@@ -1216,18 +1450,21 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 inputs.contains(&input.as_str()),
                 "{workflow}: {action} with {input}"
             );
-            let fixed = match input.as_str() {
-                "persist-credentials" => Some("false"),
-                "fetch-depth" => Some("0"),
-                "cache" => Some("npm"),
-                // The lockfile that keys the cache of the design lane.
-                "cache-dependency-path" => Some("design/package-lock.json"),
-                "save-if" => Some("${{ github.ref == 'refs/heads/main' }}"),
-                _ => None,
+            let fixed: &[&str] = match input.as_str() {
+                "persist-credentials" => &["false"],
+                "fetch-depth" => &["0"],
+                "cache" => &["npm"],
+                // The lockfile that keys the cache of a lane.
+                "cache-dependency-path" => &["design/package-lock.json", "web/package-lock.json"],
+                // The report of the end-to-end tests of web/, and nothing else of the runner.
+                "path" => &["web/playwright-report/"],
+                "save-if" => &["${{ github.ref == 'refs/heads/main' }}"],
+                _ => &[],
             };
-            if let Some(fixed) = fixed {
-                assert_eq!(value, fixed, "{workflow}: {action} with {input}");
-            }
+            assert!(
+                fixed.is_empty() || fixed.contains(&value.as_str()),
+                "{workflow}: {action} with {input}: {value}"
+            );
             if input == "tool" {
                 // A pin of the workflow's env, which ci_pins compares with the Dockerfile.
                 let name = value
@@ -1313,15 +1550,58 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "a multi-line run that is not a known install",
             ),
             (job("name: x"), "a step needs one of uses and run"),
+            (
+                job("run: x\n        if: failure()"),
+                "github.event_name == 'pull_request'",
+            ),
         ];
+        refuse(&cases);
+    }
+
+    /// Checks that the drift tests refuse each workflow of `cases` with a message that contains
+    /// its expected text.
+    fn refuse(cases: &[(String, &str)]) {
         for (text, expected) in cases {
-            let read = workflow::read(&text).unwrap();
+            let read = workflow::read(text).unwrap();
             let message = std::panic::catch_unwind(|| check_workflow("repo.yml", &read))
                 .err()
                 .and_then(|payload| payload.downcast::<String>().ok())
                 .map_or_else(String::new, |message| *message);
             assert!(message.contains(expected), "{text}: {message:?}");
         }
+    }
+
+    #[test]
+    fn the_drift_tests_refuse_an_upload_that_could_change_a_verdict_or_leak_the_runner() {
+        let job = |step: &str| format!("jobs:\n  a:\n    steps:\n      - {step}\n");
+        let commit = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+        let cases = [
+            (
+                job(&format!(
+                    "uses: actions/upload-artifact@{commit}\n        if: always()"
+                )),
+                "an upload runs if failure() only",
+            ),
+            (
+                job(&format!("uses: actions/upload-artifact@{commit}")),
+                "an upload runs if failure() only",
+            ),
+            (
+                job(&format!(
+                    "uses: actions/upload-artifact@{commit}\n        if: failure()\n        \
+                     with:\n          overwrite: true"
+                )),
+                "actions/upload-artifact with overwrite",
+            ),
+            (
+                job(&format!(
+                    "uses: actions/upload-artifact@{commit}\n        if: failure()\n        \
+                     with:\n          path: ."
+                )),
+                "actions/upload-artifact with path: .",
+            ),
+        ];
+        refuse(&cases);
     }
 
     #[test]
@@ -1405,6 +1685,17 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                     "design-audit",
                     "node scripts/ci/npm-audit.mjs design".to_owned()
                 ),
+                (
+                    "web-npm",
+                    "npm --prefix web ci --ignore-scripts --offline".to_owned()
+                ),
+                ("web-format", "npm --prefix web run format:check".to_owned()),
+                ("web-lint", "npm --prefix web run lint".to_owned()),
+                ("web-types", "npm --prefix web run typecheck".to_owned()),
+                ("web-tests", "npm --prefix web test".to_owned()),
+                ("web-build", "npm --prefix web run build".to_owned()),
+                ("web-e2e", "npm --prefix web run e2e".to_owned()),
+                ("web-audit", "node scripts/ci/npm-audit.mjs web".to_owned()),
             ]
         );
     }

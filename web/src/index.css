@@ -1,0 +1,36 @@
+/* Tailwind reads its classes in src/ only: the strings of tests/ and scripts/ are no classes of
+   the app. */
+@import 'tailwindcss' source(none);
+@source '.';
+/* The identity, as the design lane generates it: four palettes on the root element. */
+@import '../../design/dist/schuss-theme.css';
+
+/* Tailwind knows the colours of the theme only: no palette of its own, so that a view cannot
+   write a colour that the identity does not have. No shadow either: those of Tailwind carry
+   their own black, and the identity has none. */
+@theme inline {
+  --color-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+  --color-bg: var(--schuss-bg);
+  --color-card: var(--schuss-card);
+  --color-text: var(--schuss-text);
+  --color-text2: var(--schuss-text2);
+  --color-line: var(--schuss-line);
+  --color-accent: var(--schuss-accent);
+  --color-on-accent: var(--schuss-on-accent);
+  --color-pill: var(--schuss-pill);
+  --color-on-pill: var(--schuss-on-pill);
+  --color-run-green: var(--schuss-run-green);
+  --color-run-blue: var(--schuss-run-blue);
+  --color-run-red: var(--schuss-run-red);
+  --color-run-black: var(--schuss-run-black);
+  --color-sos: var(--schuss-sos-bg);
+  --color-on-sos: var(--schuss-sos-text);
+  --color-banner: var(--schuss-banner-bg);
+  --color-on-banner: var(--schuss-banner-text);
+  --font-sans: var(--schuss-font-text), system-ui, sans-serif;
+  --font-mono: var(--schuss-font-digits), ui-monospace, monospace;
+}
