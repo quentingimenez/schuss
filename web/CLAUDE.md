@@ -10,9 +10,18 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
   `package-lock.json`, en versions exactes.
 - `src/lib/` : la logique, sans React. `theme.ts` choisit l'apparence (Givre ou Poudreuse, clair
   ou sombre) depuis la préférence enregistrée et l'appareil ; `strings.ts` donne chaque texte par
-  sa clé ; `page.ts` trouve la racine de `index.html`.
-- `src/` : les vues, sans logique. `App.tsx` (la coquille), `main.tsx` (le démarrage),
-  `index.css` (le thème de `design/dist` et Tailwind). `src/tsconfig.json` n'a que le DOM.
+  sa clé ; `page.ts` trouve la racine de `index.html` ; `map.ts` montre la carte (MapLibre GL JS 6,
+  qui demande WebGL 2) dans la palette de la page, ou dit qu'elle ne peut pas la montrer ;
+  `maplibre.ts` charge MapLibre à part, seulement une fois la sonde de WebGL 2 passée ; `pwa.ts`
+  fait le manifeste, l'icône provisoire et la barre du navigateur, et inscrit le service worker ;
+  `offline.ts` est ce service worker, qui garde la coquille, et calcule sa version et sa liste.
+- `src/` : les vues, sans logique. `App.tsx` (la coquille), `main.tsx` (le démarrage), `sw.ts`
+  (le service worker, que `vite.config.ts` construit en `/sw.js` avec la liste de la coquille),
+  `index.css` (le thème de `design/dist`, Tailwind, et la mise en page dont MapLibre a besoin :
+  sa feuille de style écrit ses propres couleurs). `src/tsconfig.json` n'a que le DOM.
+- Le style de la carte : un fond seul, de la couleur `--schuss-map-base` de la palette, en
+  attendant `style/` ; `mapStyle()` le remplacera par le style partagé. L'icône de l'app est
+  provisoire (`icon()`, des jetons) en attendant celles du couloir design.
 - `tests/` : les règles du couloir (`rules.ts`), le CSS construit et les dépendances ; `e2e/` :
   Playwright ; `scripts/e2e.mjs` : le build puis Playwright sur un port libre ;
   `scripts/mutate-diff.mjs` : la mutation des lignes changées.
