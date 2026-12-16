@@ -13,6 +13,8 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "=0.4.13"
 schuss-core = { path = ".." }
+# The oracle reads a bundle that the core accepts again, each number as the nearest double.
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 
 [[bin]]
 name = "open_bundle"
