@@ -22,7 +22,7 @@ identifiant OpenSkiMap est noté dans le README de l'extrait, une fois lu dans l
   remontées et le domaine de Val Cenis, tirés d'un export daté d'OpenSkiMap, tels quels. Son
   README donne :
   - la date de l'export et l'empreinte SHA-256 de chaque fichier source ;
-  - la commande qui refait l'extrait (`scripts/fixtures/`) ;
+  - la commande qui refait l'extrait (`scripts/ci/ski-area.mjs`) ;
   - la licence ODbL et l'attribution de [`docs/donnees.md`](../donnees.md#lattribution).
 - **Le paquet** : le pipeline le fabrique à partir de cet extrait (vague 1), et le cœur le relit.
   C'est le critère de sortie « le pipeline produit le paquet de la station test ».
