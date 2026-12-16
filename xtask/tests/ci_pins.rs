@@ -20,6 +20,9 @@ const VITE_CONFIG: &str = include_str!("../../web/vite.config.ts");
 const IOS_YML: &str = include_str!("../../.github/workflows/ios.yml");
 const ACTIONLINT_YAML: &str = include_str!("../../.github/actionlint.yaml");
 const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
+const CARGO_TOML: &str = include_str!("../../Cargo.toml");
+const FR_JSON: &str = include_str!("../../strings/fr.json");
+const PROJECT_YML: &str = include_str!("../../ios/project.yml");
 
 /// The text of the nightly workflow.
 fn nightly_yml() -> String {
@@ -614,4 +617,37 @@ fn only_swift_of_its_toolchain_is_on_the_path_of_the_workspace() {
     {
         assert!(!line.contains("/opt/swift"), "the Dockerfile: {line}");
     }
+}
+
+/// The version of the workspace in Cargo.toml, which `core_version()` returns.
+fn workspace_version() -> &'static str {
+    let section = &CARGO_TOML[CARGO_TOML.find("[workspace.package]\n").unwrap()..];
+    let line = section
+        .lines()
+        .find(|line| line.starts_with("version = \""))
+        .unwrap();
+    line.strip_prefix("version = \"")
+        .unwrap()
+        .strip_suffix('"')
+        .unwrap()
+}
+
+/// The app has the name of the text `app.name` of strings/fr.json on the home screen, and the
+/// version of the core, which the shell shows, in its Info.plist.
+#[test]
+fn the_app_is_named_and_versioned_as_the_contract_and_the_core() {
+    let texts: serde_json::Value = serde_json::from_str(FR_JSON).unwrap();
+    let name = texts["app.name"].as_str().unwrap();
+    let project = &yaml_rust2::YamlLoader::load_from_str(PROJECT_YML).unwrap()[0];
+    assert_eq!(
+        project["targets"]["Schuss"]["settings"]["base"]["INFOPLIST_KEY_CFBundleDisplayName"]
+            .as_str(),
+        Some(name),
+        "the name of the app in ios/project.yml"
+    );
+    assert_eq!(
+        project["settings"]["base"]["MARKETING_VERSION"].as_str(),
+        Some(workspace_version()),
+        "the version of the app in ios/project.yml"
+    );
 }
