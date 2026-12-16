@@ -60,7 +60,9 @@ couches vides et cachées : le relief et le fond de plan s'insèrent sous elles
 Tout le reste (`freeride`, `extreme`, `null`, une convention inconnue) est neutre : trait gris
 (`text2`) en tirets, sans pictogramme. Une piste n'a jamais une couleur qu'elle n'a pas sur le
 terrain. Le pictogramme et les tirets donnent la difficulté sans la couleur. La noire a le
-liseré `runCasingBlack`, qui la détache du fond sombre.
+liseré `runCasingBlack`, qui la détache du fond sombre. En sombre, son pictogramme reste noir,
+cerné de 2 px de ce liseré (#848B94), au choix de l'utilisateur le 16 décembre 2026 ; en clair,
+chaque pictogramme garde un contour de 1 px.
 
 **Les noms.** Pistes et remontées le long du trait, lieux sous leur pastille ; texte `label`
 sur un halo `halo`. Les tests demandent, dans les quatre palettes, un contraste AAA (7) des noms
@@ -71,6 +73,12 @@ styles côte à côte. Elle prend MapLibre GL JS 5.24.2 sur unpkg, épinglé par
 glyphes du serveur de démonstration de MapLibre, et dessine elle-même les pictogrammes.
 
 ## Pas encore
+
+Les pastilles des lieux forment une couche `circle`, et MapLibre ne soumet que les couches
+`symbol` à la détection des collisions : des lieux au même endroit se superposent. Aucun réglage
+de collision ne l'évite. Il faut que la pastille fasse partie de l'icône du lieu, une image en
+deux couleurs par type et par palette, ce que donnera le sprite de J1 ; regrouper les lieux de
+la source (`cluster`) en serait une autre voie, à décider.
 
 - Vague 2 : l'API 2 du cœur donne les sources ; la forme ci-dessus devient un contrat.
 - J1 : le fond de plan (tuiles vectorielles, PMTiles), le relief (ombrage et courbes, jetons
