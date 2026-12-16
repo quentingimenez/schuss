@@ -277,6 +277,27 @@ et le risque résiduel, juste au-dessus de ce qui écarte le mutant dans l'outil
 (`#[mutants::skip]` en Rust, `// Stryker disable next-line` en TypeScript, `// muter:disable` en
 Swift, une exclusion de Pitest dans le Gradle du couloir).
 
+En JavaScript et en TypeScript, la seule forme admise est `// Stryker disable next-line
+<Mutateur>: <raison>`, seule sur sa ligne, chaque mutateur un de ceux de Stryker (pas `all`, en
+aucune casse) et une raison qui contient au moins une lettre. `scripts/ci/stryker-directives.mjs`
+lit les commentaires de chaque script et source du dépôt (suivis par git ou non ignorés) avec
+Babel, l'analyseur de Stryker, avec les options de ses analyseurs. Il refuse tout le reste :
+`disable all`, un `disable` sans `next-line` (valable jusqu'à la fin du fichier), `restore`, une
+directive dans un commentaire bloc ou après du code, une directive sans raison, un fichier que
+Babel ne sait pas lire, et toute directive dans un fichier HTML, Vue ou Svelte. Il ferme aussi les
+autres portes de Stryker :
+- une config de Stryker n'a que des options qui ne peuvent pas cacher de mutant (pas de
+  `mutator.excludedMutations`, d'`ignorers`, de `dryRunOnly`…), casse sous 100, ne charge que
+  les runners et checkers de Stryker, et n'exclut de `mutate` qu'une config de Stryker ;
+- un script de `package.json` qui lance Stryker est `stryker run`, sans option ;
+- rien ne configure Babel (fichier de config ou clé `babel`), qui changerait ce que lit Stryker.
+
+Un couloir qui lance Stryker par son propre script (le web, avec `--mutate` sur les lignes
+changées) teste ce script lui-même. Le test du garde,
+`scripts/ci/tests/stryker-directives.test.mjs`, tourne dans `repo-tests` et dans les contrôles du
+dépôt en CI. Sans lui, une seule ligne `// Stryker disable all` cachait des mutants et donnait
+quand même un score de 100 %.
+
 Cette section ne garde que les mutants de l'orchestrateur (`xtask/`, `scripts/`). Format d'une
 entrée : `fichier:ligne` — mutant — catégorie (équivalent, hors contrat…) — risque résiduel. Le
 mutant est aussi écarté dans l'outil, sans quoi l'étape le compte comme manqué :
