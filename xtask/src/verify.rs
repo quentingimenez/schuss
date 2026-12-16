@@ -110,21 +110,12 @@ pub const STAGES: &[Stage] = &[
         ],
         offline: Some((6, "--offline")),
     },
-    // The core is `no_std`: a target without `std` refuses any way out of it, in the core and
-    // in its dependencies (docs/decisions/0007-coeur-no-std.md).
+    // The core without `std`, for each target and profile (see `crate::no_std`).
     Stage {
         name: "no-std",
         workflow: Workflow::Rust,
-        command: &[
-            "cargo",
-            "build",
-            "-p",
-            "schuss-core",
-            "--target",
-            "wasm32v1-none",
-            "--locked",
-        ],
-        offline: Some((7, "--offline")),
+        command: &["cargo", "xtask", "no-std"],
+        offline: Some((3, "--offline")),
     },
     Stage {
         name: "tests",
@@ -385,12 +376,19 @@ pub fn verdict_line(name: &str, verdict: &Verdict) -> String {
 /// verdict lines, and a closed stdout cannot kill the command.
 #[must_use]
 pub fn run_command(dir: &Path, argv: &[&str]) -> Verdict {
+    run_command_with(dir, argv, &[])
+}
+
+/// [`run_command`], with `env` added to the environment of the command.
+#[must_use]
+pub fn run_command_with(dir: &Path, argv: &[&str], env: &[(&str, &str)]) -> Verdict {
     let Some((program, arguments)) = argv.split_first() else {
         return Verdict::Fail(Some("empty command".to_owned()));
     };
     let status = Command::new(program)
         .current_dir(dir)
         .args(arguments)
+        .envs(env.iter().copied())
         .stdout(std::io::stderr())
         .status();
     match status {
@@ -537,11 +535,21 @@ fn mutants_tested(line: &str) -> Option<String> {
 ///
 /// When git cannot start or exits with a failure; the reason carries its first stderr line.
 pub fn git_output(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
+    program_output(dir, "git", args)
+}
+
+/// Runs `program` with `args` in `dir` and returns its stdout, or a one-line reason.
+///
+/// # Errors
+///
+/// When the program cannot start or exits with a failure; the reason carries its first stderr
+/// line.
+pub fn program_output(dir: &Path, program: &str, args: &[&str]) -> Result<String, String> {
+    let output = Command::new(program)
         .current_dir(dir)
         .args(args)
         .output()
-        .map_err(|error| format!("could not start git: {error}"))?;
+        .map_err(|error| format!("could not start {program}: {error}"))?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
@@ -551,7 +559,7 @@ pub fn git_output(dir: &Path, args: &[&str]) -> Result<String, String> {
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or("no message");
-    Err(format!("git {} failed: {first}", args.join(" ")))
+    Err(format!("{program} {} failed: {first}", args.join(" ")))
 }
 
 #[cfg(test)]
@@ -809,6 +817,12 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         }
     }
 
+    /// The one single-line run that checks nothing: it installs the targets of `no-std`, which
+    /// `ci_pins` compares with the Dockerfile. `verify` does not replay it.
+    fn no_std_install() -> Vec<String> {
+        words(&[&["rustup", "target", "add"][..], &crate::no_std::TARGETS].concat())
+    }
+
     /// Stages that another workflow runs too, by that workflow and the stage name: each one
     /// installs the tooling of its job.
     const SHARED: [(Workflow, &str); 1] = [(Workflow::GateMutation, "npm")];
@@ -827,6 +841,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             }
             if workflow == Workflow::Rust {
                 replayed.push(words(MUTANTS_CI));
+                replayed.push(no_std_install());
             }
             for line in commands(workflow_text(workflow)) {
                 assert!(
@@ -1088,11 +1103,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                     "doc",
                     "cargo doc --workspace --no-deps --all-features --locked --offline".to_owned()
                 ),
-                (
-                    "no-std",
-                    "cargo build -p schuss-core --target wasm32v1-none --locked --offline"
-                        .to_owned()
-                ),
+                ("no-std", "cargo xtask no-std --offline".to_owned()),
                 (
                     "tests",
                     "cargo nextest run --workspace --all-features --locked --offline --no-fail-fast".to_owned()

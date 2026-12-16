@@ -1,13 +1,16 @@
 //! The core reports the version of the workspace: the one the apps show and releases carry.
 
-/// The `version` of `[workspace.package]` in the root `Cargo.toml`.
-fn workspace_version() -> Option<&'static str> {
-    include_str!("../../Cargo.toml")
+/// The `version` of `[workspace.package]` in the root `Cargo.toml`. Cargo runs the tests of the
+/// core in `core/`.
+fn workspace_version() -> Option<String> {
+    let manifest = std::fs::read_to_string("../Cargo.toml").ok()?;
+    let table = manifest
         .split("\n[")
-        .find(|table| table.starts_with("workspace.package]"))?
+        .find(|table| table.starts_with("workspace.package]"))?;
+    let version = table
         .lines()
-        .find_map(|line| line.strip_prefix("version = \""))?
-        .strip_suffix('"')
+        .find_map(|line| line.strip_prefix("version = \""))?;
+    Some(version.strip_suffix('"')?.to_owned())
 }
 
 #[test]

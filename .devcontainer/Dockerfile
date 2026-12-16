@@ -13,8 +13,10 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 RUN rustup component add rustfmt clippy
-# The targets of rust-toolchain.toml (checked by xtask/tests/ci_pins.rs).
-RUN rustup target add wasm32v1-none
+# The targets of `cargo xtask no-std`, as in .github/workflows/rust.yml (checked by
+# xtask/tests/ci_pins.rs).
+RUN rustup target add x86_64-unknown-linux-gnu wasm32-unknown-unknown aarch64-apple-ios \
+        aarch64-apple-ios-sim aarch64-linux-android x86_64-linux-android
 
 RUN cargo install --locked \
         cargo-nextest@0.9.154 \

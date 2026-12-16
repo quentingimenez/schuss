@@ -6,11 +6,10 @@
     reason = "the helpers of these tests: a failed unwrap fails the test"
 )]
 
-use std::path::Path;
-
 const DOCKERFILE: &str = include_str!("../../.devcontainer/Dockerfile");
 const TOOLCHAIN: &str = include_str!("../../rust-toolchain.toml");
-const CARGO_TOML: &str = include_str!("../../Cargo.toml");
+const CLIPPY: &str = include_str!("../../clippy.toml");
+const CORE_CLIPPY: &str = include_str!("../../core/clippy.toml");
 const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
 const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
 const CI_GATE_YML: &str = include_str!("../../.github/workflows/ci-gate.yml");
@@ -108,140 +107,107 @@ fn actionlint_and_shellcheck_have_the_same_versions_and_checksums() {
     }
 }
 
-/// The targets that `rust-toolchain.toml` installs with the toolchain.
-fn toolchain_targets() -> Vec<&'static str> {
-    let list = TOOLCHAIN
+/// The words of the Dockerfile instruction that starts with `prefix`, over its continued lines.
+fn instruction<'a>(dockerfile: &'a str, prefix: &str) -> Vec<&'a str> {
+    let mut lines = dockerfile
         .lines()
-        .find_map(|line| line.strip_prefix("targets = ["))
-        .unwrap_or_else(|| panic!("rust-toolchain.toml installs no target"));
-    list.trim_end_matches(']')
-        .split(',')
-        .map(|target| target.trim().trim_matches('"'))
-        .filter(|target| !target.is_empty())
+        .skip_while(|line| !line.starts_with(prefix));
+    let mut line = lines
+        .next()
+        .and_then(|line| line.strip_prefix(prefix))
+        .unwrap_or_else(|| panic!("no `{prefix}` in the Dockerfile"));
+    let mut words = Vec::new();
+    loop {
+        let continued = line.trim_end().strip_suffix('\\');
+        words.extend(continued.unwrap_or(line).split_whitespace());
+        match (continued, lines.next()) {
+            (Some(_), Some(next)) => line = next,
+            _ => return words,
+        }
+    }
+}
+
+#[test]
+fn the_no_std_targets_are_installed_in_ci_and_in_the_workspace() {
+    let targets = xtask::no_std::TARGETS;
+    let image = instruction(DOCKERFILE, "RUN rustup target add ");
+    assert_eq!(image, targets, "the Dockerfile installs other targets");
+    let install = format!("rustup target add {}", targets.join(" "));
+    let stage = xtask::verify::STAGES
+        .iter()
+        .find(|stage| stage.name == "no-std")
+        .unwrap()
+        .command
+        .join(" ");
+    let jobs = xtask::workflow::read(RUST_YML).unwrap().jobs;
+    let runs: Vec<&str> = jobs
+        .iter()
+        .find(|job| {
+            job.steps
+                .iter()
+                .any(|step| step.run.as_ref() == Some(&stage))
+        })
+        .unwrap_or_else(|| panic!("rust.yml does not run {stage}"))
+        .steps
+        .iter()
+        .filter_map(|step| step.run.as_deref())
+        .collect();
+    let installed = runs.iter().position(|run| *run == install);
+    let built = runs.iter().position(|run| *run == stage);
+    assert!(
+        installed < built && installed.is_some(),
+        "the job of {stage} does not run `{install}` first: {runs:?}"
+    );
+}
+
+#[test]
+fn instruction_reads_the_continued_lines() {
+    let dockerfile = "RUN a \\\n    b c \\\n  d\nRUN e\nRUN f \\";
+    assert_eq!(instruction(dockerfile, "RUN a"), ["b", "c", "d"]);
+    assert_eq!(instruction(dockerfile, "RUN "), ["a", "b", "c", "d"]);
+    assert_eq!(instruction(dockerfile, "RUN e"), Vec::<&str>::new());
+    assert_eq!(instruction(dockerfile, "RUN f"), Vec::<&str>::new());
+}
+
+#[test]
+fn the_rust_ci_runs_on_every_pull_request() {
+    // Every lane reads the Rust core: a filter of paths would skip its checks on a PR that
+    // changes something it reads (docs/decisions/0007-coeur-no-std.md).
+    let workflow = xtask::workflow::read(RUST_YML).unwrap();
+    assert_eq!(
+        workflow.pull_request,
+        ["types"],
+        "on.pull_request of rust.yml"
+    );
+    let keys: Vec<&str> = RUST_YML
+        .lines()
+        .filter_map(|line| line.trim_start().split(':').next())
+        .collect();
+    assert!(
+        !keys.iter().any(|key| key.starts_with("paths")),
+        "rust.yml filters its runs by paths"
+    );
+}
+
+/// The settings of a clippy.toml: its lines, without comments and blank lines.
+fn settings(toml: &str) -> Vec<&str> {
+    toml.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .collect()
 }
 
 #[test]
-fn every_target_a_stage_builds_for_is_installed_in_ci_and_in_the_workspace() {
-    let toolchain = toolchain_targets();
-    let image: Vec<&str> = DOCKERFILE
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("RUN rustup target add "))
-        .flat_map(str::split_whitespace)
-        .collect();
-    assert_eq!(image, toolchain, "Dockerfile and rust-toolchain.toml");
-    let built: Vec<&str> = xtask::verify::STAGES
-        .iter()
-        .flat_map(|stage| stage.command.windows(2))
-        .filter(|pair| pair[0] == "--target")
-        .map(|pair| pair[1])
-        .collect();
-    assert!(!built.is_empty(), "no stage builds for another target");
-    for target in built {
-        assert!(toolchain.contains(&target), "{target} is not installed");
-    }
-}
-
-/// The members of the workspace, from the root `Cargo.toml`.
-fn members() -> Vec<&'static str> {
-    let list = CARGO_TOML
-        .lines()
-        .find_map(|line| line.strip_prefix("members = ["))
-        .unwrap();
-    let members: Vec<&str> = list
-        .trim_end_matches(']')
-        .split(',')
-        .map(|member| member.trim().trim_matches('"'))
-        .collect();
-    assert!(
-        members.iter().all(|member| !member.contains('*')),
-        "{members:?}"
-    );
-    members
-}
-
-/// Adds every file under `dir` to `found`, from `root`, except the build outputs (`target/`).
-fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if !path.is_dir() {
-            let relative = path.strip_prefix(root).unwrap().to_str().unwrap();
-            found.push(relative.replace('\\', "/"));
-        } else if path.file_name().unwrap() != "target" {
-            walk(root, &path, found);
-        }
-    }
-}
-
-/// Every file of a workspace member, and every file that one embeds with `include_str!` or
-/// `include_bytes!`, from the root of the repository.
-fn embedded_files() -> Vec<String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let mut files = Vec::new();
-    for member in members() {
-        walk(root, &root.join(member), &mut files);
-    }
-    let mut found = files.clone();
-    let rust = |file: &&String| Path::new(file).extension().is_some_and(|ext| ext == "rs");
-    for file in files.iter().filter(rust) {
-        let text = std::fs::read_to_string(root.join(file)).unwrap();
-        let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
-        for embed in ["include_str!(\"", "include_bytes!(\""] {
-            for rest in text.split(embed).skip(1) {
-                let relative = rest.split('"').next().unwrap();
-                found.push(normalize(&format!("{dir}/{relative}")));
-            }
-        }
-    }
-    found.sort();
-    found.dedup();
-    found
-}
-
-/// `a/b/../c` → `a/c`.
-fn normalize(path: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        if part == ".." {
-            parts.pop();
-        } else {
-            parts.push(part);
-        }
-    }
-    parts.join("/")
-}
-
-#[test]
-fn the_rust_ci_runs_when_a_file_the_workspace_reads_changes() {
-    let patterns = xtask::workflow::read(RUST_YML).unwrap().paths;
-    // GitHub reads the patterns in order and a later `!pattern` wins: refuse any.
-    assert!(
-        patterns.iter().all(|pattern| !pattern.starts_with('!')),
-        "{patterns:?}"
-    );
-    let mut read = embedded_files();
-    assert!(
-        read.contains(&".devcontainer/Dockerfile".to_owned()),
-        "{read:?}"
-    );
-    // The verify tests also list the workflows directory.
-    read.push(".github/workflows/a-new-workflow.yml".to_owned());
-    for file in read {
+fn the_clippy_toml_of_the_core_keeps_every_root_setting() {
+    // Clippy reads the nearest clippy.toml only: the one of the core replaces the root one.
+    let core = settings(CORE_CLIPPY);
+    for setting in settings(CLIPPY) {
         assert!(
-            patterns
-                .iter()
-                .any(|pattern| xtask::workflow::path_matches(pattern, &file)),
-            "rust.yml does not run when {file} changes: {patterns:?}"
+            core.contains(&setting),
+            "core/clippy.toml lacks `{setting}`"
         );
     }
 }
-
-#[test]
-fn normalize_resolves_parent_directories() {
-    assert_eq!(normalize("xtask/tests/../../a/b"), "a/b");
-    assert_eq!(normalize("xtask/src/x.rs"), "xtask/src/x.rs");
-}
-
 /// Whether `image` names an image by the digest of its index.
 fn pinned(image: &str) -> bool {
     image.split_once("@sha256:").is_some_and(|(_, digest)| {

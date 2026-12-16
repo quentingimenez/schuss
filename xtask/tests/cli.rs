@@ -14,7 +14,7 @@ use std::process::Command;
 
 #[test]
 fn a_usage_error_exits_with_64_and_prints_the_usage() {
-    let cases: [(&[&str], &str); 4] = [
+    let cases: [(&[&str], &str); 5] = [
         (&[], "xtask: missing task\n"),
         (&["build"], "xtask: unknown task: build\n"),
         (
@@ -24,6 +24,10 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
         (
             &["mutants", "--mutants"],
             "xtask: unknown flag for mutants: --mutants\n",
+        ),
+        (
+            &["no-std", "--mutants"],
+            "xtask: unknown flag for no-std: --mutants\n",
         ),
     ];
     for (args, reason) in cases {
@@ -36,7 +40,8 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
             String::from_utf8(output.stderr).unwrap(),
             format!(
                 "{reason}usage: cargo xtask verify [--offline] [--mutants]\n       \
-                 cargo xtask mutants [--offline]\n"
+                 cargo xtask mutants [--offline]\n       \
+                 cargo xtask no-std [--offline]\n"
             ),
             "{args:?}"
         );
@@ -60,11 +65,12 @@ const STAGES: [&str; 13] = [
     "npm-audit",
 ];
 
-/// A directory of stand-ins for the programs `verify` starts. Each one appends its argv to
-/// `calls.log` (one call a line, arguments apart) and its directory to `cwd.log`, prints a line
-/// on stdout, then the content of `<program>.out` when there is one, and exits with `code`. The
+/// A directory of stand-ins for the programs `verify` and `no-std` start. Each one appends its
+/// argv to `calls.log` (one call a line, arguments apart), its directory to `cwd.log` and its
+/// `CARGO_ENCODED_RUSTFLAGS` to `flags.log`, prints a line on stdout, and exits with `code`. The
 /// git stand-in prints a commit for `git merge-base`, the content of `untracked` for
-/// `git ls-files`, and nothing otherwise; it writes the content of `git.err` on stderr.
+/// `git ls-files`, and nothing otherwise; it writes the content of `git.err` on stderr. The rustc
+/// stand-in prints `toolchain`, in the directory, as the sysroot.
 #[cfg(unix)]
 fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
     stand_ins_with(name, code, &[])
@@ -80,7 +86,8 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
     std::fs::create_dir_all(&dir).unwrap();
     let log = dir.join("calls.log");
     let cwd = dir.join("cwd.log");
-    for program in ["cargo", "npm", "npx", "node", "git", "actionlint"] {
+    let flags = dir.join("flags.log");
+    for program in ["cargo", "npm", "npx", "node", "git", "actionlint", "rustc"] {
         let code = codes
             .iter()
             .find(|(named, _)| *named == program)
@@ -91,6 +98,8 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
                  2>/dev/null ;; esac\n[ -f '{0}/git.err' ] && /bin/cat '{0}/git.err' >&2",
                 dir.display()
             )
+        } else if program == "rustc" {
+            format!("echo '{}/toolchain'", dir.display())
         } else {
             format!(
                 "echo 'output of {program}'\n/bin/cat '{}/{program}.out' 2>/dev/null",
@@ -100,9 +109,11 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
         let script = format!(
             "#!/bin/sh\nprintf '%s' '{program}' >> '{log}'\n\
              for arg in \"$@\"; do printf '\\037%s' \"$arg\" >> '{log}'; done\n\
-             printf '\\n' >> '{log}'\npwd -P >> '{cwd}'\n{output}\nexit {code}\n",
+             printf '\\n' >> '{log}'\npwd -P >> '{cwd}'\n\
+             printf '%s\\n' \"$CARGO_ENCODED_RUSTFLAGS\" >> '{flags}'\n{output}\nexit {code}\n",
             log = log.display(),
             cwd = cwd.display(),
+            flags = flags.display(),
         );
         let path = dir.join(program);
         std::fs::write(&path, script).unwrap();
@@ -179,7 +190,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "cargo fmt --all --check",
             "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
             "cargo doc --workspace --no-deps --all-features --locked",
-            "cargo build -p schuss-core --target wasm32v1-none --locked",
+            "cargo xtask no-std",
             "cargo nextest run --workspace --all-features --locked --no-fail-fast",
             "cargo test --workspace --doc --all-features --locked",
             "cargo deny --locked check",
@@ -208,7 +219,7 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "cargo fmt --all --check",
             "cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings",
             "cargo doc --workspace --no-deps --all-features --locked --offline",
-            "cargo build -p schuss-core --target wasm32v1-none --locked --offline",
+            "cargo xtask no-std --offline",
             "cargo nextest run --workspace --all-features --locked --offline --no-fail-fast",
             "cargo test --workspace --doc --all-features --locked --offline",
             "cargo deny --offline --locked check",
@@ -545,4 +556,215 @@ fn mutants_diffs_against_main_when_github_base_ref_is_empty() {
     let output = xtask_with_env(&dir, &["mutants"], &[("GITHUB_BASE_REF", "")]);
     assert_eq!(calls(&dir), argvs(&MUTATION_CALLS));
     assert_eq!(output.status.code(), Some(0));
+}
+
+/// Fills the `toolchain` of the stand-ins with the crates of a sysroot, `std` included, for
+/// `targets`. Each file holds its target.
+#[cfg(unix)]
+fn toolchain(dir: &std::path::Path, targets: &[&str]) {
+    for target in targets {
+        let lib = dir.join("toolchain/lib/rustlib").join(target).join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        for name in [
+            "libcore-1.rlib",
+            "liballoc-1.rlib",
+            "libcompiler_builtins-1.rlib",
+            "libstd-1.rlib",
+        ] {
+            std::fs::write(lib.join(name), target).unwrap();
+        }
+    }
+}
+
+/// Writes, for each of `targets` and each profile, the dep-info file that cargo leaves after a
+/// build of the core, listing `lib.rs` of the core and `extra`.
+#[cfg(unix)]
+fn dep_infos(dir: &std::path::Path, targets: &[&str], extra: &str) {
+    let src = xtask::verify::root().join("core/src");
+    for target in targets {
+        for profile in ["debug", "release"] {
+            let out = dir.join("target/no-std/build").join(target).join(profile);
+            std::fs::create_dir_all(&out).unwrap();
+            let rlib = out.join("libschuss_core.rlib");
+            let deps = format!("{}/lib.rs {extra}", src.display());
+            let text = format!("{}: {deps}\n", rlib.display());
+            std::fs::write(out.join("libschuss_core.d"), text).unwrap();
+        }
+    }
+}
+
+/// `cargo xtask no-std` with the stand-ins, whose cargo target directory is `target` in theirs.
+#[cfg(unix)]
+fn no_std_with(dir: &std::path::Path, flags: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .arg("no-std")
+        .args(flags)
+        .current_dir(dir)
+        .env("PATH", dir)
+        .env("CARGO_TARGET_DIR", dir.join("target"))
+        .output()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn no_std_builds_the_core_for_each_target_and_profile_against_a_sysroot_without_std() {
+    let dir = stand_ins("stand-ins-no-std", 0);
+    toolchain(&dir, &xtask::no_std::TARGETS);
+    dep_infos(&dir, &xtask::no_std::TARGETS, "");
+    let output = no_std_with(&dir, &[]);
+    let no_std = dir.join("target/no-std");
+    let mut expected = vec!["rustc --print sysroot".to_owned()];
+    for target in xtask::no_std::TARGETS {
+        for profile in ["dev", "release"] {
+            expected.push(format!(
+                "cargo build -p schuss-core --locked --target {target} --profile {profile} \
+                 --target-dir {}/build",
+                no_std.display()
+            ));
+        }
+    }
+    let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+    assert_eq!(calls(&dir), argvs(&expected));
+    let flags = std::fs::read_to_string(dir.join("flags.log")).unwrap();
+    let sysroot = format!("--sysroot={}/sysroot", no_std.display());
+    assert_eq!(
+        flags.lines().collect::<Vec<_>>()[1..],
+        [sysroot.as_str(); 12]
+    );
+    for target in xtask::no_std::TARGETS {
+        let lib = no_std.join("sysroot/lib/rustlib").join(target).join("lib");
+        let mut names: Vec<String> = std::fs::read_dir(&lib)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "liballoc-1.rlib",
+                "libcompiler_builtins-1.rlib",
+                "libcore-1.rlib"
+            ]
+        );
+        let core = std::fs::read_to_string(lib.join("libcore-1.rlib")).unwrap();
+        assert_eq!(core, target);
+    }
+    let passed = xtask::no_std::TARGETS
+        .iter()
+        .map(|target| format!("PASS {target}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("{passed}no-std: 6 passed, 0 failed\n")
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_std_fails_each_target_with_the_profiles_whose_build_failed() {
+    let dir = stand_ins_with("stand-ins-no-std-failing", 0, &[("cargo", 101)]);
+    toolchain(&dir, &xtask::no_std::TARGETS);
+    let output = no_std_with(&dir, &["--offline"]);
+    assert!(
+        calls(&dir)[1..]
+            .iter()
+            .all(|call| call.last().unwrap() == "--offline")
+    );
+    let failed = xtask::no_std::TARGETS
+        .iter()
+        .map(|target| format!("FAIL {target} (dev, release)\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "{failed}no-std: 0 passed, 6 failed ({})\n",
+            xtask::no_std::TARGETS.join(", ")
+        )
+    );
+    assert_eq!(output.status.code(), Some(6));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_std_fails_a_target_that_is_not_installed_without_building_it() {
+    let dir = stand_ins("stand-ins-no-std-absent", 0);
+    let installed: Vec<&str> = xtask::no_std::TARGETS
+        .into_iter()
+        .filter(|target| *target != "aarch64-apple-ios")
+        .collect();
+    toolchain(&dir, &installed);
+    dep_infos(&dir, &xtask::no_std::TARGETS, "");
+    let output = no_std_with(&dir, &[]);
+    assert_eq!(calls(&dir).len(), 11);
+    assert!(
+        !calls(&dir)
+            .iter()
+            .any(|call| call.contains(&"aarch64-apple-ios".to_owned()))
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains(
+            "FAIL aarch64-apple-ios (aarch64-apple-ios is not installed: \
+             rustup target add aarch64-apple-ios)\nPASS aarch64-apple-ios-sim\n"
+        ),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_std_fails_every_target_when_rustc_gives_no_sysroot() {
+    let dir = stand_ins_with("stand-ins-no-std-rustc", 0, &[("rustc", 1)]);
+    let output = no_std_with(&dir, &[]);
+    assert_eq!(calls(&dir), argvs(&["rustc --print sysroot"]));
+    let failed = xtask::no_std::TARGETS
+        .iter()
+        .map(|target| format!("FAIL {target} (rustc --print sysroot failed: no message)\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.starts_with(&failed), "{stdout}");
+    assert_eq!(output.status.code(), Some(6));
+}
+
+#[cfg(unix)]
+#[test]
+fn no_std_fails_a_build_that_reads_a_file_outside_the_sources_of_the_core() {
+    let dir = stand_ins("stand-ins-no-std-reads", 0);
+    toolchain(&dir, &xtask::no_std::TARGETS);
+    dep_infos(&dir, &xtask::no_std::TARGETS, "");
+    let fixture = xtask::verify::root().join("fixtures/a.json");
+    dep_infos(
+        &dir,
+        &["aarch64-linux-android"],
+        &fixture.display().to_string(),
+    );
+    // A dev build that left no dep-info cannot show what it read: it fails too.
+    let debug = dir.join("target/no-std/build/wasm32-unknown-unknown/debug");
+    std::fs::remove_file(debug.join("libschuss_core.d")).unwrap();
+    let output = no_std_with(&dir, &[]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stdout.starts_with(
+            "PASS x86_64-unknown-linux-gnu\nFAIL wasm32-unknown-unknown (dev)\n\
+             PASS aarch64-apple-ios\nPASS aarch64-apple-ios-sim\n\
+             FAIL aarch64-linux-android (dev, release)\nPASS x86_64-linux-android\n"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stderr.contains(&format!(
+            "no-std: aarch64-linux-android release: the compiler read {}, \
+             not a source of the core (core/src) nor of a registry crate\n",
+            fixture.display()
+        )),
+        "{stderr}"
+    );
+    assert_eq!(output.status.code(), Some(2));
 }
