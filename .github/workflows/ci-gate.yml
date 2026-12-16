@@ -13,8 +13,11 @@ name: ci-gate
 #
 # The other workflows do not run again on a change of base, and their checks were computed for
 # the old one (the commits, the mutated diff). So the sentinel carries the base it ran for, and
-# the gate waits for the one of the current base: closing and reopening the PR, or a push, runs
-# them all again for it.
+# the gate waits for the one of the current base. The only remedy is to rebase the branch on the
+# new base and push. Closing and reopening the PR is not one: the checks of the old base, cancelled
+# or red, stay on the commit. With only the sentinels of other bases, the gate fails once
+# GATE_STALE_GRACE_SECONDS have passed. It also reads the PR first: a rerun of an old run keeps
+# the event of its first run, and fails when the PR has another head or base now.
 
 on:
   pull_request:
@@ -23,6 +26,7 @@ on:
 permissions:
   contents: read
   checks: read
+  pull-requests: read
 
 concurrency:
   group: ci-gate-${{ github.event.pull_request.number }}
@@ -58,10 +62,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           GATE_CHECK_NAME: "ci-gate"
           GATE_SENTINEL: "repo checks (${{ github.event.pull_request.base.ref }})"
           GATE_TIMEOUT_SECONDS: "3300"
           GATE_POLL_SECONDS: "15"
           GATE_STABILITY_SECONDS: "30"
+          GATE_STALE_GRACE_SECONDS: "60"
         run: node scripts/ci/gate.mjs

@@ -256,6 +256,6 @@ mutant est aussi écarté dans l'outil, sans quoi l'étape le compte comme manqu
   cinq : le type de la racine, `format` et `format_version`, que le lecteur vérifie avant le
   schéma.
 
-- `scripts/ci/gate.mjs:100` (lecture du corps d'une réponse en erreur, `.catch(() => '')`) —
+- `scripts/ci/gate.mjs:117` (lecture du corps d'une réponse en erreur, `.catch(() => '')`) —
   ArrowFunction `() => undefined` — équivalent : un corps `undefined` est faux comme `''`, et
   `/rate limit/i` ne le reconnaît pas plus que `''` — aucun risque.

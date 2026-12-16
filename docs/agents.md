@@ -169,8 +169,12 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
   - un couloir non lancé ne bloque donc pas le merge ;
   - il attend aussi la sentinelle `repo checks (<base>)` de la base actuelle de la PR. Les
     contrôles d'une PR empilée sont calculés pour son ancienne base : quand elle passe sur
-    `main` sans nouveau commit, ils ne comptent plus. Ferme puis rouvre la PR, ou pousse : toute
-    la CI repart pour `main` ;
+    `main` sans nouveau commit, ils ne comptent plus. Le seul remède : rebaser la branche sur
+    sa nouvelle base, puis pousser. Fermer puis rouvrir la PR n'en est pas un : les contrôles
+    de l'ancienne base, annulés ou rouges, restent sur le commit. S'il ne trouve que les
+    sentinelles d'autres bases, le gate échoue au bout d'une minute et dit de rebaser ;
+  - il relit la PR au départ : la relance d'un ancien run garde l'événement de son premier
+    run, et échoue si la PR a changé de commit ou de base depuis ;
   - ses scripts de décision viennent de la branche de base, jamais de la PR ;
   - ils sont eux-mêmes testés par `node --test`.
 - **Les jobs** :

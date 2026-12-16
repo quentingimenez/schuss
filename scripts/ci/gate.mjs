@@ -7,10 +7,13 @@
 // single `ci-gate` check that the ruleset requires.
 //
 // Rules:
+// - the gate reads the PR first: a rerun of an old run keeps the event of its first run, and
+//   fails when the PR has another head or base now;
 // - the gate's own check is left out (it would wait for itself);
 // - the sentinel check (`repo checks (<base>)`) must be present: that workflow runs on every
 //   PR, so it proves the CI check runs were created, and its name carries the base branch they
-//   ran for;
+//   ran for. When only the sentinels of other bases are there once the grace is over, the
+//   checks ran for an old base: the gate fails at once and says to rebase;
 // - a completed check concluded `failure`, `cancelled`, `timed_out`, `action_required` or
 //   `stale` fails the gate; `success`, `neutral` and `skipped` pass;
 // - the gate waits for a stability window with no new check before concluding, so it does not
@@ -19,7 +22,6 @@
 
 const API = 'https://api.github.com';
 const OK_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
-const DEFAULT_SENTINEL = 'repo checks';
 const DEFAULT_CHECK_NAME = 'ci-gate';
 const DEFAULT_CHECK_APP = 'github-actions';
 const ATTEMPTS = 3;
@@ -45,28 +47,42 @@ function positiveInt(value, fallback, name) {
 
 export function readConfig(env = process.env) {
   const repo = env.REPO || env.GITHUB_REPOSITORY;
-  const headSha = env.PR_HEAD_SHA;
-  const token = env.GITHUB_TOKEN;
-  const missing = [];
-  if (!repo) missing.push('REPO');
-  if (!headSha) missing.push('PR_HEAD_SHA');
-  if (!token) missing.push('GITHUB_TOKEN');
+  const required = {
+    REPO: repo,
+    PR_NUMBER: env.PR_NUMBER,
+    PR_HEAD_SHA: env.PR_HEAD_SHA,
+    PR_BASE_REF: env.PR_BASE_REF,
+    GATE_SENTINEL: env.GATE_SENTINEL,
+    GITHUB_TOKEN: env.GITHUB_TOKEN,
+  };
+  const missing = Object.keys(required).filter((name) => !required[name]);
   if (missing.length > 0) {
     throw new GateError(`missing environment variables: ${missing.join(', ')}`);
   }
   if (!/^[^/]+\/[^/]+$/.test(repo)) {
     throw new GateError(`REPO must be owner/name, got ${JSON.stringify(repo)}`);
   }
+  // The sentinel is `<family> (<base>)`: the gate knows the sentinels of the other bases by it.
+  const sentinel = env.GATE_SENTINEL;
+  const suffix = ` (${env.PR_BASE_REF})`;
+  if (!sentinel.endsWith(suffix)) {
+    const [want, got] = [suffix, sentinel].map((text) => JSON.stringify(text));
+    throw new GateError(`GATE_SENTINEL must end with ${want}, the base of the PR, got ${got}`);
+  }
   return {
     repo,
-    headSha,
-    token,
-    sentinel: env.GATE_SENTINEL || DEFAULT_SENTINEL,
+    prNumber: positiveInt(env.PR_NUMBER, undefined, 'PR_NUMBER'),
+    headSha: env.PR_HEAD_SHA,
+    baseRef: env.PR_BASE_REF,
+    token: env.GITHUB_TOKEN,
+    sentinel,
+    family: sentinel.slice(0, -suffix.length),
     checkName: env.GATE_CHECK_NAME || DEFAULT_CHECK_NAME,
     checkApp: env.GATE_CHECK_APP || DEFAULT_CHECK_APP,
     timeoutMs: positiveInt(env.GATE_TIMEOUT_SECONDS, 3300, 'GATE_TIMEOUT_SECONDS') * 1000,
     pollMs: positiveInt(env.GATE_POLL_SECONDS, 15, 'GATE_POLL_SECONDS') * 1000,
     stabilityMs: positiveInt(env.GATE_STABILITY_SECONDS, 60, 'GATE_STABILITY_SECONDS') * 1000,
+    staleGraceMs: positiveInt(env.GATE_STALE_GRACE_SECONDS, 60, 'GATE_STALE_GRACE_SECONDS') * 1000,
   };
 }
 
@@ -163,6 +179,27 @@ function isSentinel(run, config) {
   return run.name === config.sentinel && run.app?.slug === config.checkApp;
 }
 
+// The sentinel of a run for another base: `<family> (<other base>)`.
+function isOtherBaseSentinel(run, config) {
+  const { name, app } = run;
+  const family = `${config.family} (`;
+  return app?.slug === config.checkApp && name.startsWith(family) && name.endsWith(')');
+}
+
+// A rerun of an old run keeps the event of its first run, so its head and base may no longer be
+// those of the PR: its checks would then prove nothing for the PR as it is.
+async function checkLivePr(ctx) {
+  const { repo, prNumber, headSha, baseRef } = ctx.config;
+  const pr = await requestJson(ctx, `/repos/${repo}/pulls/${prNumber}`);
+  if (pr.head.sha !== headSha || pr.base.ref !== baseRef) {
+    throw new GateError(
+      `ci-gate: stale run, started for ${headSha} on ${baseRef} while the PR is now at ` +
+        `${pr.head.sha} on ${pr.base.ref} (a rerun keeps the event of its first run). Rebase the ` +
+        `branch on ${pr.base.ref} and push: the CI runs again for it.`,
+    );
+  }
+}
+
 // Any change in the set of check runs (a new run, a re-run, a new status) changes the key.
 function checkStateKey(runs) {
   return JSON.stringify(runs.map((run) => [run.id, run.name, run.status, run.conclusion]).sort());
@@ -204,6 +241,7 @@ export async function runGate({
   }
   const startedAt = now();
   const ctx = { config, fetchImpl, sleep, now, deadline: startedAt + config.timeoutMs, etags: new Map() };
+  await checkLivePr(ctx);
   let lastKey = null;
   let stableSince = null;
   let lastProgressAt = Number.NEGATIVE_INFINITY;
@@ -225,6 +263,17 @@ export async function runGate({
     const included = runs.filter((run) => !isOwnCheck(run, config));
 
     if (!included.some((run) => isSentinel(run, config))) {
+      // GitHub creates the sentinel of the current base a few seconds after a push: the grace
+      // leaves it that time before the sentinels of other bases count.
+      const others = included.filter((run) => isOtherBaseSentinel(run, config));
+      if (others.length > 0 && now() - startedAt >= config.staleGraceMs) {
+        const names = others.map((run) => run.name).join(', ');
+        throw new GateError(
+          `ci-gate: sentinel ${JSON.stringify(config.sentinel)} missing, and the checks of this ` +
+            `commit ran for another base: ${names}. Rebase the branch on ${config.baseRef} and ` +
+            'push: the CI runs again for it.',
+        );
+      }
       progress(`ci-gate: waiting for the sentinel ${JSON.stringify(config.sentinel)} (${included.length} check(s))`);
       await sleep(config.pollMs);
       continue;

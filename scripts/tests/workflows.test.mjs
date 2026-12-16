@@ -5,6 +5,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { readConfig } from '../ci/gate.mjs';
+
 const WORKFLOWS = fileURLToPath(new URL('../../.github/workflows/', import.meta.url));
 
 // Files whose text gives a check run the name `name`: a job `name:` or a job id of that name.
@@ -20,26 +22,117 @@ function filesNaming(name) {
     .sort();
 }
 
-// The sentinel names the branch its run was for, and the gate waits for the one of the current
-// base of the PR: after a change of base, the checks of the old one do not count.
-const BASE_OF_RUN = '${{ github.base_ref || github.ref_name }}';
-const BASE_OF_PR = '${{ github.event.pull_request.base.ref }}';
-const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// The values of the lines `key: value` of a workflow, without their quotes.
+function scalars(file, key) {
+  const text = readFileSync(WORKFLOWS + file, 'utf8');
+  return [...text.matchAll(new RegExp(`^[ \\t]+${key}:[ \\t]*(.*?)[ \\t]*$`, 'gm'))].map((match) =>
+    match[1].replace(/^(["'])(.*)\1$/, '$2'),
+  );
+}
+
+function only(list, what) {
+  assert.equal(list.length, 1, `${what}: ${JSON.stringify(list)}`);
+  return list[0];
+}
+
+// Evaluates the `${{ }}` of a workflow value as GitHub does, for the only forms these lines use:
+// a dotted path into the context, and `a || b` (the first truthy operand, else the last one).
+// Anything else throws, so that a new expression cannot slip past the tests below.
+function evaluate(template, context) {
+  const text = template.replace(/\$\{\{(.*?)\}\}/g, (_, expression) => {
+    let value;
+    for (const operand of expression.split('||').map((part) => part.trim())) {
+      if (!/^[a-z_][\w-]*(\.[a-z_][\w-]*)*$/i.test(operand)) {
+        throw new Error(`unknown expression ${JSON.stringify(expression)} in ${template}`);
+      }
+      value = operand.split('.').reduce((object, key) => {
+        if (object === null || typeof object !== 'object' || !Object.hasOwn(object, key)) {
+          throw new Error(`no ${operand} in the context of ${template}`);
+        }
+        return object[key];
+      }, context);
+      if (value) break;
+    }
+    return String(value ?? '');
+  });
+  if (text.includes('${{')) throw new Error(`unknown expression in ${template}`);
+  return text;
+}
+
+// The contexts of a run for a PR whose base is `base`, and for a push to `branch`.
+const onPr = (base) => ({
+  github: {
+    event_name: 'pull_request',
+    base_ref: base,
+    ref_name: '14/merge',
+    event: { pull_request: { number: 14, base: { ref: base } } },
+  },
+});
+const onPush = (branch) => ({
+  github: { event_name: 'push', base_ref: '', ref_name: branch, event: {} },
+});
+
+// The name of the sentinel check that a run of repo.yml creates, in a context.
+function sentinelOfRun(context) {
+  const names = scalars('repo.yml', 'name').filter((value) => value.startsWith('repo checks'));
+  return evaluate(only(names, 'sentinel jobs'), context);
+}
+
+// What the gate step of ci-gate.yml gives the gate, in a context.
+function gateEnv(context) {
+  const env = {};
+  for (const key of ['PR_NUMBER', 'PR_BASE_REF', 'GATE_SENTINEL']) {
+    env[key] = evaluate(only(scalars('ci-gate.yml', key), key), context);
+  }
+  return env;
+}
 
 test('only the gate workflow runs a check named ci-gate', () => {
   assert.deepEqual(filesNaming('ci-gate'), ['ci-gate.yml']);
 });
 
-test('only the repository workflow runs the sentinel check', () => {
-  assert.deepEqual(filesNaming(`repo checks \\(${escape(BASE_OF_RUN)}\\)`), ['repo.yml']);
+test('only the repository workflow runs a check named repo checks…', () => {
+  assert.deepEqual(filesNaming('repo checks.*'), ['repo.yml']);
 });
 
-test('the gate waits for the sentinel of the current base of the PR', () => {
-  const gate = readFileSync(`${WORKFLOWS}ci-gate.yml`, 'utf8');
-  const sentinels = [...gate.matchAll(/^[ \t]+GATE_SENTINEL:[ \t]*(.*)$/gm)].map((match) => match[1]);
-  assert.deepEqual(sentinels, [`"repo checks (${BASE_OF_PR})"`]);
-  const repo = readFileSync(`${WORKFLOWS}repo.yml`, 'utf8');
-  assert.match(repo, new RegExp(`^    name: repo checks \\(${escape(BASE_OF_RUN)}\\)$`, 'm'));
+// The sentinel names the base its run was for, and the gate waits for the one of the current base
+// of the PR: after a change of base, the checks of the old one do not count.
+test('the gate waits for the sentinel of a run on the base of the PR', () => {
+  for (const base of ['main', 'fix/x']) {
+    assert.equal(gateEnv(onPr(base)).GATE_SENTINEL, sentinelOfRun(onPr(base)), base);
+  }
+});
+
+test('the gate does not take the sentinel of a run on another base', () => {
+  assert.notEqual(gateEnv(onPr('main')).GATE_SENTINEL, sentinelOfRun(onPr('fix/x')));
+  assert.notEqual(gateEnv(onPr('fix/x')).GATE_SENTINEL, sentinelOfRun(onPr('main')));
+});
+
+test('a push to main runs the sentinel of main', () => {
+  assert.equal(sentinelOfRun(onPush('main')), 'repo checks (main)');
+});
+
+test('the gate accepts what its workflow gives it', () => {
+  const env = { REPO: 'o/r', PR_HEAD_SHA: 'sha', GITHUB_TOKEN: 't', ...gateEnv(onPr('fix/x')) };
+  const config = readConfig(env);
+  assert.equal(config.prNumber, 14);
+  assert.equal(config.baseRef, 'fix/x');
+  assert.equal(config.family, 'repo checks');
+});
+
+test('the evaluator refuses the expressions it does not know', () => {
+  const unknown = [
+    "${{ github.base_ref && 'x' }}",
+    "${{ format('{0}', github.ref_name) }}",
+    "${{ 'main' }}",
+    '${{ !github.base_ref }}',
+    '${{ github.head_ref }}',
+    '${{ github.base_ref.x }}',
+    '${{ github.base_ref ',
+  ];
+  for (const template of unknown) assert.throws(() => evaluate(template, onPr('main')), template);
+  const known = 'a ${{ github.base_ref || github.ref_name }} b';
+  assert.equal(evaluate(known, onPush('main')), 'a main b');
 });
 
 test('the gate checks out its scripts from the base branch only', () => {
