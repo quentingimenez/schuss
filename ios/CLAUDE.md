@@ -62,9 +62,8 @@ Pousse la branche et ouvre une PR en brouillon : `ios.yml` tourne sur chaque pus
 - `gh run download <id> -n screenshots` pour les captures, `-n Schuss-ipa` pour l'`.ipa`,
   `-n xcresult` pour le détail d'un échec de test.
 
-Le job `ios app` démarre le simulateur, construit l'XCFramework, génère les textes et le projet,
-lance les tests sur le simulateur une fois démarré, puis construit l'`.ipa`. Les paquets Swift
-sont en cache. Le job `ios mutation` lance Muter sur une PR.
+Le job `ios app` construit l'XCFramework, génère les textes et le projet, lance les tests sur le
+simulateur, puis construit l'`.ipa`. Le job `ios mutation` lance Muter sur une PR.
 
 ## Tests
 

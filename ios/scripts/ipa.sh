@@ -10,7 +10,6 @@ xcodebuild build \
   -configuration Release \
   -destination generic/platform=iOS \
   -derivedDataPath ios/build/DerivedData \
-  -clonedSourcePackagesDirPath ios/build/SourcePackages \
   -onlyUsePackageVersionsFromResolvedFile \
   CODE_SIGNING_ALLOWED=NO
 

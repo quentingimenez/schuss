@@ -351,7 +351,6 @@ pub const STAGES: &[Stage] = &[
             "ios/scripts/ipa.sh",
             "ios/scripts/mutate.sh",
             "ios/scripts/muter-verdict.sh",
-            "ios/scripts/simulator.sh",
             "ios/scripts/test.sh",
             "ios/scripts/xcframework.sh",
             "ios/scripts/xcode.sh",
@@ -936,7 +935,7 @@ mod tests {
 
     /// The actions a replayed workflow may use, pinned by commit, and the inputs each may take.
     /// Each one sets up a tool or a cache, or keeps a file of the run: none can change a command.
-    const ACTIONS: [(&str, &[&str]); 6] = [
+    const ACTIONS: [(&str, &[&str]); 5] = [
         ("actions/checkout", &["persist-credentials", "fetch-depth"]),
         (
             "actions/setup-node",
@@ -948,17 +947,7 @@ mod tests {
             "actions/upload-artifact",
             &["name", "path", "if-no-files-found", "retention-days"],
         ),
-        ("actions/cache", &["path", "key"]),
     ];
-
-    /// What a cache keeps between runs: the Swift packages that xcodebuild clones for the app of
-    /// ios/, which its scripts read with `-clonedSourcePackagesDirPath`. A restored cache holds
-    /// sources that the build checks out again at the revisions of ios/Package.resolved.
-    const CACHES: [&str; 1] = ["ios/build/SourcePackages"];
-
-    /// Its key: the Xcode that resolves the packages, and the versions that it resolves.
-    const CACHE_KEY: &str =
-        "ios-packages-${{ env.XCODE_VERSION }}-${{ hashFiles('ios/Package.resolved') }}";
 
     /// What the uploads keep, and nothing else of the runner: the report of the end-to-end tests
     /// of web/, the screenshots of the iOS app, the result bundle of its failed tests, and its
@@ -1403,9 +1392,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     /// simulator, `XcodeGen` and Muter. Coder is Linux, so `verify` cannot replay them: the macOS
     /// jobs of the PR are their check. [`exempt`] allows them in such a job of ios.yml only, and
     /// nothing else that a stage does not replay.
-    const MACOS_ONLY: [&str; 7] = [
+    const MACOS_ONLY: [&str; 6] = [
         "bash ios/scripts/xcode.sh",
-        "bash ios/scripts/simulator.sh",
         "bash ios/scripts/xcframework.sh",
         "bash ios/scripts/generate.sh",
         "bash ios/scripts/test.sh",
@@ -1683,8 +1671,6 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "{workflow}: {action} with {input}"
             );
             let fixed: &[&str] = match input.as_str() {
-                "path" if action == "actions/cache" => &CACHES,
-                "key" => &[CACHE_KEY],
                 "persist-credentials" => &["false"],
                 "fetch-depth" => &["0"],
                 "cache" => &["npm"],
@@ -1808,57 +1794,6 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             let message = refusal(text);
             assert!(message.contains(expected), "{text}: {message:?}");
         }
-    }
-
-    #[test]
-    fn the_drift_tests_refuse_another_cache() {
-        let job = |step: &str| format!("jobs:\n  a:\n    steps:\n      - {step}\n");
-        let commit = "3d3c42e5aac5ba805825da76410c181273ba90b1";
-        let cases = [
-            (
-                job(&format!(
-                    "uses: actions/cache@{commit}\n        with:\n          path: ios/build\n          \
-                     key: {CACHE_KEY}"
-                )),
-                "actions/cache with path: ios/build",
-            ),
-            (
-                job(&format!(
-                    "uses: actions/cache@{commit}\n        with:\n          path: {}\n          \
-                     key: ios-packages",
-                    CACHES[0]
-                )),
-                "actions/cache with key: ios-packages",
-            ),
-            (
-                job(&format!(
-                    "uses: actions/cache@{commit}\n        with:\n          path: {}\n          \
-                     key: {CACHE_KEY}\n          restore-keys: ios-packages-",
-                    CACHES[0]
-                )),
-                "actions/cache with restore-keys",
-            ),
-            (
-                job(&format!(
-                    "uses: actions/upload-artifact@{commit}\n        with:\n          name: x\n          \
-                     path: {}",
-                    CACHES[0]
-                )),
-                "actions/upload-artifact with path: ios/build/SourcePackages",
-            ),
-        ];
-        refuse(&cases);
-    }
-
-    #[test]
-    fn the_drift_tests_take_the_cache_of_the_swift_packages() {
-        let commit = "3d3c42e5aac5ba805825da76410c181273ba90b1";
-        let text = format!(
-            "jobs:\n  a:\n    steps:\n      - uses: actions/cache@{commit}\n        with:\n          \
-             path: {}\n          key: {CACHE_KEY}\n",
-            CACHES[0]
-        );
-        assert_eq!(refusal(&text), "");
     }
 
     #[test]
@@ -2042,8 +1977,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 (
                     "ios-shellcheck",
                     "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh \
-                     ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/simulator.sh \
-                     ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh"
+                     ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh \
+                     ios/scripts/xcframework.sh ios/scripts/xcode.sh"
                         .to_owned()
                 ),
             ]

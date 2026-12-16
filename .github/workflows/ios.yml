@@ -100,8 +100,7 @@ jobs:
       # The scripts that only the macOS jobs run, each named: verify replays this line as it is.
       - name: Scripts of the macOS jobs
         run: shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh
-          ios/scripts/muter-verdict.sh ios/scripts/simulator.sh ios/scripts/test.sh
-          ios/scripts/xcframework.sh ios/scripts/xcode.sh
+          ios/scripts/muter-verdict.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh
 
   app:
     name: ios app
@@ -115,16 +114,6 @@ jobs:
       # Xcode of XCODE_VERSION, whose Swift has the major and minor version of SWIFT_VERSION.
       - name: Select Xcode
         run: bash ios/scripts/xcode.sh
-
-      # The simulator of the tests boots while the job builds; test.sh waits for it.
-      - name: Boot the simulator
-        run: bash ios/scripts/simulator.sh
-
-      # The Swift packages of the app, cloned by xcodebuild at the versions of ios/Package.resolved.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ios/build/SourcePackages
-          key: ios-packages-${{ env.XCODE_VERSION }}-${{ hashFiles('ios/Package.resolved') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
