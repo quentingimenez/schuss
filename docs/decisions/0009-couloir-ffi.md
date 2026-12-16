@@ -50,10 +50,11 @@ statiques d'iOS se construisent sous Linux, sans Xcode, pour `aarch64-apple-ios`
 `aarch64-apple-ios-sim` (`cargo rustc --crate-type staticlib`).
 
 **La CI** : `ffi.yml` a deux jobs, liaisons et wasm d'un côté, iOS de l'autre, sur chaque PR.
-`verify` en rejoue chaque ligne (étapes `bindings`, `wasm-tests`, `ios`, `ios-sim`). Pour ce
-workflow, les listes fermées du test anti-divergence s'étendent de deux choses :
-`CARGO_WASM_BINDGEN`, la version du CLI, et les lignes `rustup target add` dont chaque cible est
-une cible des apps (`xtask/src/no_std.rs`). Le CLI wasm-bindgen a la version du crate
+`verify` en rejoue chaque ligne (étapes `bindings`, `wasm-tests`, `ios`, `ios-sim`). Pour lui,
+les listes fermées du test anti-divergence s'étendent de deux choses : `CARGO_WASM_BINDGEN`, la
+version du CLI, et les lignes `rustup target add` dont chaque cible est une cible des apps
+(`xtask/src/no_std.rs`). Ces listes sont communes à tous les workflows rejoués : chacun d'eux
+admet désormais les deux, pas `ffi.yml` seul. Le CLI wasm-bindgen a la version du crate
 `wasm-bindgen` de `Cargo.lock`, dans l'image Coder comme dans la CI (`ci_pins`) : un autre refuse
 le `.wasm`. La mutation du diff passe `--all-features`, pour construire et muter
 `uniffi-bindgen`.
