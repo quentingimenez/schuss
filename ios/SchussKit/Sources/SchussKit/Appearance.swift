@@ -43,6 +43,6 @@ public struct Appearance: Equatable, Sendable {
     /// The scheme that the app asks of the system, for its screens and its status bar: the
     /// stored scheme, when one is stored; none otherwise, and the system keeps its own.
     public static func forcedScheme(stored: String?) -> Scheme? {
-        nil
+        Scheme(stored: stored)
     }
 }
