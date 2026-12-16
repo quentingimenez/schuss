@@ -198,18 +198,19 @@ n'admet que des listes fermées, à chaque niveau :
   (`upload-artifact`) peut aussi tourner sans condition, `always()` ou `failure()` : il ne
   lance rien et ne change aucun verdict. Le web garde le rapport d'un run rouge (`failure()`),
   iOS ses captures (`always()`), le détail d'un échec et son `.ipa` ;
-- cinq actions (checkout, setup-node, install-action, rust-cache, upload-artifact), épinglées par
-  commit, chacune avec une liste fermée d'entrées. Les valeurs qui touchent une commande sont
-  fixées : un `tool` nomme une variable `CARGO_*` de la liste, `cache-dependency-path` le
-  lockfile d'un couloir, un `path` d'artefact l'un des chemins de la liste, et `ci_pins` compare
-  ces versions et celle de Node au Dockerfile ;
+- six actions (checkout, setup-node, install-action, rust-cache, upload-artifact, cache),
+  épinglées par commit, chacune avec une liste fermée d'entrées. Les valeurs qui touchent une
+  commande sont fixées : un `tool` nomme une variable `CARGO_*` de la liste, `cache-dependency-path`
+  le lockfile d'un couloir, un `path` d'artefact l'un des chemins de la liste, celui du cache les
+  paquets Swift de l'app iOS (`ios/build/SourcePackages`) avec sa clé, et `ci_pins` compare ces
+  versions et celle de Node au Dockerfile ;
 - trois blocs `run:` multilignes, aux textes exacts : l'installation d'actionlint et de
   shellcheck, celle de Swift pour Linux, et celle de shellcheck dans le job Linux de `ios.yml` ;
 - trois sortes de commandes d'une ligne hors des étapes : `rustup target add`, avec des cibles
   des apps (`xtask/src/no_std.rs`) seulement ; l'installation du navigateur de Playwright, mot
   pour mot (`PLAYWRIGHT_INSTALL`), dans `web.yml` seulement : elle installe des paquets système,
   et l'image Coder a le même navigateur, à la version de `@playwright/test` du lockfile
-  (`ci_pins`) ; et dans un job macOS de `ios.yml` seulement, les six scripts de `ios/scripts/`
+  (`ci_pins`) ; et dans un job macOS de `ios.yml` seulement, les sept scripts de `ios/scripts/`
   de la liste `MACOS_ONLY` (`xtask/src/verify.rs`), que ni Linux ni Coder ne peuvent lancer.
 
 Chaque commande d'une ligne, mot pour mot, est une étape, et chaque étape est une commande d'un

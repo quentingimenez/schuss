@@ -23,7 +23,7 @@ unzip -q "$xcodegen/xcodegen.zip" -d "$xcodegen"
 swiftpm=ios/Schuss.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
 if [ ! -f ios/Package.resolved ]; then
   xcodebuild -resolvePackageDependencies -project ios/Schuss.xcodeproj -scheme Schuss \
-    -derivedDataPath ios/build/DerivedData
+    -derivedDataPath ios/build/DerivedData -clonedSourcePackagesDirPath ios/build/SourcePackages
   cat "$swiftpm/Package.resolved"
   echo "generate.sh: no ios/Package.resolved; commit the versions above as that file" >&2
   exit 1

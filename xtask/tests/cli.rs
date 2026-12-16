@@ -295,7 +295,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "node scripts/ci/npm-audit.mjs web",
             "swift format lint --strict --recursive ios",
             "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors",
-            "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
+            "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/simulator.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
         ])
     );
     // The pass of fuzz-check counts the fuzz workspaces, as `cargo xtask fuzz-check` does: a pass
@@ -348,7 +348,7 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "node scripts/ci/npm-audit.mjs web",
             "swift format lint --strict --recursive ios",
             "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors",
-            "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
+            "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/simulator.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
         ])
     );
     assert_eq!(output.status.code(), Some(0));

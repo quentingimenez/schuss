@@ -49,7 +49,11 @@ L'app suit le schéma du système, sauf choix enregistré (`schuss.theme`, `schu
 UserDefaults), et appelle `coreVersion()`.
 
 **La CI macOS** (`ios.yml`, jobs `ios app` et `ios mutation`) tourne sur l'image `xcode-27`, avec
-Xcode 27.2 choisi par `xcode-select` et le simulateur iPhone 17 sous iOS 27.2. Elle fait ce que
+Xcode 27.2 choisi par `xcode-select` et le simulateur iPhone 17 sous iOS 27.2. Le simulateur
+démarre au début du job (`ios/scripts/simulator.sh`), pendant que le job construit, et `test.sh`
+attend la fin de son démarrage ; les paquets Swift clonés par xcodebuild
+(`ios/build/SourcePackages`) sont gardés en cache, par version d'Xcode et de
+`ios/Package.resolved`. Elle fait ce que
 Linux ne peut pas : l'XCFramework, le projet, les tests unitaires, les captures en clair et en
 sombre (swift-snapshot-testing 1.19.7, quatre palettes), les tests d'interface avec l'audit
 d'accessibilité d'XCTest, l'`.ipa` non signé, et sur une PR, Muter. Chaque job a 25 minutes au
@@ -71,7 +75,7 @@ construction de l'app, qui le lance sur `strings/fr.json`, puis les tests d'inte
 ce qu'il a écrit. Le job de mutation est donc la porte de mutation d'iOS, hors de
 `verify --mutants`.
 
-**Le test anti-divergence garde une liste fermée.** Les lignes que seul macOS lance sont six
+**Le test anti-divergence garde une liste fermée.** Les lignes que seul macOS lance sont sept
 scripts de `ios/scripts/`, écrits à l'identique dans `MACOS_ONLY` (`xtask/src/verify.rs`). Elles
 ne passent que dans un job macOS (`runs-on` en `macos-` ou `xcode-`) de `ios.yml`, et ses tests
 refusent toute autre ligne, la même ligne ailleurs, ou un script de plus. Un envoi d'artefact
