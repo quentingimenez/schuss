@@ -1,0 +1,84 @@
+name: rust
+
+# The Rust battery. `cargo xtask verify` replays these command lines verbatim: every single-line
+# `run:` here is a stage of xtask/src/verify.rs, and its tests fail when the two drift apart.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.rs"
+      - "**/Cargo.toml"
+      - Cargo.lock
+      - rust-toolchain.toml
+      - clippy.toml
+      - deny.toml
+      - .cargo/**
+      - .devcontainer/**
+      - contracts/**
+      - fixtures/**
+      # The xtask tests read every workflow.
+      - .github/workflows/**
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Same versions as .devcontainer/Dockerfile (checked by xtask/tests/ci_pins.rs).
+  CARGO_NEXTEST: cargo-nextest@0.9.154
+  CARGO_SUPPLY_CHAIN: cargo-deny@0.22.3,cargo-audit@0.23.0
+
+jobs:
+  lint:
+    name: rust lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo doc --workspace --no-deps --all-features --locked
+
+  test:
+    name: rust tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: ${{ env.CARGO_NEXTEST }}
+      - run: cargo nextest run --workspace --all-features --locked --no-fail-fast
+      - run: cargo test --workspace --doc --all-features --locked
+
+  supply-chain:
+    name: rust supply chain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: ${{ env.CARGO_SUPPLY_CHAIN }}
+      - run: cargo deny --locked check
+      - run: cargo audit

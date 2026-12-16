@@ -1,0 +1,26 @@
+# Supply-chain policy of the Rust workspace (cargo-deny), blocking in CI: `cargo deny --locked check`.
+# Every exception is justified here. cargo-audit does not read this file: an advisory ignored
+# here is also ignored in .cargo/audit.toml, with the same reason.
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+ignore = []
+
+[licenses]
+# Licences compatible with shipping the code under MIT OR Apache-2.0. A new one is justified here.
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
+confidence-threshold = 0.9
+unused-allowed-license = "allow"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

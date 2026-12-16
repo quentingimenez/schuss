@@ -1,8 +1,10 @@
 # Vérification : le pipeline de LiveChat, appliqué à Schuss
 
-> **État : plan.** Rien de ce qui suit n'existe encore. `cargo xtask verify`, la CI et les
-> outils arrivent au jalon 0 ; ce document sera alors mis à jour avec les commandes réelles.
-> Avant cela, aucun changement ne peut être présenté comme vérifié.
+> **État : en place pour Rust et les scripts du dépôt.** `cargo xtask verify` et la CI existent
+> pour le cœur Rust (vide pour l'instant), les scripts du dépôt et les workflows ; `--mutants`
+> mute le diff Rust et les scripts du gate. La mutation du diff en CI, le fuzz, le web, Android,
+> iOS et le contraste arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape n'existe pas,
+> rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
@@ -27,8 +29,8 @@ Les vues ne contiennent aucune logique.
 2. **Les tests rouges d'abord** : le test qui prouve la règle existe et échoue avant
    l'implémentation. Un agent testeur les écrit sur la branche de la tâche, puis l'agent
    d'implémentation reprend la même branche.
-3. **L'implémentation**, puis `cargo xtask verify --offline`, qui doit sortir en 0.
-4. **La mutation, en tuer ou justifier** : `cargo xtask verify --offline --mutants`.
+3. **L'implémentation**, puis `cargo xtask verify`, qui doit sortir en 0.
+4. **La mutation, en tuer ou justifier** : `cargo xtask verify --mutants`.
    - L'étape échoue tant qu'il reste un mutant manqué.
    - Chaque mutant manqué est tué par un test, ou justifié dans la section
      [Mutants justifiés](#mutants-justifiés) (`fichier:ligne`, catégorie, risque résiduel).
@@ -81,41 +83,82 @@ Ce sont les règles de l'`AGENTS.md` de LiveChat.
 Comme dans LiveChat :
 - Il rejoue la batterie de la CI étape par étape, avec une ligne `PASS <étape>` ou
   `FAIL <étape>` par étape. Son code de sortie est le nombre d'étapes en échec.
-- Les arguments de chaque étape sont copiés mot pour mot des workflows. Un test lit les
-  workflows et échoue si les deux divergent.
-- `--locked` partout ; `--offline` ; `--mutants` ajoute la mutation du diff.
+- Les arguments de chaque étape sont copiés mot pour mot des workflows. Un test
+  (`xtask/src/verify.rs`, module `tests`) lit les workflows et échoue si les deux divergent,
+  dans un sens comme dans l'autre.
+- `--locked` partout. La vérification qui compte tourne en ligne, comme la CI. `--offline`
+  ajoute le drapeau hors-ligne de chaque outil (`--offline`, `--no-fetch` pour `cargo audit`,
+  `--cargo-arg=--offline` pour cargo-mutants) : c'est un repli quand le réseau manque. Il lit
+  les caches remplis par un passage en ligne, et la base d'alertes locale peut être plus vieille
+  que celle de la CI : un vert hors-ligne ne remplace pas un vert en ligne.
+- `--mutants` ajoute, après la batterie, l'étape `mutants` : cargo-mutants sur les lignes `.rs`
+  changées depuis la base commune de `HEAD` et `origin/main`, puis `gate-mutation`
+  (`npm run test:mutation`, Stryker sur les scripts du gate). Un fichier `.rs` non suivi par Git
+  échappe à `git diff` : l'étape échoue alors en le nommant, d'où le `git add -N .` d'avant.
+- Les commandes écrivent leur sortie sur stderr ; stdout ne porte que les lignes de verdict.
 - Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS) ne tournent que dans GitHub
   Actions.
+- Les outils ont les mêmes versions dans Coder et dans la CI : le test `xtask/tests/ci_pins.rs`
+  compare `.devcontainer/Dockerfile`, `rust-toolchain.toml` et les workflows
+  ([décision 0004](decisions/0004-ci-sans-image-commune.md)).
 
-Les étapes prévues :
+Les commandes :
+
+```
+projet run --copy <id> 'cargo xtask verify'
+```
+
+```
+projet run --copy <id> 'git add -N . && cargo xtask verify --mutants'
+```
+
+Les étapes en place :
+
+| Étape | Ce qu'elle lance | Workflow |
+|---|---|---|
+| fmt | `cargo fmt --all --check` | `rust.yml` |
+| clippy | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | `rust.yml` |
+| doc | `cargo doc --workspace --no-deps --all-features --locked` (lints rustdoc refusés dans `Cargo.toml`) | `rust.yml` |
+| tests | `cargo nextest run --workspace --all-features --locked --no-fail-fast` | `rust.yml` |
+| doctests | `cargo test --workspace --doc --all-features --locked` | `rust.yml` |
+| deny | `cargo deny --locked check` | `rust.yml` |
+| audit | `cargo audit` | `rust.yml` |
+| npm | `npm ci --ignore-scripts` | `repo.yml` |
+| commits | `npx --no -- commitlint --from <merge-base avec origin/main> --to HEAD --verbose` | `repo.yml` |
+| repo-tests | `npm run test:repo` | `repo.yml` |
+| actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
+| mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest` | à venir en CI |
+| gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |
+
+Le test anti-divergence lit chaque workflow avec `xtask/src/workflow.rs`. Il refuse une commande
+qu'aucune étape ne rejoue, un bloc `run:` multiligne autre que les installations connues, une
+action hors de la liste fermée (checkout, setup-node, install-action, rust-cache), une variable
+d'environnement hors liste, une condition autre que celle du contrôle des commits, et les clés
+`defaults`, `working-directory`, `shell`, `continue-on-error`, `container` et `services`. Un
+nouveau workflow doit être rejoué ou exclu avec sa raison.
+
+Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 
 | Étape | Ce qu'elle lance |
 |---|---|
-| fmt | `cargo fmt --all --check` |
-| clippy | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| tests | `cargo nextest run --workspace --locked --no-fail-fast` (sans `--no-tests=pass`) |
-| doctests | `cargo test --doc --workspace --locked` |
 | fuzz-seeds | les graines et les résultats dorés de chaque cible de fuzz |
-| deny | `cargo deny check` |
 | web | types, Vitest, build |
 | android | `./gradlew verify` : ktlint, Android Lint, tests unitaires, build debug |
 | schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
 | contrast | le test de contraste des jetons d'identité et l'écart entre l'accent et les pistes (CIEDE2000, en daltonisme simulé), sur les quatre palettes : Givre et Poudreuse, en clair et en sombre |
 | generated | les fichiers générés (liaisons, textes, jetons) sont à jour |
-| mutants (`--mutants`) | `cargo mutants --in-place --in-diff`, puis Pitest, Stryker, en tuer ou justifier |
-
-Les arguments exacts seront ceux des workflows du jalon 0 ; le test anti-divergence les garde
-identiques.
+| mutants en CI | la mutation du diff Rust dans `rust.yml`, que `--mutants` rejouera |
+| mutants des couloirs (`--mutants`) | Pitest (Android), Stryker (web), en tuer ou justifier |
 
 ## La table : phase → technique → commande → contrôle
 
 | Phase | Technique | Commande (prévue) | Contrôle |
 |---|---|---|---|
-| Avant prod | Unité, intégration, doctests | `cargo xtask verify --offline` | bloquant |
+| Avant prod | Unité, intégration, doctests | `cargo xtask verify` | bloquant |
 | Avant prod | Propriétés : proptest dans `core/tests/properties.rs`, kotest-property dans `android/core`, fast-check sur le web | dans `verify` | bloquant |
 | Avant prod | **Contrats gelés** : le format de paquet et l'API du cœur ont des fixtures dorées versionnées (`fixtures/golden-v1/`), intouchables, comme le protocole v2 de LiveChat. **Parité** : les mêmes scénarios tournent en Rust, Swift, Kotlin et sur le web | dans `verify` et la CI iOS | bloquant |
 | Avant prod | Fuzz des parseurs (GPX, paquet, GeoJSON) | graines et résultats dorés à chaque PR ; `cargo fuzz run` pendant 45 s par cible chaque nuit | graines bloquantes ; la nuit, un signal |
-| Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` avec son rapport, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --offline --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
+| Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` avec son rapport, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
 | Avant prod | Mutation par zone, la nuit, mesurée contre `scripts/mutants-baseline.json` (`caught_pct`, `min_mutants` comme plancher, zone « provisoire » avant sa première mesure) | nightly | score ≥ baseline |
 | Avant prod | Interface : Playwright de bout en bout (web) ; émulateur Android à chaque PR, sur la version la plus ancienne prise en charge et une récente ; XCUITest sur simulateur ; captures (Paparazzi, swift-snapshot-testing) en clair et en sombre | CI | bloquant |
 | Avant prod | Exploration au hasard du web avec Bombadil, comme LiveChat | CI | avertissement |
@@ -162,8 +205,11 @@ devient un test.
 ## Mutants justifiés
 
 Format d'une entrée : `fichier:ligne` — mutant — catégorie (équivalent, hors contrat…) — risque
-résiduel. En JavaScript, la ligne porte aussi un commentaire `// Stryker disable next-line
-<mutateur>: <raison>`, sans quoi Stryker compte le mutant comme manqué.
+résiduel. Le mutant est aussi écarté dans l'outil, sans quoi l'étape le compte comme manqué :
+- en JavaScript, la ligne porte un commentaire `// Stryker disable next-line <mutateur>:
+  <raison>` ;
+- en Rust, `.cargo/mutants.toml` reçoit une entrée `exclude_re` qui ne décrit que ce mutant,
+  avec un commentaire qui renvoie à cette section. Aucune n'existe encore.
 
 - `scripts/ci/gate.mjs:100` (lecture du corps d'une réponse en erreur, `.catch(() => '')`) —
   ArrowFunction `() => undefined` — équivalent : un corps `undefined` est faux comme `''`, et

@@ -43,8 +43,8 @@ body:
       label: Vérification
       description: Les commandes à lancer dans Coder.
       value: |
-        projet run --copy <id> "cargo xtask verify --offline"
-        projet run --copy <id> "cargo xtask verify --offline --mutants"
+        projet run --copy <id> 'cargo xtask verify'
+        projet run --copy <id> 'git add -N . && cargo xtask verify --mutants'
     validations:
       required: true
   - type: input

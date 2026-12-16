@@ -1,0 +1,17 @@
+[package]
+name = "xtask"
+description = "Tooling of the Schuss workspace: `cargo xtask verify` replays the CI battery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Reads the workflows for the drift tests of `verify`; without `encoding`, which only decodes
+# non-UTF-8 input.
+yaml-rust2 = { version = "=0.13.2", default-features = false }

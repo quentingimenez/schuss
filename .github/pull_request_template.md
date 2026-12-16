@@ -19,7 +19,7 @@ Closes #
 
 ## Vérification
 
-<!-- `cargo xtask verify --offline` and `--mutants` results, run in Coder, on which commit.
+<!-- `cargo xtask verify` and `cargo xtask verify --mutants` results, run in Coder, on which commit.
      Each missed mutant: killed by a test, or justified in docs/verification.md. -->
 
 ## Pas vérifié

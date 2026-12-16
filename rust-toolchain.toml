@@ -1,0 +1,6 @@
+# Rust toolchain of the repository, the same as .devcontainer/Dockerfile (checked by
+# xtask/tests/ci_pins.rs). rustup installs it on the first cargo command.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

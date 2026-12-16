@@ -174,9 +174,10 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
   - design : le test de contraste ;
   - commitlint et `actionlint`.
 - **La vitesse** :
-  - une seule image de conteneur sert à la CI Linux et à l'espace Coder, avec tous les outils
-    préinstallés. Rien ne s'installe à chaque run, et `verify` rejoue exactement la CI ;
-  - des caches pour Rust (sccache), Gradle, npm et SPM ;
+  - la CI installe les outils de chaque job en binaires précompilés, aux mêmes versions que
+    l'image de l'espace Coder ; un test compare ces versions, et `verify` rejoue exactement les
+    commandes de la CI ([décision 0004](decisions/0004-ci-sans-image-commune.md)) ;
+  - des caches pour Rust, Gradle, npm et SPM ;
   - un nouveau push annule le run précédent de la même PR ;
   - durées visées : moins de 8 minutes pour un couloir Linux, moins de 20 minutes pour iOS.
     Chaque job a un délai maximal.

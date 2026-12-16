@@ -1,0 +1,3 @@
+[alias]
+# `cargo xtask <task>`: tooling of the workspace (see xtask/src/lib.rs).
+xtask = "run --package xtask --locked --quiet --"

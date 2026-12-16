@@ -68,4 +68,4 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Workflow lint
-        run: actionlint -color
+        run: actionlint
