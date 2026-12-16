@@ -32,8 +32,9 @@ Les vues ne contiennent aucune logique.
 3. **L'implémentation**, puis `cargo xtask verify`, qui doit sortir en 0.
 4. **La mutation, en tuer ou justifier** : `cargo xtask verify --mutants`.
    - L'étape échoue tant qu'il reste un mutant manqué.
-   - Chaque mutant manqué est tué par un test, ou justifié dans la section
-     [Mutants justifiés](#mutants-justifiés) (`fichier:ligne`, catégorie, risque résiduel).
+   - Chaque mutant manqué est tué par un test, ou justifié (catégorie, risque résiduel) :
+     à côté du code dans un couloir, dans la section [Mutants justifiés](#mutants-justifiés)
+     pour l'orchestrateur.
    - Règle : zéro manqué non justifié.
 5. **Le sabotage** : casser l'invariant du produit, jamais le harnais de test.
    - Le test nommé doit échouer avec un message exploitable.
@@ -233,8 +234,15 @@ devient un test.
 
 ## Mutants justifiés
 
-Format d'une entrée : `fichier:ligne` — mutant — catégorie (équivalent, hors contrat…) — risque
-résiduel. Le mutant est aussi écarté dans l'outil, sans quoi l'étape le compte comme manqué :
+Un couloir justifie ses mutants à côté de son code, jamais ici
+([décision 0006](decisions/0006-ouverture-des-couloirs.md)) : un commentaire donne la catégorie
+et le risque résiduel, juste au-dessus de ce qui écarte le mutant dans l'outil
+(`#[mutants::skip]` en Rust, `// Stryker disable next-line` en TypeScript, `// muter:disable` en
+Swift, une exclusion de Pitest dans le Gradle du couloir).
+
+Cette section ne garde que les mutants de l'orchestrateur (`xtask/`, `scripts/`). Format d'une
+entrée : `fichier:ligne` — mutant — catégorie (équivalent, hors contrat…) — risque résiduel. Le
+mutant est aussi écarté dans l'outil, sans quoi l'étape le compte comme manqué :
 - en JavaScript, la ligne porte un commentaire `// Stryker disable next-line <mutateur>:
   <raison>` ;
 - en Rust, `.cargo/mutants.toml` reçoit une entrée `exclude_re` qui ne décrit que ce mutant,

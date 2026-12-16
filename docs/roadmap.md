@@ -37,19 +37,25 @@ remettre l'architecture en cause.
 **Découpage en vagues**
 - **Vague 0** (l'orchestrateur seul, dans l'ordre) :
   - le dépôt GitHub, ses règles, l'invitation de WardenPro et le tableau de bord ;
-  - le squelette du dépôt et les `CLAUDE.md` de chaque couloir ;
-  - les contrats v0 et les fixtures de la station de référence ;
-  - `verify` et la CI encore vides, le devcontainer.
+  - `verify`, la CI et le devcontainer ;
+  - les contrats (format 1 du paquet, API 1 du cœur, textes, spec de la connexité) et la
+    station de référence ;
+  - l'ouverture de chaque couloir, une PR chacun, dans l'ordre core, pipeline, ffi, design,
+    web, android, ios : son squelette, un premier vrai test, toutes ses étapes de CI du jalon 0
+    et leur reprise dans `verify`, ses outils dans l'image Coder et son `CLAUDE.md`
+    ([décision 0006](decisions/0006-ouverture-des-couloirs.md)) ;
+  - les fiches de tâche de la vague 1.
 - **Vague 1**, sept tâches en parallèle, en deux workflows :
   - core : modèle, lecture du paquet, connexité ;
   - pipeline : le paquet de la station test ;
-  - ffi : la chaîne UniFFI et wasm ;
-  - ios : coque, carte, GPS en arrière-plan, HealthKit, baromètre, `.ipa` produit en CI ;
+  - ffi : l'API 1 du cœur exposée à Swift, Kotlin et au web ;
+  - ios : coque, carte, GPS en arrière-plan, HealthKit, baromètre ;
   - android : coque, carte, service GPS, baromètre ;
   - web : coque, carte, PWA ;
   - design : la déclinaison de l'identité choisie.
 - **Vague 2**, l'intégration : les trois apps affichent la station de référence à travers le
-  cœur, hors-ligne. Puis tes essais sur iPhone.
+  cœur, hors-ligne. Avant elle, l'API 2 du cœur donne ce que la carte dessine. Puis tes essais
+  sur iPhone.
 
 ## J1 : la carte
 
