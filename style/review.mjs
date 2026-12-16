@@ -21,8 +21,12 @@ const SHAPES = {
   'difficulty-square': (c) => c.rect(10, 10, 28, 28),
   'difficulty-triangle': (c) => { c.moveTo(24, 7); c.lineTo(41, 38); c.lineTo(7, 38); },
   'difficulty-diamond': (c) => { c.moveTo(24, 5); c.lineTo(43, 24); c.lineTo(24, 43); c.lineTo(5, 24); },
-  'difficulty-double-diamond': (c) => { for (const x of [14, 34]) { c.moveTo(x, 12); c.lineTo(x + 10, 24); c.lineTo(x, 36); c.lineTo(x - 10, 24); } },
+  'difficulty-double-diamond': (c) => { for (const x of [14, 34]) { c.moveTo(x, 12); c.lineTo(x + 10, 24); c.lineTo(x, 36); c.lineTo(x - 10, 24); c.closePath(); } },
+  'difficulty-freeride': (c) => { c.moveTo(24, 5); c.lineTo(43, 24); c.lineTo(24, 43); c.lineTo(5, 24); c.closePath(); },
+  'difficulty-extreme': (c) => { for (const x of [14, 34]) { c.moveTo(x, 12); c.lineTo(x + 10, 24); c.lineTo(x, 36); c.lineTo(x - 10, 24); c.closePath(); } },
 };
+// The pictograms drawn as outlines, to tell them from the filled ones.
+const HOLLOW = { 'difficulty-freeride': 6, 'difficulty-extreme': 4 };
 // The pictogram as MapLibre reads a signed distance field (that of TinySDF, radius 8, cutoff
 // 0.25): 192 on its edge, 32 more or less for each pixel of the map inside or outside it, so that
 // an outline of 2 pixels is 2 pixels wide on the map.
@@ -36,7 +40,12 @@ function image(id) {
   c.translate(-size / 2, -size / 2);
   c.beginPath();
   (SHAPES[id] ?? ((c) => c.arc(24, 24, 11, 0, 2 * Math.PI)))(c);
-  c.fill();
+  if (HOLLOW[id]) {
+    c.lineWidth = HOLLOW[id];
+    c.stroke();
+  } else {
+    c.fill();
+  }
   const shape = c.getImageData(0, 0, size, size).data;
   const inside = (x, y) => x >= 0 && y >= 0 && x < size && y < size && shape[(y * size + x) * 4 + 3] >= 128;
   // The pixels of each side of the edge: outside, then inside.
@@ -66,10 +75,13 @@ for (const [name, style] of Object.entries(data.styles)) {
   for (const layer of style.layers) if (layer.layout?.['text-font']) layer.layout['text-font'] = ['Open Sans Semibold'];
   for (const [source, collection] of Object.entries(data.features)) style.sources[source].data = collection;
   const map = new maplibregl.Map({ container: name, style, bounds: data.bbox, fitBoundsOptions: { padding: 24 }, attributionControl: { compact: false, customAttribution: data.attribution } });
+  // Each map by its palette, for a script that renders the page and checks what it draws.
+  (window.schussMaps ??= {})[name] = map;
   map.on('styleimagemissing', ({ id }) => map.addImage(id, image(id), { sdf: true, pixelRatio: RATIO }));
 }`;
 
-export function review(styles, features, bundle) {
+// The page, for `styles` by name, on the `features` of `bundle`, in the colours of `palette`.
+export function review(styles, features, bundle, palette) {
   const data = { styles, features, bbox: bundle.resort.bbox, attribution: bundle.attribution };
   const maps = Object.keys(styles).map((name) => `<figure><figcaption>${CAPTIONS[name]}</figcaption><div class="map" id="${name}"></div></figure>`);
   return `<!doctype html>
@@ -82,7 +94,7 @@ export function review(styles, features, bundle) {
 <link rel="stylesheet" href="${MAPLIBRE}.css" integrity="${SHEET}" crossorigin="anonymous">
 <script src="${MAPLIBRE}.js" integrity="${SCRIPT}" crossorigin="anonymous"></script>
 <style>
-body { margin: 0; font: 15px/1.45 system-ui, sans-serif; color: #111; background: #f4f4f4; }
+body { margin: 0; font: 15px/1.45 system-ui, sans-serif; color: ${palette.text}; background: ${palette.bg}; }
 header { max-width: 72rem; padding: 1rem 1.25rem 0; }
 main { display: grid; grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr)); gap: 1rem; padding: 1rem; }
 figure { margin: 0; }

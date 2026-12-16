@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { main, outputs } from '../build.mjs';
 import { features } from '../features.mjs';
 import { review } from '../review.mjs';
+import { palettes } from '../style.mjs';
 
 const STYLE = fileURLToPath(new URL('..', import.meta.url));
 const NAMES = ['givre-light', 'givre-dark', 'poudreuse-light', 'poudreuse-dark'];
@@ -104,8 +105,18 @@ test('the review page shows the four styles of dist/, as they are, on the refere
   assert.match(script, /new maplibregl\.Map\(/);
 });
 
+test('the review page takes its own colours from the tokens of Givre clair', () => {
+  const palette = palettes(readFileSync(new URL('../../design/dist/schuss-theme.css', import.meta.url), 'utf8'))['givre-light'];
+  const [, sheet] = outputs()['review.html'].match(/<style>\n(.*?)<\/style>/s) ?? assert.fail('no style');
+  assert.match(sheet, new RegExp(`^body \\{[^}]*color: ${palette.text};[^}]*background: ${palette.bg};`, 'm'));
+  const written = sheet.match(/#[0-9a-fA-F]{3,8}\b/g);
+  assert.ok(written.length >= 2);
+  for (const colour of written) assert.ok(Object.values(palette).includes(colour), colour);
+});
+
 test('the review page keeps its data out of the markup', () => {
-  const page = review({ 'givre-light': { name: '</script><script>alert(1)</script>' } }, {}, { resort: { bbox: [0, 0, 1, 1] }, attribution: '<b>' });
+  const bundle = { resort: { bbox: [0, 0, 1, 1] }, attribution: '<b>' };
+  const page = review({ 'givre-light': { name: '</script><script>alert(1)</script>' } }, {}, bundle, { bg: '#ffffff', text: '#000000' });
   const [, json] = page.match(/<script type="application\/json" id="data">(.*?)<\/script>/s);
   assert.deepEqual(JSON.parse(json), { styles: { 'givre-light': { name: '</script><script>alert(1)</script>' } }, features: {}, bbox: [0, 0, 1, 1], attribution: '<b>' });
   assert.doesNotMatch(json, /</);

@@ -23,7 +23,7 @@ export function outputs() {
   const styles = Object.fromEntries(PALETTES.map((name) => [name, style(...name.split('-'), found[name])]));
   return {
     ...Object.fromEntries(PALETTES.map((name) => [`dist/${name}.json`, `${JSON.stringify(styles[name], null, 2)}\n`])),
-    'review.html': review(styles, features(bundle), bundle),
+    'review.html': review(styles, features(bundle), bundle, found['givre-light']),
   };
 }
 

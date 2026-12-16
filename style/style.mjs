@@ -29,11 +29,14 @@ function fail(message) {
 }
 
 // The rating of each difficulty of OpenStreetMap (piste:difficulty) in each convention of the
-// bundle (decision 0005); a difficulty that a convention does not name has none (decision 0016).
+// bundle (decision 0005). A known hard difficulty never looks like an unknown one, which has no
+// rating: expert is a double black everywhere, freeride and extreme black and dashed (decision
+// 0016).
+const HARD = { expert: 'doubleBlack', freeride: 'freeride', extreme: 'extreme' };
 const CONVENTIONS = {
-  europe: { novice: 'green', easy: 'blue', intermediate: 'red', advanced: 'black' },
-  north_america: { novice: 'green', easy: 'green', intermediate: 'blue', advanced: 'black', expert: 'doubleBlack' },
-  japan: { novice: 'green', easy: 'green', intermediate: 'red', advanced: 'black' },
+  europe: { novice: 'green', easy: 'blue', intermediate: 'red', advanced: 'black', ...HARD },
+  north_america: { novice: 'green', easy: 'green', intermediate: 'blue', advanced: 'black', ...HARD },
+  japan: { novice: 'green', easy: 'green', intermediate: 'red', advanced: 'black', ...HARD },
 };
 // The colour, casing and pictogram of each rating. The pictogram goes with the colour
 // (docs/identite.md): a round, a square, a triangle, a diamond, and two for the double black.
@@ -43,6 +46,8 @@ const RATINGS = {
   red: { colour: 'runRed', casing: 'runCasing', pictogram: 'difficulty-triangle' },
   black: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'difficulty-diamond' },
   doubleBlack: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'difficulty-double-diamond' },
+  freeride: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'difficulty-freeride', dashed: true },
+  extreme: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'difficulty-extreme', dashed: true },
 };
 
 // An expression that gives `pick(rating)` for a run rated in the convention of its resort, and
@@ -65,6 +70,14 @@ const empty = () => ({ type: 'geojson', data: { type: 'FeatureCollection', featu
 const slot = (id) => ({ id, type: 'background', layout: { visibility: 'none' } });
 // A width in pixels that grows with the zoom: half of `base` at zoom 12, one and a half at 17.
 const width = (base) => ['interpolate', ['linear'], ['zoom'], 12, base / 2, 17, base * 1.5];
+// The widths of a run, of its casing and of a lift: a lift is a thin line, half a run at most.
+const RUN = 2.5;
+const CASING = RUN + 2;
+const LIFT = RUN / 2;
+const DASHES = [2, 1.5];
+// The runs of the alpine area: its runs, its connections and its snow parks. The other
+// activities (cross-country, sledging, ski touring) come with J4 (docs/cadrage.md).
+const alpine = ['match', ['get', 'kind'], ['downhill', 'connection', 'snow_park'], true, false];
 
 export function style(theme, scheme, palette) {
   const token = (name) => palette[name] ?? fail(`${theme} ${scheme}: no token ${name} in design/dist`);
@@ -73,8 +86,11 @@ export function style(theme, scheme, palette) {
     layout: { 'text-field': field, 'text-font': [`${token('fontText')} SemiBold`], 'text-size': 13, ...layout },
     paint: { 'text-color': token('label'), 'text-halo-color': token('halo'), 'text-halo-width': 1.5, ...paint },
   });
-  const along = { 'symbol-placement': 'line' };
+  // A name along the middle of its line, away from the stations where names and places crowd.
+  const along = { 'symbol-placement': 'line-center' };
   const isRated = rated(() => true, false);
+  const drawn = (filter) => ['all', alpine, filter];
+  const colour = rated((r) => token(r.colour), neutral);
   // In the dark, the black pictogram of a black run reads on its outline: 2 px of the casing of the
   // black run, which stands out from the background (the choice of the user, decision 0016).
   const outline = scheme === 'dark' ? rated((r) => (r.colour === 'runBlack' ? 2 : 1), 1) : 1;
@@ -89,21 +105,22 @@ export function style(theme, scheme, palette) {
       { id: 'background', type: 'background', paint: { 'background-color': token('mapBase') } },
       slot('slot-relief'),
       slot('slot-basemap'),
-      { id: 'run-casings', type: 'line', source: 'runs', paint: { 'line-color': rated((r) => token(r.casing), token('runCasing')), 'line-width': width(4.5) } },
-      { id: 'runs', type: 'line', source: 'runs', filter: isRated, paint: { 'line-color': rated((r) => token(r.colour), neutral), 'line-width': width(2.5) } },
-      { id: 'runs-unrated', type: 'line', source: 'runs', filter: ['!', isRated], paint: { 'line-color': neutral, 'line-width': width(2), 'line-dasharray': [2, 1.5] } },
-      { id: 'lifts', type: 'line', source: 'lifts', paint: { 'line-color': token('lift'), 'line-width': width(1.5) } },
+      { id: 'run-casings', type: 'line', source: 'runs', filter: alpine, paint: { 'line-color': rated((r) => token(r.casing), token('runCasing')), 'line-width': width(CASING) } },
+      { id: 'runs', type: 'line', source: 'runs', filter: drawn(rated((r) => !r.dashed, false)), paint: { 'line-color': colour, 'line-width': width(RUN) } },
+      { id: 'runs-dashed', type: 'line', source: 'runs', filter: drawn(rated((r) => r.dashed === true, false)), paint: { 'line-color': colour, 'line-width': width(RUN), 'line-dasharray': DASHES } },
+      { id: 'runs-unrated', type: 'line', source: 'runs', filter: drawn(['!', isRated]), paint: { 'line-color': neutral, 'line-width': width(RUN), 'line-dasharray': DASHES } },
+      { id: 'lifts', type: 'line', source: 'lifts', paint: { 'line-color': token('lift'), 'line-width': width(LIFT) } },
       { id: 'stations', type: 'circle', source: 'stations', paint: { 'circle-color': token('lift'), 'circle-radius': 3.5, 'circle-stroke-color': token('halo'), 'circle-stroke-width': 1.5 } },
       { id: 'pois', type: 'circle', source: 'pois', paint: { 'circle-color': token('poiBg'), 'circle-radius': 11, 'circle-stroke-color': token('poiFg'), 'circle-stroke-width': 1 } },
       {
         id: 'run-pictograms',
         type: 'symbol',
         source: 'runs',
-        filter: isRated,
-        layout: { ...along, 'symbol-spacing': 180, 'icon-image': rated((r) => r.pictogram, ''), 'icon-rotation-alignment': 'viewport' },
-        paint: { 'icon-color': rated((r) => token(r.colour), neutral), 'icon-halo-color': rated((r) => token(r.casing), neutral), 'icon-halo-width': outline },
+        filter: drawn(isRated),
+        layout: { 'symbol-placement': 'line', 'symbol-spacing': 180, 'icon-image': rated((r) => r.pictogram, ''), 'icon-rotation-alignment': 'viewport' },
+        paint: { 'icon-color': colour, 'icon-halo-color': rated((r) => token(r.casing), neutral), 'icon-halo-width': outline },
       },
-      { id: 'run-labels', type: 'symbol', source: 'runs', ...label(name, along) },
+      { id: 'run-labels', type: 'symbol', source: 'runs', filter: alpine, ...label(name, along) },
       { id: 'lift-labels', type: 'symbol', source: 'lifts', ...label(name, along) },
       {
         id: 'poi-labels',

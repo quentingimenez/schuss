@@ -1,6 +1,7 @@
 // The map style (style.mjs) in its four palettes: valid for MapLibre, coloured with the tokens of
 // design/dist/ only, a run coloured and marked by its difficulty in the convention of its resort,
-// anything else neutral, and readable on the background of the map.
+// a known hard difficulty never like an unknown one, anything else neutral, lifts thin and never
+// in the colour of a run, and the whole readable on the background of the map.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -8,6 +9,7 @@ import { test } from 'node:test';
 import { Color, createPropertyExpression, featureFilter, latest, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 
 import { contrastRatio } from '../../design/color.mjs';
+import { features } from '../features.mjs';
 import { palettes, style } from '../style.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -16,9 +18,14 @@ const STYLES = ['givre-light', 'givre-dark', 'poudreuse-light', 'poudreuse-dark'
   const [theme, scheme] = name.split('-');
   return { name, palette: PALETTES[name], style: style(theme, scheme, PALETTES[name]) };
 });
+const BUNDLE = JSON.parse(read('../../fixtures/pralouvet-1850/bundle.json'));
 const SCHEMA = JSON.parse(read('../../contracts/bundle.schema.json')).$defs;
 const CONVENTIONS = SCHEMA.resort.properties.difficulty_convention.enum;
 const DIFFICULTIES = SCHEMA.run.properties.difficulty.enum;
+const KINDS = SCHEMA.run.properties.kind.enum;
+// The kinds of runs drawn now, in the alpine style. The others (nordic, ski touring, sledging,
+// walking, play areas) wait for J4 (docs/cadrage.md).
+const ALPINE = ['downhill', 'connection', 'snow_park'];
 
 // Decision 0016, after decision 0005: the European green, blue, red and black; the green circle,
 // blue square, black diamond and double black diamond of North America; Japan's green, red and
@@ -28,23 +35,39 @@ const BLUE = ['runBlue', 'runCasing', 'difficulty-square'];
 const RED = ['runRed', 'runCasing', 'difficulty-triangle'];
 const BLACK = ['runBlack', 'runCasingBlack', 'difficulty-diamond'];
 const DOUBLE_BLACK = ['runBlack', 'runCasingBlack', 'difficulty-double-diamond'];
-const RATED = {
-  europe: { novice: GREEN, easy: BLUE, intermediate: RED, advanced: BLACK },
-  north_america: { novice: GREEN, easy: GREEN, intermediate: BLUE, advanced: BLACK, expert: DOUBLE_BLACK },
-  japan: { novice: GREEN, easy: GREEN, intermediate: RED, advanced: BLACK },
+// A known hard difficulty never looks like an unknown one: expert is a double black everywhere,
+// freeride and extreme are black and dashed, each with a pictogram of its own.
+const HARD = {
+  expert: DOUBLE_BLACK,
+  freeride: ['runBlack', 'runCasingBlack', 'difficulty-freeride'],
+  extreme: ['runBlack', 'runCasingBlack', 'difficulty-extreme'],
 };
+const RATED = {
+  europe: { novice: GREEN, easy: BLUE, intermediate: RED, advanced: BLACK, ...HARD },
+  north_america: { novice: GREEN, easy: GREEN, intermediate: BLUE, advanced: BLACK, ...HARD },
+  japan: { novice: GREEN, easy: GREEN, intermediate: RED, advanced: BLACK, ...HARD },
+};
+const DASHED = ['difficulty-freeride', 'difficulty-extreme'];
+// A downhill run with `properties`.
+const downhill = (properties) => ({ kind: 'downhill', ...properties });
+const ALL_RATED = CONVENTIONS.flatMap((convention) => Object.keys(RATED[convention]).map((difficulty) => downhill({ convention, difficulty })));
 const UNRATED = [
   ...CONVENTIONS.flatMap((convention) =>
-    DIFFICULTIES.filter((difficulty) => !Object.hasOwn(RATED[convention], difficulty)).map((difficulty) => ({ convention, difficulty })),
+    DIFFICULTIES.filter((difficulty) => !Object.hasOwn(RATED[convention], difficulty)).map((difficulty) => downhill({ convention, difficulty })),
   ),
-  { convention: 'europe' },
-  { convention: 'europe', difficulty: 'Easy' },
-  { convention: 'europe', difficulty: 1 },
-  { difficulty: 'easy' },
-  { convention: null, difficulty: 'easy' },
-  { convention: 'mars', difficulty: 'easy' },
+  downhill({ convention: 'europe' }),
+  downhill({ convention: 'europe', difficulty: 'Easy' }),
+  downhill({ convention: 'europe', difficulty: 1 }),
+  downhill({ difficulty: 'easy' }),
+  downhill({ convention: null, difficulty: 'easy' }),
+  downhill({ convention: 'mars', difficulty: 'easy' }),
 ];
 const RUN_COLOURS = ['runGreen', 'runBlue', 'runRed', 'runBlack'];
+// The layers that draw the line of a run, one for each run.
+const RUN_LINES = ['runs', 'runs-dashed', 'runs-unrated'];
+const LINES = ['run-casings', ...RUN_LINES, 'lifts'];
+const LABELLED = ['run-labels', 'lift-labels', 'poi-labels'];
+const ZOOMS = Array.from({ length: 49 }, (_, index) => index / 2);
 
 const layer = (s, id) => s.layers.find((found) => found.id === id) ?? assert.fail(`no layer ${id}`);
 const hex = (colour) => `#${[colour.r, colour.g, colour.b].map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
@@ -52,16 +75,23 @@ const place = (l, key) => (Object.hasOwn(l.paint ?? {}, key) ? 'paint' : 'layout
 // The keys of the colours that `l` paints.
 const colourKeys = (l) => Object.keys(l.paint ?? {}).filter((key) => latest[`paint_${l.type}`][key].type === 'color');
 
-// What MapLibre gives for property `key` of layer `l`, at zoom 15, for a feature with `properties`:
+// What MapLibre gives for property `key` of layer `l`, at `zoom`, for a feature with `properties`:
 // a colour as #rrggbb, an image by its name.
-function value(l, key, properties = {}) {
+function value(l, key, properties = {}, zoom = 15) {
   const where = place(l, key);
   const parsed = createPropertyExpression(l[where][key], `${l.id}.${key}`, latest[`${where}_${l.type}`][key]);
   assert.equal(parsed.result, 'success', `${l.id}.${key}`);
-  const result = parsed.value.evaluate({ zoom: 15 }, { type: 2, properties });
+  const result = parsed.value.evaluate({ zoom }, { type: 2, properties });
   return result instanceof Color ? hex(result) : (result?.name ?? result);
 }
 const passes = (l, properties) => l.filter === undefined || featureFilter(l.filter, `${l.id}.filter`).filter({ zoom: 15 }, { type: 2, properties });
+// The layers of a style that draw a run, and the one that draws its line.
+const drawing = (s, run) => s.layers.filter((l) => l.source === 'runs' && passes(l, run)).map((l) => l.id);
+const line = (s, run) => {
+  const found = RUN_LINES.filter((id) => passes(layer(s, id), run));
+  assert.equal(found.length, 1, JSON.stringify(run));
+  return layer(s, found[0]);
+};
 
 // Every string of `node` that MapLibre reads as a colour.
 const colours = (node) =>
@@ -83,6 +113,7 @@ test('each style is valid for the style spec of MapLibre', () => {
   for (const { name, style: s } of STYLES) {
     assert.deepEqual(validateStyleMin(s).map(String), [], name);
     assert.equal(s.version, 8, name);
+    assert.equal(s.name, `Schuss ${name.replace('-', ' ')}`);
     assert.deepEqual(s.metadata, { 'schuss:theme': name.split('-')[0], 'schuss:scheme': name.split('-')[1] });
   }
   assert.notDeepEqual(validateStyleMin({ ...STYLES[0].style, glyphs: 'glyphs' }), []);
@@ -92,19 +123,49 @@ test('a style draws the features of the resort on its background, with empty slo
   const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
   for (const { name, palette, style: s } of STYLES) {
     assert.deepEqual(s.sources, { runs: empty, lifts: empty, stations: empty, pois: empty }, name);
-    assert.deepEqual(
-      s.layers.map((l) => l.id),
-      ['background', 'slot-relief', 'slot-basemap', 'run-casings', 'runs', 'runs-unrated', 'lifts', 'stations', 'pois', 'run-pictograms', 'run-labels', 'lift-labels', 'poi-labels'],
-    );
+    assert.deepEqual(s.layers.map((l) => l.id), [
+      'background',
+      'slot-relief',
+      'slot-basemap',
+      'run-casings',
+      'runs',
+      'runs-dashed',
+      'runs-unrated',
+      'lifts',
+      'stations',
+      'pois',
+      'run-pictograms',
+      'run-labels',
+      'lift-labels',
+      'poi-labels',
+    ]);
     assert.equal(layer(s, 'background').paint['background-color'], palette.mapBase, name);
     for (const slot of ['slot-relief', 'slot-basemap']) assert.deepEqual(layer(s, slot), { id: slot, type: 'background', layout: { visibility: 'none' } });
-    // Names along the lines, the pictogram upright.
-    for (const id of ['run-labels', 'lift-labels', 'run-pictograms']) assert.equal(layer(s, id).layout['symbol-placement'], 'line', id);
+    // A name along the middle of its line, away from the stations where names and places crowd;
+    // the pictograms all along it, upright.
+    for (const id of ['run-labels', 'lift-labels']) assert.equal(layer(s, id).layout['symbol-placement'], 'line-center', id);
+    assert.equal(layer(s, 'run-pictograms').layout['symbol-placement'], 'line');
     assert.equal(layer(s, 'run-pictograms').layout['icon-rotation-alignment'], 'viewport');
     assert.equal(value(layer(s, 'run-labels'), 'text-field', { name: 'La Combe', ref: '7' }).toString(), 'La Combe');
     assert.equal(value(layer(s, 'run-labels'), 'text-field', { name: null, ref: '7' }).toString(), '7');
-    assert.equal(value(layer(s, 'poi-labels'), 'icon-image', { kind: 'first_aid' }), 'poi-first_aid');
-    assert.deepEqual(layer(s, 'run-labels').layout['text-font'], [`${palette.fontText} SemiBold`]);
+    assert.equal(value(layer(s, 'lift-labels'), 'text-field', { name: 'Télésiège du Bois', ref: 'B' }).toString(), 'Télésiège du Bois');
+    for (const id of LABELLED) assert.deepEqual(layer(s, id).layout['text-font'], [`${palette.fontText} SemiBold`], id);
+  }
+});
+
+test('a place shows its pastille and its pictogram, with its name below, which gives way first', () => {
+  for (const { name, palette, style: s } of STYLES) {
+    const l = layer(s, 'poi-labels');
+    const restaurant = { kind: 'restaurant', name: 'Le Comptoir des Louves' };
+    assert.equal(value(l, 'text-field', restaurant).toString(), 'Le Comptoir des Louves', name);
+    assert.equal(value(l, 'icon-image', restaurant), 'poi-restaurant', name);
+    assert.equal(value(l, 'icon-image', { kind: 'first_aid' }), 'poi-first_aid', name);
+    assert.equal(value(l, 'icon-color', restaurant), palette.poiFg, name);
+    assert.equal(l.layout['text-anchor'], 'top', name);
+    const [x, y] = l.layout['text-offset'];
+    assert.equal(x, 0, name);
+    assert.ok(y >= 1, name);
+    assert.equal(l.layout['text-optional'], true, name);
   }
 });
 
@@ -116,18 +177,68 @@ test('every colour of a style is a colour of its palette in design/dist', () => 
   }
 });
 
+test('every colour of a style comes from the token of its role, even where tokens share a value', () => {
+  // A palette where each token has a colour of its own: a colour written by hand, or the token of
+  // another role, shows.
+  const real = PALETTES['givre-dark'];
+  const keys = Object.keys(real).filter((key) => real[key].startsWith('#'));
+  const synthetic = { ...real, ...Object.fromEntries(keys.map((key, index) => [key, `#${(index + 1).toString(16).padStart(6, '0')}`])) };
+  const token = Object.fromEntries(keys.map((key) => [synthetic[key], key]));
+  assert.equal(Object.keys(token).length, keys.length);
+  for (const scheme of ['light', 'dark']) {
+    const s = style('givre', scheme, synthetic);
+    for (const colour of colours(s)) assert.ok(Object.hasOwn(token, colour), `${scheme}: ${colour} is no token`);
+    const role = (id, key, properties) => token[value(layer(s, id), key, properties)];
+    assert.equal(role('background', 'background-color'), 'mapBase', scheme);
+    assert.equal(role('lifts', 'line-color'), 'lift', scheme);
+    assert.equal(role('stations', 'circle-color'), 'lift', scheme);
+    assert.equal(role('stations', 'circle-stroke-color'), 'halo', scheme);
+    assert.equal(role('pois', 'circle-color'), 'poiBg', scheme);
+    assert.equal(role('pois', 'circle-stroke-color'), 'poiFg', scheme);
+    assert.equal(role('poi-labels', 'icon-color'), 'poiFg', scheme);
+    assert.equal(role('runs-unrated', 'line-color'), 'text2', scheme);
+    assert.equal(role('run-casings', 'line-color', downhill({})), 'runCasing', scheme);
+    for (const id of LABELLED) {
+      assert.equal(role(id, 'text-color'), 'label', `${scheme} ${id}`);
+      assert.equal(role(id, 'text-halo-color'), 'halo', `${scheme} ${id}`);
+    }
+  }
+});
+
 test('a run takes the colour, the casing and the pictogram of its difficulty in the convention of its resort', () => {
   for (const { name, palette, style: s } of STYLES) {
     for (const convention of CONVENTIONS) {
       for (const [difficulty, [colour, casing, pictogram]] of Object.entries(RATED[convention])) {
-        const run = { convention, difficulty, name: 'La Combe' };
+        const run = downhill({ convention, difficulty, name: 'La Combe' });
         const at = `${name}, ${convention}, ${difficulty}`;
-        assert.deepEqual(['runs', 'runs-unrated', 'run-pictograms'].map((id) => passes(layer(s, id), run)), [true, false, true], at);
-        assert.equal(value(layer(s, 'runs'), 'line-color', run), palette[colour], at);
+        assert.equal(line(s, run).id, DASHED.includes(pictogram) ? 'runs-dashed' : 'runs', at);
+        assert.ok(passes(layer(s, 'run-pictograms'), run), at);
+        assert.equal(value(line(s, run), 'line-color', run), palette[colour], at);
         assert.equal(value(layer(s, 'run-casings'), 'line-color', run), palette[casing], at);
         assert.equal(value(layer(s, 'run-pictograms'), 'icon-image', run), pictogram, at);
         assert.equal(value(layer(s, 'run-pictograms'), 'icon-color', run), palette[colour], at);
         assert.equal(value(layer(s, 'run-pictograms'), 'icon-halo-color', run), palette[casing], at);
+      }
+    }
+  }
+});
+
+test('a known hard difficulty never looks like an unknown one', () => {
+  // What a style draws for a run: each layer that draws it, with its colours and its image.
+  const look = (s, run) =>
+    s.layers
+      .filter((l) => l.source === 'runs' && passes(l, run))
+      .map((l) => [l.id, ...colourKeys(l).map((key) => value(l, key, run)), l.layout?.['icon-image'] === undefined ? null : value(l, 'icon-image', run)]);
+  for (const { name, palette, style: s } of STYLES) {
+    for (const convention of CONVENTIONS) {
+      const unknown = look(s, downhill({ convention, difficulty: null }));
+      for (const difficulty of ['expert', 'freeride', 'extreme']) {
+        const run = downhill({ convention, difficulty });
+        const at = `${name}, ${convention}, ${difficulty}`;
+        assert.notDeepEqual(look(s, run), unknown, at);
+        assert.notEqual(line(s, run).id, 'runs-unrated', at);
+        assert.equal(value(line(s, run), 'line-color', run), palette.runBlack, at);
+        assert.ok(passes(layer(s, 'run-pictograms'), run), at);
       }
     }
   }
@@ -142,7 +253,7 @@ test('in the dark palettes, the pictogram of a black run stays black, outlined w
     assert.ok(contrastRatio(palette.runCasingBlack, background) >= 3, name);
     for (const convention of CONVENTIONS) {
       for (const [difficulty, [colour]] of Object.entries(RATED[convention])) {
-        const run = { convention, difficulty };
+        const run = downhill({ convention, difficulty });
         const at = `${name}, ${convention}, ${difficulty}`;
         const black = colour === 'runBlack';
         assert.equal(value(layer(s, 'run-pictograms'), 'icon-halo-width', run), black ? 2 : 1, at);
@@ -166,12 +277,12 @@ test('a run of no difficulty known in its convention is neutral, never in the co
     const reserved = RUN_COLOURS.map((key) => palette[key]);
     for (const run of UNRATED) {
       const at = `${name}, ${JSON.stringify(run)}`;
-      assert.deepEqual(['runs', 'runs-unrated', 'run-pictograms'].map((id) => passes(layer(s, id), run)), [false, true, false], at);
+      assert.deepEqual([...RUN_LINES, 'run-pictograms'].map((id) => passes(layer(s, id), run)), [false, false, true, false], at);
       for (const l of s.layers.filter((found) => found.source === 'runs' && passes(found, run))) {
         for (const key of colourKeys(l)) assert.ok(!reserved.includes(value(l, key, run)), `${at}: ${l.id} ${key}`);
       }
       // Past their filters too, the layers of rated runs give it no colour of a run.
-      assert.equal(value(layer(s, 'runs'), 'line-color', run), palette.text2, at);
+      for (const id of ['runs', 'runs-dashed']) assert.equal(value(layer(s, id), 'line-color', run), palette.text2, `${at}: ${id}`);
       assert.equal(value(layer(s, 'run-pictograms'), 'icon-color', run), palette.text2, at);
       assert.equal(value(layer(s, 'run-pictograms'), 'icon-image', run), null, at);
     }
@@ -179,25 +290,25 @@ test('a run of no difficulty known in its convention is neutral, never in the co
   }
 });
 
-test('the difficulty reads without colour: one pictogram for each colour of a run, a dashed line without one', () => {
+test('the difficulty reads without colour: one pictogram for each difficulty of a run, a dashed line without one', () => {
   for (const { name, palette, style: s } of STYLES) {
     const pictograms = new Map();
     for (const convention of [...CONVENTIONS, 'mars']) {
       for (const difficulty of DIFFICULTIES) {
-        const run = { convention, difficulty };
-        const colour = value(layer(s, 'runs'), 'line-color', run);
+        const run = downhill({ convention, difficulty });
+        const colour = value(line(s, run), 'line-color', run);
         const pictogram = passes(layer(s, 'run-pictograms'), run) ? value(layer(s, 'run-pictograms'), 'icon-image', run) : null;
         assert.equal(pictogram !== null, RUN_COLOURS.some((key) => palette[key] === colour), `${name}, ${convention}, ${difficulty}`);
         if (pictogram !== null) pictograms.set(pictogram, [...(pictograms.get(pictogram) ?? []), colour]);
       }
     }
-    // A pictogram has one colour, and no two colours share one: green, blue, red, black, and
-    // the double black of North America.
-    assert.equal(pictograms.size, 5, name);
+    // A pictogram has one colour, and no two colours share one: green, blue, red, black, and the
+    // double black, freeride and extreme, all black.
+    assert.equal(pictograms.size, 7, name);
     for (const [pictogram, seen] of pictograms) assert.equal(new Set(seen).size, 1, `${name}: ${pictogram}`);
     assert.equal(new Set([...pictograms.values()].map(([colour]) => colour)).size, 4, name);
     assert.equal(layer(s, 'runs').paint['line-dasharray'], undefined, name);
-    assert.ok(layer(s, 'runs-unrated').paint['line-dasharray'].length >= 2, name);
+    for (const id of ['runs-dashed', 'runs-unrated']) assert.ok(layer(s, id).paint['line-dasharray'].length >= 2, `${name}: ${id}`);
   }
 });
 
@@ -205,7 +316,7 @@ test('the names of the map pass AAA on its background and on their halo, in the 
   for (const { name, style: s } of STYLES) {
     const background = layer(s, 'background').paint['background-color'];
     const labelled = s.layers.filter((l) => l.layout?.['text-field'] !== undefined);
-    assert.deepEqual(labelled.map((l) => l.id), ['run-labels', 'lift-labels', 'poi-labels'], name);
+    assert.deepEqual(labelled.map((l) => l.id), LABELLED, name);
     for (const l of labelled) {
       const text = value(l, 'text-color');
       assert.ok(contrastRatio(text, background) >= 7, `${name}: ${l.id} on the background`);
@@ -220,13 +331,94 @@ test('runs, lifts and stations stand out from the background, in the four palett
   const graphic = (a, b) => contrastRatio(a, b) >= 3;
   for (const { name, style: s } of STYLES) {
     const background = layer(s, 'background').paint['background-color'];
-    for (const run of [...CONVENTIONS.flatMap((convention) => DIFFICULTIES.map((difficulty) => ({ convention, difficulty }))), ...UNRATED]) {
-      const id = passes(layer(s, 'runs'), run) ? 'runs' : 'runs-unrated';
-      const [colour, casing] = [value(layer(s, id), 'line-color', run), value(layer(s, 'run-casings'), 'line-color', run)];
+    for (const run of [...CONVENTIONS.flatMap((convention) => DIFFICULTIES.map((difficulty) => downhill({ convention, difficulty }))), ...UNRATED]) {
+      const [colour, casing] = [value(line(s, run), 'line-color', run), value(layer(s, 'run-casings'), 'line-color', run)];
       assert.ok(graphic(colour, background) || (graphic(casing, background) && graphic(colour, casing)), `${name}: ${JSON.stringify(run)}`);
     }
     assert.ok(graphic(value(layer(s, 'lifts'), 'line-color'), background), `${name}: lifts`);
     assert.ok(graphic(value(layer(s, 'stations'), 'circle-color'), background), `${name}: stations`);
     assert.ok(graphic(value(layer(s, 'pois'), 'circle-stroke-color'), background), `${name}: places`);
+  }
+});
+
+test('every pictogram of a difficulty, or its outline of 2 px, stands out from the background, in the four palettes', () => {
+  // 3 for a graphic, as above. A pictogram that does not reach it on its own does on an outline of
+  // 2 px at least: 1 px does not carry its shape.
+  for (const { name, style: s } of STYLES) {
+    const background = layer(s, 'background').paint['background-color'];
+    const l = layer(s, 'run-pictograms');
+    for (const run of ALL_RATED) {
+      const stands = (key) => contrastRatio(value(l, key, run), background) >= 3;
+      assert.ok(stands('icon-color') || (value(l, 'icon-halo-width', run) >= 2 && stands('icon-halo-color')), `${name}: ${JSON.stringify(run)}`);
+    }
+  }
+});
+
+test('a lift is a thin line, at most half as wide as a run, and nothing but a run takes the colour of a run', () => {
+  for (const { name, palette, style: s } of STYLES) {
+    for (const zoom of ZOOMS) {
+      const lift = value(layer(s, 'lifts'), 'line-width', {}, zoom);
+      for (const id of RUN_LINES) assert.ok(lift <= value(layer(s, id), 'line-width', downhill({}), zoom) / 2, `${name}: ${id} at ${zoom}`);
+    }
+    const reserved = RUN_COLOURS.map((key) => palette[key]);
+    for (const l of s.layers.filter((found) => found.source !== 'runs')) {
+      for (const colour of colours(l)) assert.ok(!reserved.includes(colour), `${name}: ${l.id} in ${colour}`);
+    }
+  }
+});
+
+test('only the runs of the alpine area are drawn: nordic, touring, sledging, walking and play wait for J4', () => {
+  for (const { name, style: s } of STYLES) {
+    for (const kind of [...KINDS, 'Downhill', null, undefined]) {
+      for (const difficulty of ['easy', 'freeride', null]) {
+        const run = { kind, convention: 'europe', difficulty, name: 'La Combe' };
+        const drawn = drawing(s, run);
+        assert.equal(drawn.length > 0, ALPINE.includes(kind), `${name}, ${kind}, ${difficulty}`);
+        if (drawn.length > 0) assert.equal(line(s, run).id === 'runs-unrated', difficulty === null, `${name}, ${kind}, ${difficulty}`);
+      }
+    }
+    // The reference resort: its nordic Piste des Lacs, easy, is no blue run; the 12 others show.
+    const runs = features(BUNDLE).runs.features.map((feature) => feature.properties);
+    const lacs = runs.find((run) => run.id === 'r-piste-des-lacs') ?? assert.fail('no Piste des Lacs');
+    assert.deepEqual([lacs.kind, lacs.difficulty], ['nordic', 'easy']);
+    assert.deepEqual(drawing(s, lacs), [], name);
+    assert.equal(runs.filter((run) => drawing(s, run).length > 0).length, 12, name);
+  }
+});
+
+test('every line grows wider from zoom 12 to zoom 17, and holds its width past them', () => {
+  for (const { name, style: s } of STYLES) {
+    const at = (id, zoom) => value(layer(s, id), 'line-width', downhill({}), zoom);
+    for (const id of LINES) {
+      assert.ok(at(id, 12) > 0 && at(id, 12) < at(id, 14) && at(id, 14) < at(id, 17), `${name}: ${id}`);
+      assert.equal(at(id, 0), at(id, 12), `${name}: ${id}`);
+      assert.equal(at(id, 24), at(id, 17), `${name}: ${id}`);
+    }
+    // Close in, a run reads as a band and a lift as a line, not as hairlines.
+    for (const id of RUN_LINES) assert.ok(at(id, 17) >= 3, `${name}: ${id}`);
+    assert.ok(at('lifts', 17) >= 1.5, `${name}: lifts`);
+  }
+});
+
+test('a run sits on a wider casing, a dash has its gap, a symbol its halo, a station its size, a name its size', () => {
+  for (const { name, style: s } of STYLES) {
+    for (const zoom of ZOOMS) {
+      const casing = value(layer(s, 'run-casings'), 'line-width', downhill({}), zoom);
+      for (const id of RUN_LINES) assert.ok(casing > value(layer(s, id), 'line-width', downhill({}), zoom), `${name}: ${id} at ${zoom}`);
+    }
+    for (const id of ['runs-dashed', 'runs-unrated']) {
+      const [dash, gap] = layer(s, id).paint['line-dasharray'];
+      assert.ok(dash > 0 && gap > 0, `${name}: ${id}`);
+    }
+    for (const run of ALL_RATED) assert.ok(value(layer(s, 'run-pictograms'), 'icon-halo-width', run) >= 1, `${name}: ${JSON.stringify(run)}`);
+    // The identity asks for large texts; its type scale comes with wave 1: 13 px until then.
+    for (const id of LABELLED) {
+      assert.ok(value(layer(s, id), 'text-halo-width') >= 1, `${name}: ${id}`);
+      assert.ok(value(layer(s, id), 'text-size') >= 13, `${name}: ${id}`);
+    }
+    for (const id of ['stations', 'pois']) {
+      assert.ok(value(layer(s, id), 'circle-radius') >= 3, `${name}: ${id}`);
+      assert.ok(value(layer(s, id), 'circle-stroke-width') >= 1, `${name}: ${id}`);
+    }
   }
 });
