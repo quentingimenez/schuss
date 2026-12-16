@@ -1,0 +1,41 @@
+# Clippy reads this file for `core/` instead of the root clippy.toml, so it repeats the root
+# settings first (core/tests/purity.rs checks it).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+# The core is pure: no file, network, clock, environment, process or thread. Its callers give it
+# bytes and times. core/src/lib.rs forbids allowing these lints.
+disallowed-types = [
+    { path = "std::fs::File", reason = "the core does no I/O: take the bytes" },
+    { path = "std::fs::OpenOptions", reason = "the core does no I/O: take the bytes" },
+    { path = "std::net::TcpListener", reason = "the core uses no network" },
+    { path = "std::net::TcpStream", reason = "the core uses no network" },
+    { path = "std::net::UdpSocket", reason = "the core uses no network" },
+    { path = "std::process::Command", reason = "the core starts no process" },
+    { path = "std::thread::Builder", reason = "the core starts no thread" },
+    { path = "std::time::Instant", reason = "the core reads no clock: take the time" },
+    { path = "std::time::SystemTime", reason = "the core reads no clock: take the time" },
+]
+disallowed-methods = [
+    { path = "std::env::args", reason = "the core reads no environment: take an argument" },
+    { path = "std::env::current_dir", reason = "the core reads no environment" },
+    { path = "std::env::temp_dir", reason = "the core reads no environment" },
+    { path = "std::env::var", reason = "the core reads no environment: take an argument" },
+    { path = "std::env::var_os", reason = "the core reads no environment: take an argument" },
+    { path = "std::env::vars", reason = "the core reads no environment: take an argument" },
+    { path = "std::fs::copy", reason = "the core does no I/O" },
+    { path = "std::fs::create_dir_all", reason = "the core does no I/O" },
+    { path = "std::fs::metadata", reason = "the core does no I/O" },
+    { path = "std::fs::read", reason = "the core does no I/O: take the bytes" },
+    { path = "std::fs::read_dir", reason = "the core does no I/O" },
+    { path = "std::fs::read_to_string", reason = "the core does no I/O: take the bytes" },
+    { path = "std::fs::remove_file", reason = "the core does no I/O" },
+    { path = "std::fs::rename", reason = "the core does no I/O" },
+    { path = "std::fs::write", reason = "the core does no I/O: return the bytes" },
+    { path = "std::io::stderr", reason = "the core prints nothing: return an error" },
+    { path = "std::io::stdin", reason = "the core reads no input: take the bytes" },
+    { path = "std::io::stdout", reason = "the core prints nothing: return the result" },
+    { path = "std::process::exit", reason = "the core never ends the process: return an error" },
+    { path = "std::thread::sleep", reason = "the core never waits" },
+    { path = "std::thread::spawn", reason = "the core starts no thread" },
+]

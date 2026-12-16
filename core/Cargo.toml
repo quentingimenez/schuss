@@ -1,0 +1,12 @@
+[package]
+name = "schuss-core"
+description = "The core of Schuss: the pure logic that the apps, the web and the pipeline share."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

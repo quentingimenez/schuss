@@ -15,9 +15,9 @@ l'utilisateur dans la demande en cours l'emporte.
 scripts du dépôt, workflows, audit npm, `--mutants`), la CI Rust, le devcontainer, et les
 contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
 l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
-([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Pas encore : les couloirs et
-le code de l'app. Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a
-pas lancé.
+([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Le couloir core est ouvert
+([`core/CLAUDE.md`](core/CLAUDE.md)). Pas encore : les autres couloirs et le code de l'app.
+Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a pas lancé.
 
 ## Où trouver quoi
 
