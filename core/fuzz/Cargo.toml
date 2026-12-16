@@ -1,0 +1,24 @@
+# The fuzz targets of the core, a cargo workspace of its own (decision 0008): run them with
+# `cargo xtask fuzz`, and `cargo xtask fuzz-check` checks them in `verify`.
+[package]
+name = "schuss-core-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+schuss-core = { path = ".." }
+
+[[bin]]
+name = "open_bundle"
+path = "fuzz_targets/open_bundle.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
