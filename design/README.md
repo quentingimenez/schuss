@@ -1,6 +1,28 @@
 # Design
 
-Le couloir design possède ce dossier et `style/` ([CLAUDE.md](../CLAUDE.md)).
+Le couloir design possède ce dossier et `style/` ([CLAUDE.md](CLAUDE.md)).
+
+## Les jetons
+
+[`tokens.json`](tokens.json) donne les jetons décidés (DTCG). [`dist/`](dist/) en est la
+génération, que les apps lisent : ne l'édite jamais, régénère-le (`npm --prefix design run
+build`). Chaque palette, Givre ou Poudreuse, en clair ou en sombre, a les mêmes rôles :
+- les surfaces et les textes : `bg`, `card`, `text`, `text2`, `line` ;
+- l'accent et ce qui s'écrit dessus : `accent`, `onAccent`, `pill`, `onPill`, `banner2` ;
+- la carte : `mapBase`, `mapLo`, `mapHi`, `contour`, `contourIdx`, `label`, `halo`, `clabel`,
+  `lift`, `poiBg`, `poiFg` ;
+- les pistes (`runGreen`, `runBlue`, `runRed`, `runBlack`), leur liseré (`runCasing`, et
+  `runCasingBlack` autour d'une noire), les secours (`sosBg`, `sosText`) et le bandeau
+  (`bannerBg`, `bannerText`).
+
+Sur le web, `schuss-theme.css` pose ces rôles en variables `--schuss-*` (`--schuss-on-accent`…).
+Givre par défaut ; `data-theme="poudreuse"` sur la racine choisit Poudreuse. Le sombre suit
+`prefers-color-scheme`, et `data-scheme="light"` ou `"dark"` le force. SwiftUI et Compose
+reçoivent une palette par thème et par mode (`SchussTheme.givreLight`…). Un changement de
+`dist/` est un changement de contrat ([décision 0010](../docs/decisions/0010-couloir-design.md)).
+
+Le test de contraste ([`checks.json`](checks.json)) mesure chaque paire de la planche dans les
+quatre palettes, et l'écart entre l'accent et chaque piste en daltonisme simulé.
 
 ## Les planches
 

@@ -12,14 +12,15 @@ l'utilisateur dans la demande en cours l'emporte.
 ## État du projet
 
 **Jalon 0, vague 0 en cours.** En place : `ci-gate`, commitlint, `cargo xtask verify` (Rust,
-scripts du dépôt, workflows, audit npm, `--mutants`), la CI Rust, l'étape et la nightly du fuzz
-(`fuzz-check`, `nightly.yml`), le devcontainer, et les
+scripts du dépôt, workflows, audit npm, design, `--mutants`), la CI Rust, l'étape et la
+nightly du fuzz (`fuzz-check`, `nightly.yml`), le devcontainer, et les
 contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
 l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
 ([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Les couloirs core
-([`core/CLAUDE.md`](core/CLAUDE.md)), pipeline ([`pipeline/CLAUDE.md`](pipeline/CLAUDE.md)) et
-ffi ([`ffi/CLAUDE.md`](ffi/CLAUDE.md), avec `ffi.yml`) sont ouverts. Pas encore : les autres
-couloirs et le code de l'app.
+([`core/CLAUDE.md`](core/CLAUDE.md)), pipeline ([`pipeline/CLAUDE.md`](pipeline/CLAUDE.md)),
+ffi ([`ffi/CLAUDE.md`](ffi/CLAUDE.md), avec `ffi.yml`) et design
+([`design/CLAUDE.md`](design/CLAUDE.md), avec `design.yml` : jetons, `design/dist/` et test de
+contraste) sont ouverts. Pas encore : les autres couloirs et le code de l'app.
 Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a pas lancé.
 
 ## Où trouver quoi
@@ -68,8 +69,11 @@ l'orchestrateur l'ajoute sur `main`, puis tu rebases.
 `contracts/`, `fixtures/`, `strings/fr.json`, `design/dist/` et `docs/specs/` sont la seule
 source de vérité entre les couloirs. **Seul l'orchestrateur les modifie.** Il écrit une note
 dans `docs/decisions/` et monte la version du contrat. Si tu as besoin d'un changement de
-contrat, demande-le dans ton rapport de fin ; ne le fais pas toi-même. Les fixtures dorées
-(`fixtures/golden/`) sont intouchables.
+contrat, demande-le dans ton rapport de fin ; ne le fais pas toi-même. Une exception :
+`design/dist/`, que le couloir design régénère depuis `design/tokens.json` dans sa propre PR.
+Cette PR le signale comme un changement de contrat, et renommer ou retirer un jeton demande une
+note de décision, car les apps le lisent ([décision 0010](docs/decisions/0010-couloir-design.md)).
+Les fixtures dorées (`fixtures/golden/`) sont intouchables.
 
 ## Le flux d'une tâche
 

@@ -1,12 +1,13 @@
 # Vérification : le pipeline de LiveChat, appliqué à Schuss
 
-> **État : en place pour Rust et les scripts du dépôt.** `cargo xtask verify` et la CI existent
-> pour les crates Rust (le cœur et le pipeline, des squelettes pour l'instant), les scripts du
-> dépôt et les workflows ; `--mutants` mute le diff Rust et les scripts de `scripts/ci/`, et la
-> CI mute le diff Rust de chaque PR.
+> **État : en place pour Rust, les scripts du dépôt et le design.** `cargo xtask verify` et la CI
+> existent pour les crates Rust (le cœur et le pipeline, des squelettes pour l'instant), les
+> scripts du dépôt, les workflows et le couloir design (jetons et contraste) ; `--mutants` mute
+> le diff Rust, les scripts de `scripts/ci/` et le JavaScript de `design/`, et la CI mute le
+> diff Rust de chaque PR.
 > Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Le web,
-> Android, iOS et le contraste arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape
-> n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
+> Android et iOS arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape n'existe pas, rien
+> de ce qu'elle couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
@@ -102,8 +103,10 @@ Comme dans LiveChat :
 - `--mutants` ajoute, après la batterie, l'étape `mutants` : cargo-mutants sur les lignes `.rs`
   changées depuis la base commune de `HEAD` et de la base du diff (plus bas), puis
   `gate-mutation` (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate,
-  l'audit npm et le garde-fou des fixtures dorées). Un fichier `.rs` non suivi par Git échappe à
-  `git diff` : l'étape échoue alors en le nommant, d'où le `git add -N .` d'avant.
+  l'audit npm et le garde-fou des fixtures dorées), et `design-mutation`
+  (`npm --prefix design run test:mutation`, Stryker sur tout le JavaScript de `design/`). Un
+  fichier `.rs` non suivi par Git échappe à `git diff` : l'étape échoue alors en le nommant,
+  d'où le `git add -N .` d'avant.
 - La ligne de l'étape `mutants` donne le nombre de mutants testés, lu dans le résumé de
   cargo-mutants : `PASS mutants (12 mutants tested)`. Sans mutant, cargo-mutants n'écrit rien sur
   stdout, et la ligne dit `PASS mutants (0 mutants tested)` : un vert sans mutant se voit. S'il
@@ -158,6 +161,11 @@ Les étapes en place :
 | npm-audit | `node scripts/ci/npm-audit.mjs` : `npm audit --json --include=dev --offline=false --registry=https://registry.npmjs.org/`, puis la liste d'exceptions | `repo.yml` |
 | mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features --cargo-arg=--locked` | `rust.yml` (`cargo xtask mutants`) |
 | gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |
+| design-npm | `npm --prefix design ci --ignore-scripts` : le lockfile du couloir design | `design.yml` |
+| design-tests | `npm --prefix design test` : le contraste WCAG de chaque paire de `design/checks.json` dans les quatre palettes (Givre et Poudreuse, en clair et en sombre), l'écart CIEDE2000 entre l'accent et chaque piste en vision normale et en daltonisme simulé (Machado 2009), la génération des jetons ([décision 0010](decisions/0010-couloir-design.md)) | `design.yml` |
+| design-dist | `npm --prefix design run check` : `design/dist/` est, octet pour octet, ce qu'écrit la génération, sans l'écraser | `design.yml` |
+| design-audit | `node scripts/ci/npm-audit.mjs design` : l'audit de `npm-audit` sur `design/package-lock.json` | `design.yml` |
+| design-mutation (`--mutants`) | `npm --prefix design run test:mutation` | `design.yml`, sur une PR |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et
 n'admet que des listes fermées, à chaque niveau :
@@ -184,14 +192,16 @@ workflow, dans le même ordre. Un nouveau workflow doit être rejoué ou exclu a
 `cargo deny`, `cargo audit` et `npm-audit` échouent sur chaque alerte publiée contre une
 dépendance, dès le niveau modéré pour npm. Une alerte se corrige d'abord : mise à jour, ou
 `overrides` dans `package.json`, limité au paquet qui tire la version touchée. Un override
-garde un test qui échoue dès que sa raison change (`scripts/tests/dependencies.test.mjs`) : il
-part quand le paquet demande enfin une version saine.
+garde un test qui échoue dès que sa raison change (`scripts/tests/dependencies.test.mjs`, et
+`design/tests/dependencies.test.mjs` pour le lockfile de design) : il part quand le paquet
+demande enfin une version saine.
 
 Quand aucune version corrigée n'existe, l'alerte entre dans la liste d'exceptions, avec sa
 raison : ce qui est touché, pourquoi le risque est acceptable ici, et ce qu'on attend pour la
 retirer.
 - Rust : `deny.toml` et `.cargo/audit.toml`, avec la même raison dans les deux.
-- npm : `scripts/ci/npm-audit-allow.json` (identifiant GHSA → raison). Une exception sans
+- npm : `scripts/ci/npm-audit-allow.json` (identifiant GHSA → raison), et
+  `npm-audit-allow-<couloir>.json` pour le lockfile d'un couloir (`design`). Une exception sans
   raison, ou que npm ne signale plus, fait échouer l'audit : la liste ne garde que ce qui
   sert.
 
@@ -202,8 +212,7 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 | web | types, Vitest, build |
 | android | `./gradlew verify` : ktlint, Android Lint, tests unitaires, build debug |
 | schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
-| contrast | le test de contraste des jetons d'identité et l'écart entre l'accent et les pistes (CIEDE2000, en daltonisme simulé), sur les quatre palettes : Givre et Poudreuse, en clair et en sombre |
-| generated | les fichiers générés (textes, jetons) sont à jour ; les liaisons le sont déjà (`bindings`) |
+| generated | les textes générés sont à jour ; les liaisons et les jetons le sont déjà (`bindings`, `design-dist`) |
 | mutants des couloirs (`--mutants`) | Pitest (Android), Stryker (web), en tuer ou justifier |
 
 ## La table : phase → technique → commande → contrôle
