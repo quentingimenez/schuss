@@ -144,14 +144,15 @@ cœur avant de le publier.
 
 ### Les variables
 
-Entre accolades, en minuscules. Chacune a sa ligne ici, et l'app la remplit avec le champ du
-résumé qu'elle nomme : un texte ou un nombre entier, jamais un champ qui peut être nul ou qui
-n'est pas du texte.
+Entre accolades, en minuscules. Chacune a sa ligne ici, et l'app la remplit avec ce qu'elle
+nomme : un champ du résumé, ou une fonction de l'API sans argument et qui ne peut pas échouer.
+C'est un texte ou un nombre entier, jamais un champ qui peut être nul ou qui n'est pas du texte.
 
 | Variable | Ce qu'elle contient |
 |---|---|
 | `{resort}` | Le nom de la station (`ResortSummary.name`) |
 | `{number}` | Le numéro des secours, tel qu'on le compose (`ResortSummary.emergency_number`) |
+| `{version}` | La version du cœur (`core_version()`) |
 
 ## Les vérifications
 
