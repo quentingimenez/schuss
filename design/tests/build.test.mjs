@@ -105,13 +105,13 @@ test('each palette of SwiftUI and Compose takes its own colours and those of its
       const from = text.indexOf(`${start}${name} = SchussPalette(`);
       return text.slice(from, text.indexOf(end, from));
     });
-  const white = ['Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1)', 'Color(0xFFFFFFFF)'];
-  const casing = ['Color(red: 0.851, green: 0.871, blue: 0.890, opacity: 1)', 'Color(0xFFD9DEE3)'];
+  const white = ['Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1)', 'Color(0xffffffff)'];
+  const casing = ['Color(red: 0.851, green: 0.871, blue: 0.890, opacity: 1)', 'Color(0xffd9dee3)'];
   const expected = [
-    [['Color(red: 0.000, green: 0.824, blue: 0.729, opacity: 1)', 'Color(0xFF00D2BA)'], white],
-    [['Color(red: 0.302, green: 0.961, blue: 0.886, opacity: 1)', 'Color(0xFF4DF5E2)'], casing],
-    [['Color(red: 0.796, green: 0.651, blue: 1.000, opacity: 1)', 'Color(0xFFCBA6FF)'], white],
-    [['Color(red: 0.878, green: 0.784, blue: 1.000, opacity: 1)', 'Color(0xFFE0C8FF)'], casing],
+    [['Color(red: 0.000, green: 0.824, blue: 0.729, opacity: 1)', 'Color(0xff00d2ba)'], white],
+    [['Color(red: 0.302, green: 0.961, blue: 0.886, opacity: 1)', 'Color(0xff4df5e2)'], casing],
+    [['Color(red: 0.796, green: 0.651, blue: 1.000, opacity: 1)', 'Color(0xffcba6ff)'], white],
+    [['Color(red: 0.878, green: 0.784, blue: 1.000, opacity: 1)', 'Color(0xffe0c8ff)'], casing],
   ];
   for (const [platform, [text, start, end, line]] of [
     [0, [swift, '    public static let ', '\n    )\n', (name, value) => `        ${name}: ${value},`]],
@@ -175,16 +175,18 @@ test('--check passes on a fresh build, and names each stale, missing and extra f
   assert.deepEqual(await run(['--check', dir]), { code: 0, out: [`${dir} is what the build writes`] });
   writeFileSync(join(dir, 'SchussTheme.kt'), `${readFileSync(join(dir, 'SchussTheme.kt'), 'utf8')}\n`);
   rmSync(join(dir, 'SchussTheme.swift'));
-  writeFileSync(join(dir, 'old.css'), '');
-  writeFileSync(join(dir, 'a.txt'), '');
+  // Unix lists a directory in the byte order of UTF-8, U+FFFD before U+1F600; the check sorts
+  // the names as JavaScript does, U+1F600 first, so that its report is the same everywhere.
+  writeFileSync(join(dir, '\uFFFD.css'), '');
+  writeFileSync(join(dir, '\u{1F600}.css'), '');
   assert.deepEqual(await run(['--check', dir]), {
     code: 1,
     out: [
       `error: ${dir} is not what the build writes:\n` +
         'SchussTheme.swift: missing\n' +
         'SchussTheme.kt: not what the build writes\n' +
-        'a.txt: not written by the build\n' +
-        'old.css: not written by the build\n' +
+        '\u{1F600}.css: not written by the build\n' +
+        '\uFFFD.css: not written by the build\n' +
         'Run `npm --prefix design run build`.',
     ],
   });
@@ -198,8 +200,13 @@ test('--check reads the committed dist/ by default', async () => {
 });
 
 test('the command line exits with the verdict of the check', () => {
-  const result = spawnSync(process.execPath, [BUILD, '--check', join(temporary(), 'none')], { encoding: 'utf8' });
+  const none = join(temporary(), 'none');
+  const result = spawnSync(process.execPath, [BUILD, '--check', none], { encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^\S+none is not what the build writes:\nschuss-theme\.css: missing\n/);
+  assert.equal(
+    result.stderr,
+    `${none} is not what the build writes:\n${FILES.map((name) => `${name}: missing\n`).join('')}` +
+      'Run `npm --prefix design run build`.\n',
+  );
 });

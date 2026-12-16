@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { contrastRatio } from '../color.mjs';
 import { failures, gate, resolve } from '../gate.mjs';
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
@@ -14,7 +15,7 @@ const PALETTES = ['givre light', 'givre dark', 'poudreuse light', 'poudreuse dar
 // The tokens with `path` set to `value`.
 function withToken(path, value) {
   const tokens = structuredClone(TOKENS);
-  path.split('.').reduce((group, key) => group[key]).$value = value;
+  path.split('.').reduce((group, key) => group[key], tokens).$value = value;
   return tokens;
 }
 
@@ -45,6 +46,15 @@ test('a pair takes the colours of its palette, its level, and its schemes only',
     ['palette', 'pair', 'vision', 'value', 'required', 'pass'],
   ]);
   assert.deepEqual(find('givre light', 'green run / lit relief').map((result) => result.required), [3]);
+  // The text on the accent of each theme, read from tokens.json: the two themes differ.
+  const own = (theme) => {
+    const { onAccent, accent } = TOKENS.color[theme].light;
+    return contrastRatio(onAccent.$value, accent.$value).toFixed(2);
+  };
+  assert.notEqual(own('givre'), own('poudreuse'));
+  for (const theme of ['givre', 'poudreuse']) {
+    assert.deepEqual(find(`${theme} light`, 'accent text / accent').map((result) => result.value), [own(theme)]);
+  }
   assert.equal(find('givre dark', 'black run / map base').length, 0);
   assert.equal(find('givre light', 'black run / its casing').length, 0);
   assert.equal(find('poudreuse dark', 'black run / its casing').length, 1);
@@ -96,15 +106,20 @@ test('resolve follows aliases to a colour, and refuses a reference to anything e
     ['{color.toString}', 'no token color.toString'],
     ['color.givre.light.bg', 'not a reference: color.givre.light.bg'],
     ['{color.givre.light.bg', 'not a reference: {color.givre.light.bg'],
+    ['x{color.givre.light.bg}', 'not a reference: x{color.givre.light.bg}'],
+    ['{color.givre.light.bg}x', 'not a reference: {color.givre.light.bg}x'],
     ['{font.text}', 'font.text is not a colour: "Archivo"'],
     ['{touchTarget}', 'touchTarget is not a colour: {"value":56,"unit":"px"}'],
   ];
   for (const [ref, message] of refused) assert.throws(() => resolve(TOKENS, ref), { message }, ref);
   const broken = withToken('color.sos.dark.text', '{color.sos.nope}');
   assert.throws(() => resolve(broken, '{color.sos.dark.text}'), { message: 'no token color.sos.nope' });
-  assert.throws(() => resolve(withToken('color.sos.dark.text', '#00000'), '{color.sos.dark.text}'), {
-    message: 'color.sos.dark.text is not a colour: "#00000"',
-  });
+  for (const value of ['#00000', '#0000000', ' #000000']) {
+    assert.throws(() => resolve(withToken('color.sos.dark.text', value), '{color.sos.dark.text}'), {
+      message: `color.sos.dark.text is not a colour: ${JSON.stringify(value)}`,
+    });
+  }
+  assert.throws(() => resolve({ color: null }, '{color.bg}'), { message: 'no token color.bg' });
 });
 
 test('a pair that names a missing token or level fails the gate, with the pair and the palette', () => {

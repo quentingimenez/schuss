@@ -67,7 +67,7 @@ test('the contrast ratio pins the greys on each side of AA on white', () => {
   // WCAG 2: L = 0.2126 R + 0.7152 G + 0.0722 B of linear sRGB, (L1 + 0.05) / (L2 + 0.05).
   // #767676 is the lightest grey that passes AA on white (4.54:1), #777777 fails it (4.48:1).
   assert.equal(contrastRatio('#767676', '#FFFFFF').toFixed(4), '4.5422');
-  assert.equal(contrastRatio('#FFFFFF', '#777777').toFixed(4), '4.4783');
+  assert.equal(contrastRatio('#FFFFFF', '#777777').toFixed(4), '4.4781');
   // The channels count with their own weights: pure green against pure blue.
   assert.equal(contrastRatio('#00FF00', '#0000FF').toFixed(4), '6.2619');
 });
@@ -110,6 +110,12 @@ test('the simulation applies the matrix of Machado 2009 to each linear primary',
   for (const [vision, matrix] of Object.entries(MACHADO)) {
     for (const [column, hex] of ['#FF0000', '#00FF00', '#0000FF'].entries()) {
       close(simulate(hex, vision), matrix.map((row) => clamp(row[column])), `${vision} ${hex}`);
+    }
+    // A primary clamps each negative coefficient to 0. Two primaries at 0x80 (0.2158605 in
+    // linear light) show each one: some sum of two coefficients of its row lies in (0, 1).
+    for (const [hex, a, b] of [['#808000', 0, 1], ['#800080', 0, 2], ['#008080', 1, 2]]) {
+      const expected = matrix.map((row) => clamp(0.2158605 * (row[a] + row[b])));
+      close(simulate(hex, vision), expected, `${vision} ${hex}`, 1e-7);
     }
   }
 });
