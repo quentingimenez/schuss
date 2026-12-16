@@ -591,3 +591,27 @@ fn the_macos_jobs_run_on_the_image_of_their_xcode() {
         "the runner labels of .github/actionlint.yaml"
     );
 }
+
+/// Only `swift` of its toolchain is on the PATH of the workspace, linked into /usr/local/bin: it
+/// finds `swift test`, `swift run` and `swift format` next to itself, and the clang, lld and LLVM
+/// tools of the toolchain, which the Ubuntu of the CI does not have, stay off the PATH.
+#[test]
+fn only_swift_of_its_toolchain_is_on_the_path_of_the_workspace() {
+    let link = "ln -s /opt/swift/usr/bin/swift /usr/local/bin/swift";
+    assert_eq!(
+        DOCKERFILE.matches(link).count(),
+        1,
+        "the Dockerfile: {link}"
+    );
+    assert_eq!(
+        DOCKERFILE.matches("/opt/swift/usr/bin").count(),
+        1,
+        "the Dockerfile names the binaries of the toolchain outside {link}"
+    );
+    for line in DOCKERFILE
+        .lines()
+        .filter(|line| !line.starts_with('#') && line.contains("PATH"))
+    {
+        assert!(!line.contains("/opt/swift"), "the Dockerfile: {line}");
+    }
+}

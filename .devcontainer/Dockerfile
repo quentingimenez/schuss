@@ -58,8 +58,9 @@ RUN npx --yes playwright@1.66.0 install --with-deps --only-shell chromium \
 
 # Swift for Linux, which runs `swift format` and `swift test` on ios/: the release of the Linux job
 # of .github/workflows/ios.yml, here for Debian 12 (checked by xtask/tests/ci_pins.rs), with the
-# system libraries of the swift.org image for Debian 12. In /opt/swift, at the end of the PATH:
-# its clang and lld do not shadow those of the system.
+# system libraries of the swift.org image for Debian 12. In /opt/swift, off the PATH: only its
+# `swift`, linked into /usr/local/bin, finds `swift test`, `swift run` and `swift format` next to
+# itself; the clang, lld and LLVM tools of the toolchain stay off the PATH.
 ARG SWIFT_VERSION=6.4.4
 ARG SWIFT_SHA256=15e73fd753ee52587b779ecde8bb0635ad96e6eb5fb21d5e6216a41f009b64aa
 RUN apt-get update \
@@ -73,8 +74,8 @@ RUN apt-get update \
     && mkdir -p /opt/swift \
     && tar -xzf /tmp/swift.tar.gz -C /opt/swift --strip-components=1 \
     && rm /tmp/swift.tar.gz \
-    && chmod -R a+rX /opt/swift
-ENV PATH=$PATH:/opt/swift/usr/bin
+    && chmod -R a+rX /opt/swift \
+    && ln -s /opt/swift/usr/bin/swift /usr/local/bin/swift
 
 # The workspace runs as the unprivileged `coder` user, and its copies share one cargo home:
 # let it write the registry cache and the toolchains there. The image holds no secret.
