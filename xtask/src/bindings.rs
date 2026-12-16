@@ -103,10 +103,14 @@ pub fn commands(name: &str, target: &str, offline: bool) -> Vec<Vec<String>> {
 }
 
 /// Passes when `generated` holds the files of `root/committed`, byte for byte, and no other
-/// (only `kept`, when given); fails with the files that differ otherwise.
+/// (only `kept`, when given); fails with the files that differ otherwise, and when `committed`
+/// holds no file: an empty set would match a generator that writes nothing.
 #[must_use]
 pub fn compare(root: &Path, committed: &str, generated: &Path, kept: Option<&str>) -> Verdict {
     let (old, mut new) = match (files(&root.join(committed)), files(generated)) {
+        (Ok(old), _) if old.is_empty() => {
+            return Verdict::Fail(Some(format!("{committed} holds no file")));
+        }
         (Ok(old), Ok(new)) => (old, new),
         (Err(reason), _) | (_, Err(reason)) => return Verdict::Fail(Some(reason)),
     };
@@ -282,6 +286,19 @@ mod tests {
             compare(&root, "set", &generated, Some("x.d.ts")),
             Verdict::Fail(Some("set is stale: x.d.ts".to_owned()))
         );
+    }
+
+    #[test]
+    fn compare_fails_a_committed_set_without_files_even_when_nothing_is_generated() {
+        // The set gone, or emptied, and a generator that writes nothing: nothing is compared.
+        let root = tree("gone", &[]);
+        let generated = tree("gone-generated", &[]);
+        let none = Verdict::Fail(Some("set holds no file".to_owned()));
+        assert_eq!(compare(&root, "set", &generated, None), none);
+        std::fs::create_dir(root.join("set")).unwrap();
+        assert_eq!(compare(&root, "set", &generated, None), none);
+        let kept = tree("gone-kept", &[("x.js", "js")]);
+        assert_eq!(compare(&root, "set", &kept, Some("x.d.ts")), none);
     }
 
     #[test]
