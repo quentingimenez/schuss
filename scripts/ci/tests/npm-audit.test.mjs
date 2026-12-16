@@ -67,11 +67,12 @@ function report(...found) {
 }
 
 // Runs `main` against an npm that prints `stdout`, and returns what it did.
-function audit(stdout, { allowed = {}, stderr = '', error } = {}) {
+function audit(stdout, { dir, allowed = {}, stderr = '', error } = {}) {
   const calls = [];
   const out = [];
   const err = [];
   const code = main({
+    dir,
     runImpl: (program, args) => {
       calls.push([program, args]);
       return { status: 1, stdout, stderr, error };
@@ -249,6 +250,61 @@ test('a bug of the script fails with its stack', () => {
   }
 });
 
+test('the audit of a lane reads its lockfile and its own allow list', () => {
+  const allowed = { [GLOBPARTS]: 'no fixed version yet' };
+  const passed = audit(report(advisory(GLOBPARTS, 'high')), { dir: 'design', allowed });
+  assert.deepEqual(passed, {
+    code: 0,
+    calls: [['npm', [...ARGS, '--prefix', 'design']]],
+    out: ['npm audit: OK, 1 advisory(ies), each below moderate or allowed'],
+    err: [],
+  });
+  const file = 'scripts/ci/npm-audit-allow-design.json';
+  const unreasoned = audit(report(advisory(GLOBPARTS, 'high')), { dir: 'design', allowed: { [GLOBPARTS]: '' } });
+  assert.deepEqual(unreasoned.err, [`npm audit: 1 problem(s)\n${GLOBPARTS}: no reason in ${file}`]);
+  const gone = audit(report(), { dir: 'design', allowed });
+  assert.deepEqual(gone.err, [`npm audit: 1 problem(s)\n${GLOBPARTS}: in ${file}, but npm audit no longer reports it`]);
+});
+
+test('a lane is named by its directory at the root, and nothing else runs npm', () => {
+  for (const dir of ['.', '../design', 'design/', 'Design', '1design', '--prefix=/', 'design web']) {
+    const { code, calls, out, err } = audit(report(), { dir });
+    assert.deepEqual({ code, calls, out }, { code: 1, calls: [], out: [] }, dir);
+    assert.deepEqual(err, [`npm audit takes a directory of the root by its name, not ${JSON.stringify(dir)}`], dir);
+  }
+  assert.deepEqual(audit(report(), { dir: 'design-2' }).calls, [['npm', [...ARGS, '--prefix', 'design-2']]]);
+});
+
+test('the allow list of a lane is its own file, read when the audit is not given one', () => {
+  const calls = [];
+  const out = [];
+  const code = main({
+    dir: 'design',
+    runImpl: (program, args) => {
+      calls.push([program, args]);
+      return { status: 0, stdout: report(), stderr: '' };
+    },
+    log: (line) => out.push(line),
+    error: (line) => out.push(line),
+  });
+  assert.deepEqual({ code, calls, out }, {
+    code: 0,
+    calls: [['npm', [...ARGS, '--prefix', 'design']]],
+    out: ['npm audit: OK, 0 advisory(ies), each below moderate or allowed'],
+  });
+  assert.deepEqual(readAllowed(new URL('../npm-audit-allow-design.json', import.meta.url)), {});
+  // A lane without its own allow list fails: it never falls back on that of the root.
+  const err = [];
+  const missing = main({
+    dir: 'nolane',
+    runImpl: () => ({ status: 0, stdout: report(), stderr: '' }),
+    log: () => {},
+    error: (line) => err.push(line),
+  });
+  assert.equal(missing, 1);
+  assert.match(err[0], /^Error: ENOENT: .*scripts\/ci\/npm-audit-allow-nolane\.json'/);
+});
+
 test('run starts a program and returns its output as text', () => {
   const result = run(process.execPath, ['-e', 'process.stdout.write("ok"); process.exit(3)']);
   assert.equal(result.status, 3);
@@ -273,4 +329,7 @@ test('the command line prints the failure and exits with 1', () => {
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, 'could not run npm: spawnSync npm ENOENT\n');
+  const lane = spawnSync(process.execPath, [SCRIPT, '../design'], { env: { ...process.env, PATH: '' }, encoding: 'utf8' });
+  assert.equal(lane.status, 1);
+  assert.equal(lane.stderr, 'npm audit takes a directory of the root by its name, not "../design"\n');
 });

@@ -48,6 +48,8 @@ pub enum Workflow {
     GateMutation,
     /// `.github/workflows/ffi.yml`.
     Ffi,
+    /// `.github/workflows/design.yml`.
+    Design,
 }
 
 /// A stage of the battery: one command line of a workflow.
@@ -229,6 +231,33 @@ pub const STAGES: &[Stage] = &[
         command: &["node", "scripts/ci/npm-audit.mjs"],
         offline: None,
     },
+    // The design lane has its own lockfile, read with `--prefix` from the root: a workflow
+    // cannot change the directory of a step.
+    Stage {
+        name: "design-npm",
+        workflow: Workflow::Design,
+        command: &["npm", "--prefix", "design", "ci", "--ignore-scripts"],
+        offline: Some((5, "--offline")),
+    },
+    Stage {
+        name: "design-tests",
+        workflow: Workflow::Design,
+        command: &["npm", "--prefix", "design", "test"],
+        offline: None,
+    },
+    Stage {
+        name: "design-dist",
+        workflow: Workflow::Design,
+        command: &["npm", "--prefix", "design", "run", "check"],
+        offline: None,
+    },
+    // As npm-audit: without the network, the stage fails.
+    Stage {
+        name: "design-audit",
+        workflow: Workflow::Design,
+        command: &["node", "scripts/ci/npm-audit.mjs", "design"],
+        offline: None,
+    },
 ];
 
 /// The command lines that build the static library of the ffi crate for iOS, which Xcode links.
@@ -260,12 +289,20 @@ const IOS: [&[&str]; 2] = [
 ];
 
 /// The stages that `--mutants` adds, after its Rust mutation step, `mutants`.
-pub const MUTATION_STAGES: &[Stage] = &[Stage {
-    name: "gate-mutation",
-    workflow: Workflow::GateMutation,
-    command: &["npm", "run", "test:mutation"],
-    offline: None,
-}];
+pub const MUTATION_STAGES: &[Stage] = &[
+    Stage {
+        name: "gate-mutation",
+        workflow: Workflow::GateMutation,
+        command: &["npm", "run", "test:mutation"],
+        offline: None,
+    },
+    Stage {
+        name: "design-mutation",
+        workflow: Workflow::Design,
+        command: &["npm", "--prefix", "design", "run", "test:mutation"],
+        offline: None,
+    },
+];
 
 /// Name of the Rust mutation step of `--mutants`.
 const MUTANTS_NAME: &str = "mutants";
@@ -691,9 +728,11 @@ mod tests {
     const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
     const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
     const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
+    const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
 
     /// The workflows that `verify` replays, by file name: each one runs only its own stages.
-    const REPLAYED: [(&str, Workflow); 4] = [
+    const REPLAYED: [(&str, Workflow); 5] = [
+        ("design.yml", Workflow::Design),
         ("ffi.yml", Workflow::Ffi),
         ("gate-mutation.yml", Workflow::GateMutation),
         ("repo.yml", Workflow::Repo),
@@ -722,7 +761,10 @@ mod tests {
     /// Each one only sets up a tool or a cache: none can change a command.
     const ACTIONS: [(&str, &[&str]); 4] = [
         ("actions/checkout", &["persist-credentials", "fetch-depth"]),
-        ("actions/setup-node", &["node-version", "cache"]),
+        (
+            "actions/setup-node",
+            &["node-version", "cache", "cache-dependency-path"],
+        ),
         ("taiki-e/install-action", &["tool"]),
         ("Swatinem/rust-cache", &["save-if"]),
     ];
@@ -774,6 +816,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             Workflow::Repo => REPO_YML,
             Workflow::GateMutation => GATE_MUTATION_YML,
             Workflow::Ffi => FFI_YML,
+            Workflow::Design => DESIGN_YML,
         }
     }
 
@@ -819,7 +862,10 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             ..Options::default()
         });
         assert_eq!(with_mutants[..battery.len()], battery[..]);
-        assert_eq!(with_mutants[battery.len()..], ["mutants", "gate-mutation"]);
+        assert_eq!(
+            with_mutants[battery.len()..],
+            ["mutants", "gate-mutation", "design-mutation"]
+        );
     }
 
     #[test]
@@ -899,7 +945,11 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "commits",
                 "repo-tests",
                 "actionlint",
-                "npm-audit"
+                "npm-audit",
+                "design-npm",
+                "design-tests",
+                "design-dist",
+                "design-audit"
             ]
         );
     }
@@ -1128,6 +1178,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "persist-credentials" => Some("false"),
                 "fetch-depth" => Some("0"),
                 "cache" => Some("npm"),
+                // The lockfile that keys the cache of the design lane.
+                "cache-dependency-path" => Some("design/package-lock.json"),
                 "save-if" => Some("${{ github.ref == 'refs/heads/main' }}"),
                 _ => None,
             };
@@ -1197,6 +1249,12 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                     "uses: actions/checkout@{commit}\n        with:\n          persist-credentials: true"
                 )),
                 "actions/checkout with persist-credentials",
+            ),
+            (
+                job(&format!(
+                    "uses: actions/setup-node@{commit}\n        with:\n          cache-dependency-path: x"
+                )),
+                "actions/setup-node with cache-dependency-path",
             ),
             (
                 job(&format!(
@@ -1295,6 +1353,16 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 ("actionlint", "actionlint".to_owned()),
                 // npm has no offline audit: without the network, the stage fails.
                 ("npm-audit", "node scripts/ci/npm-audit.mjs".to_owned()),
+                (
+                    "design-npm",
+                    "npm --prefix design ci --ignore-scripts --offline".to_owned()
+                ),
+                ("design-tests", "npm --prefix design test".to_owned()),
+                ("design-dist", "npm --prefix design run check".to_owned()),
+                (
+                    "design-audit",
+                    "node scripts/ci/npm-audit.mjs design".to_owned()
+                ),
             ]
         );
     }

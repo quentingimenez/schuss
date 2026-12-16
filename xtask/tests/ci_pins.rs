@@ -13,6 +13,7 @@ const REPO_YML: &str = include_str!("../../.github/workflows/repo.yml");
 const CI_GATE_YML: &str = include_str!("../../.github/workflows/ci-gate.yml");
 const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
 const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
+const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
 const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 
 /// The text of the nightly workflow.
@@ -119,6 +120,7 @@ fn node_has_the_same_version_in_every_workflow_and_in_the_workspace() {
         ("ci-gate.yml", CI_GATE_YML),
         ("gate-mutation.yml", GATE_MUTATION_YML),
         ("ffi.yml", FFI_YML),
+        ("design.yml", DESIGN_YML),
     ] {
         let pins = all_after(workflow, "node-version: ");
         assert!(!pins.is_empty(), "{name} sets no node-version");
