@@ -18,6 +18,10 @@ const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
 const WEB_LOCK: &str = include_str!("../../web/package-lock.json");
 const VITE_CONFIG: &str = include_str!("../../web/vite.config.ts");
 const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
+const ANDROID_YML: &str = include_str!("../../.github/workflows/android.yml");
+const ANDROID_EMULATOR_YML: &str = include_str!("../../.github/workflows/android-emulator.yml");
+const CATALOG: &str = include_str!("../../android/gradle/libs.versions.toml");
+const WRAPPER: &str = include_str!("../../android/gradle/wrapper/gradle-wrapper.properties");
 
 /// The text of the nightly workflow.
 fn nightly_yml() -> String {
@@ -73,6 +77,8 @@ fn cargo_tools_have_the_same_versions_in_ci_and_in_the_workspace() {
         ("cargo-audit", "rust.yml", RUST_YML),
         ("cargo-mutants", "rust.yml", RUST_YML),
         ("cargo-fuzz", "nightly.yml", nightly.as_str()),
+        ("cargo-ndk", "android.yml", ANDROID_YML),
+        ("cargo-ndk", "android-emulator.yml", ANDROID_EMULATOR_YML),
     ] {
         let pinned = format!("{tool}@");
         let image = after(DOCKERFILE, &pinned);
@@ -216,6 +222,157 @@ fn actionlint_and_shellcheck_have_the_same_versions_and_checksums() {
         let image = after(DOCKERFILE, &format!("ARG {name}="));
         assert_eq!(after(REPO_YML, &format!("{name}: \"")), image, "{name}");
     }
+}
+
+/// The value of the one line of `text` that starts with `prefix`, after its indentation: the rest
+/// of the line, without its quotes. Panics when there is no such line, or more than one.
+fn value<'a>(text: &'a str, prefix: &str) -> &'a str {
+    let values: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix(prefix))
+        .collect();
+    let [value] = values.as_slice() else {
+        panic!("{} lines start with `{prefix}`", values.len());
+    };
+    let value = value.trim();
+    value
+        .strip_prefix('"')
+        .and_then(|value| value.strip_suffix('"'))
+        .unwrap_or(value)
+}
+
+/// A version of the catalog of the android lane, `android/gradle/libs.versions.toml`.
+fn catalog(key: &str) -> &'static str {
+    value(CATALOG, &format!("{key} = "))
+}
+
+#[test]
+fn value_reads_one_line_and_its_quotes_only() {
+    assert_eq!(value("a\n  KEY: \"x y;z\"\nb", "KEY: "), "x y;z");
+    assert_eq!(value("ARG KEY=1.2+3 \n", "ARG KEY="), "1.2+3");
+    assert_eq!(value("KEY: \"a", "KEY: "), "\"a");
+    for text in ["", "KEY: 1\nKEY: 2", "# KEY: 1"] {
+        let read = std::panic::catch_unwind(|| value(text, "KEY: "));
+        assert!(read.is_err(), "{text:?}");
+    }
+}
+
+/// The JDK, the sdkmanager and the packages of the Android SDK, and OSV-Scanner of the android
+/// lane: the Coder image installs the versions, and checks the checksums, of its workflows.
+#[test]
+fn the_tools_of_android_are_the_same_in_ci_and_in_the_workspace() {
+    let both = &[ANDROID_YML, ANDROID_EMULATOR_YML][..];
+    for (name, workflows) in [
+        ("JDK_VERSION", both),
+        ("JDK_SHA256", both),
+        ("ANDROID_CMDLINE_TOOLS", both),
+        ("ANDROID_CMDLINE_TOOLS_SHA256", both),
+        ("ANDROID_PACKAGES", both),
+        ("OSV_SCANNER_VERSION", &[ANDROID_YML][..]),
+        ("OSV_SCANNER_SHA256", &[ANDROID_YML][..]),
+    ] {
+        let image = value(DOCKERFILE, &format!("ARG {name}="));
+        for workflow in workflows {
+            assert_eq!(value(workflow, &format!("{name}: ")), image, "{name}");
+        }
+    }
+}
+
+/// Gradle fails when a package of the SDK it needs is missing: the image and the workflows
+/// install the platform, the build tools and the NDK of the catalog, and nothing else.
+#[test]
+fn the_packages_of_the_android_sdk_are_the_ones_of_the_gradle_build() {
+    let packages = format!(
+        "platforms;android-{} build-tools;{} ndk;{}",
+        catalog("compileSdk"),
+        catalog("buildTools"),
+        catalog("ndk")
+    );
+    assert_eq!(value(DOCKERFILE, "ARG ANDROID_PACKAGES="), packages);
+}
+
+/// The emulator tests run on the oldest API the app supports and the newest it compiles against.
+#[test]
+fn the_emulator_tests_run_on_the_oldest_and_the_newest_api() {
+    let levels = value(ANDROID_EMULATOR_YML, "api-level: [");
+    let expected = format!("\"{}\", \"{}\"]", catalog("minSdk"), catalog("compileSdk"));
+    assert_eq!(levels, expected);
+    assert_eq!(
+        catalog("compileSdk").split('.').next(),
+        Some(catalog("targetSdk")),
+        "the app targets the API it compiles against"
+    );
+}
+
+/// Every action of the emulator workflow, which `verify` does not replay, is pinned by commit.
+#[test]
+fn the_actions_of_the_emulator_workflow_are_pinned_by_commit() {
+    let workflow = xtask::workflow::read(ANDROID_EMULATOR_YML).unwrap();
+    let actions: Vec<String> = workflow
+        .jobs
+        .into_iter()
+        .flat_map(|job| job.steps)
+        .filter_map(|step| step.uses)
+        .collect();
+    assert_eq!(actions.len(), 8, "{actions:?}");
+    for action in actions {
+        let commit = action.split_once('@').map_or("", |(_, commit)| commit);
+        assert!(
+            commit.len() == 40 && commit.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
+            "{action}"
+        );
+    }
+}
+
+/// The android workflows run on every PR that changes what the app builds from: its lane, the
+/// Rust core and its bindings, the contracts, the tokens and the texts, the Rust toolchain.
+#[test]
+fn the_android_workflows_run_on_what_the_app_builds_from() {
+    let shared = [
+        "android/**",
+        "core/**",
+        "ffi/**",
+        "contracts/**",
+        "design/dist/**",
+        "strings/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+    ];
+    for (name, text, own) in [
+        (
+            "android.yml",
+            ANDROID_YML,
+            &["xtask/src/pitest.rs", ".github/workflows/android.yml"][..],
+        ),
+        (
+            "android-emulator.yml",
+            ANDROID_EMULATOR_YML,
+            &[".github/workflows/android-emulator.yml"][..],
+        ),
+    ] {
+        let workflow = xtask::workflow::read(text).unwrap();
+        assert_eq!(workflow.paths, [&shared[..], own].concat(), "{name}");
+    }
+}
+
+/// The wrapper checks the distribution it downloads, a binary one, against its checksum.
+#[test]
+fn the_gradle_wrapper_checks_the_checksum_of_its_distribution() {
+    let checksum = value(WRAPPER, "distributionSha256Sum=");
+    assert!(
+        checksum.len() == 64 && checksum.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
+        "{checksum}"
+    );
+    let url = value(WRAPPER, "distributionUrl=");
+    let version = url
+        .strip_prefix("https\\://services.gradle.org/distributions/gradle-")
+        .and_then(|rest| rest.strip_suffix("-bin.zip"));
+    assert!(
+        version.is_some_and(|version| version.split('.').all(|part| part.parse::<u32>().is_ok())),
+        "{url}"
+    );
+    assert_eq!(value(WRAPPER, "validateDistributionUrl="), "true");
 }
 
 /// The words of the Dockerfile instruction that starts with `prefix`, over its continued lines.

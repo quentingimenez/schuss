@@ -5,16 +5,20 @@
 //!
 //! `--mutants` adds, after the battery, the mutation testing of the diff: cargo-mutants on the
 //! `.rs` lines changed since the merge base of `HEAD` and [`upstream`], then Stryker on the
-//! gate scripts, as the `gate mutation` workflow runs it, on design/, and on the changed lines of
-//! web/. The verdict line of the Rust step
-//! notes how many mutants cargo-mutants tested: a pass without mutants shows `0 mutants tested`.
-//! The one of `web-mutation` notes how many mutants Stryker tested, or `nothing to mutate`, from
-//! the last line of `web/scripts/mutate-diff.mjs`. A mutation stage whose workflow filters the
-//! paths of its PRs runs only when the change touches one of them, as on a PR; otherwise its line
-//! is `SKIP <name>: <why>`, which is not a failure ([`crate::path_filter`]).
+//! gate scripts, as the `gate mutation` workflow runs it, on design/, on the changed lines of
+//! web/, and Pitest on the changed lines of the pure Kotlin of android/ ([`crate::pitest`]). The
+//! verdict line of the Rust step notes how many mutants cargo-mutants tested: a pass without
+//! mutants shows `0 mutants tested`. The one of `web-mutation` notes how many mutants Stryker
+//! tested, or `nothing to mutate`, from the last line of `web/scripts/mutate-diff.mjs`; the one of
+//! `android-mutation`, how many mutants Pitest tested, or `nothing to mutate`. A mutation stage
+//! whose workflow filters the paths of its PRs runs only when the change touches one of them, as
+//! on a PR; otherwise its line is `SKIP <name>: <why>`, which is not a failure
+//! ([`crate::path_filter`]).
 //!
-//! Every stage runs a command line of a workflow verbatim. The Rust mutation step is the one
-//! exception: `rust.yml` runs it through `cargo xtask mutants` ([`MUTANTS_CI`]), the same code.
+//! Every stage runs a command line of a workflow verbatim. The mutation steps of Rust and Android
+//! are the exceptions: `rust.yml` runs the first through `cargo xtask mutants` ([`MUTANTS_CI`]),
+//! and `android.yml` the second through `cargo xtask pitest` ([`crate::pitest::CI`]), the same
+//! code, which `verify` runs in its own process.
 //! The tests of this module read the workflows (with [`crate::workflow`]) and fail when a stage
 //! is missing from them, when a check of a workflow is missing from the stages, or when a
 //! workflow holds something that could change a command without the stages seeing it.
@@ -57,6 +61,8 @@ pub enum Workflow {
     Design,
     /// `.github/workflows/web.yml`.
     Web,
+    /// `.github/workflows/android.yml`.
+    Android,
 }
 
 impl Workflow {
@@ -70,6 +76,7 @@ impl Workflow {
             Workflow::Ffi => "ffi.yml",
             Workflow::Design => "design.yml",
             Workflow::Web => "web.yml",
+            Workflow::Android => "android.yml",
         }
     }
 }
@@ -331,6 +338,31 @@ pub const STAGES: &[Stage] = &[
         command: &["node", "scripts/ci/npm-audit.mjs", "web"],
         offline: None,
     },
+    // The android lane, from the root as well: `sh` runs the Gradle wrapper whatever its mode in
+    // git, and `-p` gives Gradle the project. `verify`, the aggregate of android/build.gradle.kts,
+    // runs ktlint, Android Lint, the JVM tests (the call of the Rust core through the Kotlin
+    // bindings and JNA included), the screenshots of Paparazzi and the debug build with its `.so`.
+    Stage {
+        name: "android",
+        workflow: Workflow::Android,
+        command: &[
+            "sh",
+            "android/gradlew",
+            "-p",
+            "android",
+            "--continue",
+            "verify",
+        ],
+        offline: Some((5, "--offline")),
+    },
+    // As npm-audit: OSV-Scanner reads the advisories online, and fails without the network. It
+    // reads the Gradle lockfiles and the verification metadata of android/.
+    Stage {
+        name: "android-audit",
+        workflow: Workflow::Android,
+        command: &["osv-scanner", "scan", "source", "--recursive", "android"],
+        offline: None,
+    },
 ];
 
 /// The command lines that build the static library of the ffi crate for iOS, which Xcode links.
@@ -398,6 +430,13 @@ pub const MUTATION_STAGES: &[Stage] = &[
         workflow: Workflow::Web,
         command: &["npm", "--prefix", "web", "run", "test:mutation"],
         offline: None,
+    },
+    // Pitest on the changed lines of android/, run in this process ([`crate::pitest::step`]).
+    Stage {
+        name: crate::pitest::NAME,
+        workflow: Workflow::Android,
+        command: crate::pitest::CI,
+        offline: Some((3, "--offline")),
     },
 ];
 
@@ -478,6 +517,9 @@ impl Step {
         match self {
             Step::Stage(stage) if stage.name == WEB_MUTATION => {
                 run_noted(root, &stage.argv(offline), mutate_diff_note)
+            }
+            Step::Stage(stage) if stage.name == crate::pitest::NAME => {
+                crate::pitest::step(root, offline)
             }
             Step::Stage(stage) => match run_command(root, &stage.argv(offline)) {
                 Verdict::Pass(None) if stage.name == crate::fuzz::CHECK => {
@@ -896,9 +938,11 @@ mod tests {
     const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
     const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
     const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
+    const ANDROID_YML: &str = include_str!("../../.github/workflows/android.yml");
 
     /// The workflows that `verify` replays, by file name: each one runs only its own stages.
-    const REPLAYED: [(&str, Workflow); 6] = [
+    const REPLAYED: [(&str, Workflow); 7] = [
+        ("android.yml", Workflow::Android),
         ("design.yml", Workflow::Design),
         ("ffi.yml", Workflow::Ffi),
         ("gate-mutation.yml", Workflow::GateMutation),
@@ -908,7 +952,11 @@ mod tests {
     ];
 
     /// The workflows that `verify` does not replay, and why.
-    const NOT_REPLAYED: [(&str, &str); 2] = [
+    const NOT_REPLAYED: [(&str, &str); 3] = [
+        (
+            "android-emulator.yml",
+            "an emulator needs KVM, which the Coder workspace lacks: GitHub only, on two API levels",
+        ),
         ("ci-gate.yml", "it waits for the checks of a PR on GitHub"),
         (
             "nightly.yml",
@@ -927,15 +975,20 @@ mod tests {
 
     /// The actions a replayed workflow may use, pinned by commit, and the inputs each may take.
     /// Each one sets up a tool or a cache, or keeps a report of a failed run: none can change a
-    /// command.
-    const ACTIONS: [(&str, &[&str]); 5] = [
+    /// command. setup-gradle checks the checksum of each Gradle wrapper jar before any build, and
+    /// caches the Gradle home with its open source provider; its init scripts change no task.
+    const ACTIONS: [(&str, &[&str]); 6] = [
         ("actions/checkout", &["persist-credentials", "fetch-depth"]),
         (
             "actions/setup-node",
             &["node-version", "cache", "cache-dependency-path"],
         ),
-        ("taiki-e/install-action", &["tool"]),
+        ("taiki-e/install-action", &["tool", "fallback"]),
         ("Swatinem/rust-cache", &["save-if"]),
+        (
+            "gradle/actions/setup-gradle",
+            &["cache-provider", "validate-wrappers"],
+        ),
         (
             "actions/upload-artifact",
             &["name", "path", "if-no-files-found", "retention-days"],
@@ -945,13 +998,21 @@ mod tests {
     /// The environment the workflows may set, and why none of it changes a verdict: tool pins
     /// (checked by `ci_pins`), the commit range, the colour of cargo's output, and CI builds
     /// from scratch (`CARGO_INCREMENTAL`).
-    const ALLOWED_ENV: [&str; 12] = [
+    const ALLOWED_ENV: [&str; 20] = [
         "CARGO_TERM_COLOR",
         "CARGO_INCREMENTAL",
         "CARGO_NEXTEST",
         "CARGO_SUPPLY_CHAIN",
         "CARGO_MUTANTS",
         "CARGO_WASM_BINDGEN",
+        "CARGO_NDK",
+        "JDK_VERSION",
+        "JDK_SHA256",
+        "ANDROID_CMDLINE_TOOLS",
+        "ANDROID_CMDLINE_TOOLS_SHA256",
+        "ANDROID_PACKAGES",
+        "OSV_SCANNER_VERSION",
+        "OSV_SCANNER_SHA256",
         "ACTIONLINT_VERSION",
         "ACTIONLINT_SHA256",
         "SHELLCHECK_VERSION",
@@ -971,10 +1032,11 @@ mod tests {
 
     /// The multi-line runs, by workflow and step name, with their exact text: each one installs
     /// a tool, whose versions and checksums `ci_pins` compares with the Dockerfile.
-    const INSTALL_BLOCKS: [(&str, &str, &str); 1] = [(
-        "repo.yml",
-        "Install actionlint and shellcheck",
-        r#"curl -sSfL -o "$RUNNER_TEMP/actionlint.tgz" \
+    const INSTALL_BLOCKS: [(&str, &str, &str); 4] = [
+        (
+            "repo.yml",
+            "Install actionlint and shellcheck",
+            r#"curl -sSfL -o "$RUNNER_TEMP/actionlint.tgz" \
   "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
 echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c -
 curl -sSfL -o "$RUNNER_TEMP/shellcheck.txz" \
@@ -986,7 +1048,44 @@ tar -xJf "$RUNNER_TEMP/shellcheck.txz" -C "$RUNNER_TEMP/bin" --strip-components=
   "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
 echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 "#,
-    )];
+        ),
+        (
+            "android.yml",
+            "Install the JDK",
+            r#"curl -sSfL -o "$RUNNER_TEMP/jdk.tgz" \
+  "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-${JDK_VERSION/+/%2B}/OpenJDK21U-jdk_x64_linux_hotspot_${JDK_VERSION/+/_}.tar.gz"
+echo "${JDK_SHA256}  $RUNNER_TEMP/jdk.tgz" | sha256sum -c -
+mkdir -p "$RUNNER_TEMP/jdk"
+tar -xzf "$RUNNER_TEMP/jdk.tgz" -C "$RUNNER_TEMP/jdk" --strip-components=1
+echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+echo "$RUNNER_TEMP/jdk/bin" >> "$GITHUB_PATH"
+"#,
+        ),
+        (
+            "android.yml",
+            "Install the packages of the Android SDK",
+            r#"curl -sSfL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+  "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip"
+echo "${ANDROID_CMDLINE_TOOLS_SHA256}  $RUNNER_TEMP/cmdline-tools.zip" | sha256sum -c -
+unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$RUNNER_TEMP"
+rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+mv "$RUNNER_TEMP/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+read -ra packages <<< "$ANDROID_PACKAGES"
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
+"#,
+        ),
+        (
+            "android.yml",
+            "Install OSV-Scanner",
+            r#"mkdir -p "$RUNNER_TEMP/bin"
+curl -sSfL -o "$RUNNER_TEMP/bin/osv-scanner" \
+  "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/bin/osv-scanner" | sha256sum -c -
+chmod +x "$RUNNER_TEMP/bin/osv-scanner"
+echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+"#,
+        ),
+    ];
 
     fn workflow_text(workflow: Workflow) -> &'static str {
         match workflow {
@@ -996,6 +1095,7 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             Workflow::Ffi => FFI_YML,
             Workflow::Design => DESIGN_YML,
             Workflow::Web => WEB_YML,
+            Workflow::Android => ANDROID_YML,
         }
     }
 
@@ -1047,7 +1147,8 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "mutants",
                 "gate-mutation",
                 "design-mutation",
-                "web-mutation"
+                "web-mutation",
+                "android-mutation"
             ]
         );
     }
@@ -1163,7 +1264,9 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "web-tests",
                 "web-build",
                 "web-e2e",
-                "web-audit"
+                "web-audit",
+                "android",
+                "android-audit"
             ]
         );
     }
@@ -1231,27 +1334,52 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         }
     }
 
-    /// On `main` the diff is empty: the job that mutates it installs, caches and runs nothing.
+    /// On `main` the diff is empty: a job that mutates it installs, caches and runs nothing.
     #[test]
-    fn the_mutation_job_runs_on_a_pr_only() {
-        let jobs = workflow::read(RUST_YML).unwrap().jobs;
-        let ci = MUTANTS_CI.join(" ");
-        let job = jobs
-            .iter()
-            .find(|job| {
-                job.steps
-                    .iter()
-                    .any(|step| step.run.as_deref() == Some(ci.as_str()))
-            })
-            .expect("rust.yml has no job that runs the mutation of the diff");
-        for step in &job.steps {
-            assert_eq!(
-                step.condition.as_deref(),
-                Some(ALLOWED_IF),
-                "job {} runs a step on main: {step:?}",
-                job.id
-            );
+    fn the_mutation_jobs_run_on_a_pr_only() {
+        for (name, text, ci) in [
+            ("rust.yml", RUST_YML, MUTANTS_CI),
+            ("android.yml", ANDROID_YML, crate::pitest::CI),
+        ] {
+            let jobs = workflow::read(text).unwrap().jobs;
+            let ci = ci.join(" ");
+            let job = jobs
+                .iter()
+                .find(|job| {
+                    job.steps
+                        .iter()
+                        .any(|step| step.run.as_deref() == Some(ci.as_str()))
+                })
+                .unwrap_or_else(|| panic!("{name} has no job that runs the mutation of the diff"));
+            for step in &job.steps {
+                assert_eq!(
+                    step.condition.as_deref(),
+                    Some(ALLOWED_IF),
+                    "{name}: job {} runs a step on main: {step:?}",
+                    job.id
+                );
+            }
         }
+    }
+
+    /// `verify --mutants` runs Pitest in its own process: its stage stands for the line of
+    /// android.yml, which runs the same code as a task, and with `--offline` where the task reads it.
+    #[test]
+    fn the_android_mutation_stage_is_the_task_of_android_yml() {
+        let stage = MUTATION_STAGES
+            .iter()
+            .find(|stage| stage.name == crate::pitest::NAME)
+            .unwrap();
+        assert_eq!(stage.workflow, Workflow::Android);
+        assert_eq!(stage.argv(false), crate::pitest::CI);
+        let task: Vec<String> = stage.argv(true)[2..]
+            .iter()
+            .map(|arg| (*arg).to_owned())
+            .collect();
+        assert_eq!(
+            crate::parse(&task),
+            Ok(crate::Task::Pitest { offline: true })
+        );
     }
 
     /// The single-line runs that check nothing: each installs targets of `no-std`, which
@@ -1493,9 +1621,19 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 "cache" => &["npm"],
                 // The lockfile that keys the cache of a lane.
                 "cache-dependency-path" => &["design/package-lock.json", "web/package-lock.json"],
-                // The report of the end-to-end tests of web/, and nothing else of the runner.
-                "path" => &["web/playwright-report/"],
+                // The reports of the lanes, and nothing else of the runner: the end-to-end tests
+                // of web/, the builds and the failed screenshots of android/.
+                "path" => &[
+                    "web/playwright-report/",
+                    "android/*/build/reports/\nandroid/app/build/paparazzi/failures/\n",
+                ],
                 "save-if" => &["${{ github.ref == 'refs/heads/main' }}"],
+                // A tool missing from the manifests of install-action is built from crates.io
+                // with its lockfile, as the Dockerfile builds it, never fetched prebuilt.
+                "fallback" => &["cargo-install"],
+                // The open source cache of setup-gradle, and the check of the wrapper jars.
+                "cache-provider" => &["basic"],
+                "validate-wrappers" => &["true"],
                 _ => &[],
             };
             assert!(
@@ -1642,6 +1780,41 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     }
 
     #[test]
+    fn the_drift_tests_refuse_a_gradle_setup_or_a_fallback_that_could_change_the_tools() {
+        let job = |step: &str| format!("jobs:\n  a:\n    steps:\n      - {step}\n");
+        let commit = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+        let with = |action: &str, input: &str| {
+            job(&format!(
+                "uses: {action}@{commit}\n        with:\n          {input}"
+            ))
+        };
+        let gradle = "gradle/actions/setup-gradle";
+        let cases = [
+            (
+                with(gradle, "validate-wrappers: false"),
+                "setup-gradle with validate-wrappers: false",
+            ),
+            (
+                with(gradle, "cache-provider: enhanced"),
+                "setup-gradle with cache-provider: enhanced",
+            ),
+            (
+                with(gradle, "gradle-version: 9.0"),
+                "setup-gradle with gradle-version",
+            ),
+            (
+                with(gradle, "build-scan-publish: true"),
+                "setup-gradle with build-scan-publish",
+            ),
+            (
+                with("taiki-e/install-action", "fallback: cargo-binstall"),
+                "install-action with fallback: cargo-binstall",
+            ),
+        ];
+        refuse(&cases);
+    }
+
+    #[test]
     fn every_workflow_is_replayed_or_excluded_with_a_reason() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../.github/workflows");
         let mut found: Vec<String> = std::fs::read_dir(dir)
@@ -1733,6 +1906,15 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 ("web-build", "npm --prefix web run build".to_owned()),
                 ("web-e2e", "npm --prefix web run e2e".to_owned()),
                 ("web-audit", "node scripts/ci/npm-audit.mjs web".to_owned()),
+                (
+                    "android",
+                    "sh android/gradlew -p android --continue --offline verify".to_owned()
+                ),
+                // OSV-Scanner reads the advisories online: without the network, the stage fails.
+                (
+                    "android-audit",
+                    "osv-scanner scan source --recursive android".to_owned()
+                ),
             ]
         );
     }
