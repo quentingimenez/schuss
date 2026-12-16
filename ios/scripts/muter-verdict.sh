@@ -3,7 +3,9 @@
 # source that mutate.sh gave Muter, as a path from ios/SchussKit. It passes when Muter reports
 # exactly those files and kills every mutant of them. A given file that Muter does not report,
 # because it read none of it or found nothing to mutate in it, fails: nothing was checked there.
-# Killed: a test failed, the tests crashed, or they ran out of time.
+# Killed: a test failed, the tests crashed, or they ran out of time. The report of the Muter of
+# MUTER_VERSION names each file without its directory (fileName; it does not write the path), so
+# two given files of the same name fail: the report could not tell them apart.
 set -euo pipefail
 
 if [ "$#" -lt 2 ]; then
@@ -13,11 +15,13 @@ fi
 report=$1
 shift
 
-# Each reported file as a path from the package: from the last `Sources/` of its path in the
-# copy that Muter mutates.
-reported=$(jq -r '.fileReports[].path | .[([match("Sources/"; "g").offset] | last):]' "$report" |
-  sort)
-given=$(printf '%s\n' "$@" | sort)
+given=$(printf '%s\n' "${@##*/}" | sort)
+if [ -n "$(uniq -d <<<"$given")" ]; then
+  echo "muter-verdict.sh: two of its files have the same name, which the report cannot tell apart:" >&2
+  uniq -d <<<"$given" >&2
+  exit 1
+fi
+reported=$(jq -r '.fileReports[].fileName' "$report" | sort)
 if [ "$reported" != "$given" ]; then
   echo "muter-verdict.sh: Muter reports other files than it was given" >&2
   echo "given:" >&2

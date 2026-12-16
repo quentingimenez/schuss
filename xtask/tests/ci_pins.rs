@@ -735,29 +735,28 @@ fn mutate_sh_takes_the_verdict_on_the_files_it_gave_muter() {
     );
 }
 
-/// A JSON report of Muter: for each file, its path in the copy that Muter mutates and the outcome
-/// of the tests on each of its mutants.
+/// A JSON report of Muter, as the `JsonReporter` of its release `MUTER_VERSION` writes it: for each
+/// file, its name, without its directory, and the outcome of the tests on each of its mutants.
 fn muter_report(files: &[(&str, &[&str])]) -> String {
     let reports: Vec<String> = files
         .iter()
-        .map(|(path, outcomes)| {
+        .map(|(name, outcomes)| {
             let operators: Vec<String> = outcomes
                 .iter()
                 .map(|outcome| {
                     format!(
-                        r#"{{"testSuiteOutcome":"{outcome}","mutationPoint":{{"line":1}},"mutationSnapshot":{{}}}}"#
+                        r#"{{"mutationPoint":{{"mutationOperatorId":"RemoveSideEffects","position":{{"column":9,"line":1}}}},"mutationSnapshot":{{"after":"removed line","before":"f()","description":"removed line"}},"testSuiteOutcome":"{outcome}"}}"#
                     )
                 })
                 .collect();
-            let name = path.rsplit('/').next().unwrap();
             format!(
-                r#"{{"fileName":"{name}","path":"{path}","mutationScore":0,"appliedOperators":[{}]}}"#,
+                r#"{{"appliedOperators":[{}],"fileName":"{name}","mutationScore":0}}"#,
                 operators.join(",")
             )
         })
         .collect();
     format!(
-        r#"{{"globalMutationScore":0,"fileReports":[{}]}}"#,
+        r#"{{"fileReports":[{}],"globalMutationScore":0,"numberOfKilledMutants":0,"timeElapsed":"1s","totalAppliedMutationOperators":0}}"#,
         reports.join(",")
     )
 }
@@ -785,26 +784,26 @@ fn muter_verdict(report: &str, files: &[&str]) -> (Option<i32>, String) {
 
 /// Muter passes when it reports exactly the files it was given, with every mutant killed: a test
 /// failed, the tests crashed or ran out of time. Anything else fails, a report of nothing first.
+/// Its report names a file without its directory: two given files of the same name fail.
 #[test]
 fn muter_passes_only_on_every_given_file_with_every_mutant_killed() {
-    let appearance =
-        "/Users/runner/work/Sources/ios/SchussKit_mutated/Sources/SchussKit/Appearance.swift";
-    let texts =
-        "/Users/runner/work/Sources/ios/SchussKit_mutated/Sources/SchussTexts/TextsSource.swift";
     let files = [
         "Sources/SchussKit/Appearance.swift",
         "Sources/SchussTexts/TextsSource.swift",
     ];
     let killed = muter_report(&[
-        (appearance, &["failed", "runtimeError"]),
-        (texts, &["timeout"]),
+        ("Appearance.swift", &["failed", "runtimeError"]),
+        ("TextsSource.swift", &["timeout"]),
     ]);
     let (code, out) = muter_verdict(&killed, &files);
     assert_eq!(code, Some(0), "{out}");
     assert!(out.contains("3 mutants tested, all killed"), "{out}");
     assert_eq!(muter_verdict(&killed, &[files[1], files[0]]).0, Some(0));
     for outcome in ["passed", "buildError", "noCoverage", "skipped", ""] {
-        let report = muter_report(&[(appearance, &["failed", outcome]), (texts, &["timeout"])]);
+        let report = muter_report(&[
+            ("Appearance.swift", &["failed", outcome]),
+            ("TextsSource.swift", &["timeout"]),
+        ]);
         let (code, out) = muter_verdict(&report, &files);
         assert_eq!(code, Some(1), "{outcome:?}: {out}");
         assert!(
@@ -813,6 +812,7 @@ fn muter_passes_only_on_every_given_file_with_every_mutant_killed() {
         );
     }
     let other = "Muter reports other files than it was given";
+    let appearance = muter_report(&[("Appearance.swift", &["failed"])]);
     for (report, given) in [
         (killed.clone(), &files[..1]),
         (
@@ -822,14 +822,17 @@ fn muter_passes_only_on_every_given_file_with_every_mutant_killed() {
                 "Sources/SchussKit/Other.swift",
             ][..],
         ),
-        (muter_report(&[(appearance, &["failed"])]), &files[..]),
+        (appearance.clone(), &files[..]),
         (muter_report(&[]), &files[..]),
         (
-            muter_report(&[(appearance, &["failed"]), (appearance, &["failed"])]),
+            muter_report(&[
+                ("Appearance.swift", &["failed"]),
+                ("Appearance.swift", &["failed"]),
+            ]),
             &files[..1],
         ),
         (
-            muter_report(&[("Appearance.swift", &["failed"])]),
+            muter_report(&[("Sources/SchussKit/Appearance.swift", &["failed"])]),
             &files[..1],
         ),
     ] {
@@ -837,6 +840,17 @@ fn muter_passes_only_on_every_given_file_with_every_mutant_killed() {
         assert_eq!(code, Some(1), "{given:?}: {out}");
         assert!(out.contains(other), "{given:?}: {out}");
     }
+    let twins = [
+        "Sources/SchussKit/Appearance.swift",
+        "Sources/SchussTexts/Appearance.swift",
+    ];
+    let both = muter_report(&[
+        ("Appearance.swift", &["failed"]),
+        ("Appearance.swift", &["failed"]),
+    ]);
+    let (code, out) = muter_verdict(&both, &twins);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("two of its files have the same name"), "{out}");
     assert_eq!(muter_verdict(&killed, &[]).0, Some(1));
 }
 
