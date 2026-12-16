@@ -1,14 +1,16 @@
 # Vérification : le pipeline de LiveChat, appliqué à Schuss
 
-> **État : en place pour Rust, les scripts du dépôt, le design et le web.** `cargo xtask verify`
-> et la CI existent pour les crates Rust (le cœur et le pipeline, des squelettes pour
-> l'instant), les scripts du dépôt, les workflows, le couloir design (jetons et contraste) et
-> le couloir web (une coquille : format, lint, types, Vitest, build, Playwright avec axe) ;
-> `--mutants` mute le diff Rust, les scripts de `scripts/ci/`, le JavaScript de `design/` et
-> les lignes changées de `web/`, et la CI mute le diff Rust de chaque PR.
-> Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Android
-> et iOS arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape n'existe pas, rien de ce
-> qu'elle couvrirait ne peut être présenté comme vérifié.
+> **État : en place pour Rust, les scripts du dépôt, le design, le web et Android.**
+> `cargo xtask verify` et la CI existent pour les crates Rust (le cœur et le pipeline, des
+> squelettes pour l'instant), les scripts du dépôt, les workflows, le couloir design (jetons et
+> contraste), le couloir web (une coquille : format, lint, types, Vitest, build, Playwright avec
+> axe) et le couloir android (une coquille : ktlint, Android Lint, tests JVM, Paparazzi, build
+> debug, OSV-Scanner ; l'émulateur en CI seulement) ; `--mutants` mute le diff Rust, les
+> scripts de `scripts/ci/`, le JavaScript de `design/` et les lignes changées de `web/` et
+> d'`android/`, et la CI mute le diff Rust de chaque PR.
+> Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. iOS
+> arrive avec son couloir au jalon 0 ; tant qu'une étape n'existe pas, rien de ce qu'elle
+> couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
@@ -109,7 +111,10 @@ Comme dans LiveChat :
   `web-mutation` (`npm --prefix web run test:mutation`, Stryker sur les lignes de `web/src` et
   des scripts de `web/scripts` changées depuis la même base ; sa ligne donne le nombre de mutants
   testés, `PASS web-mutation (35 mutants tested)`, ou `(nothing to mutate)` sans ligne
-  changée, et une fin qui ne dit ni l'un ni l'autre échoue). Un
+  changée, et une fin qui ne dit ni l'un ni l'autre échoue), puis `android-mutation`
+  (`cargo xtask pitest`, Pitest sur les lignes Kotlin changées d'`android/core` et
+  d'`android/strings` depuis la même base ; sa ligne donne le nombre de mutants testés,
+  `PASS android-mutation (39 mutants tested)`, ou dit qu'aucune ligne n'a changé). Un
   fichier `.rs` non suivi par Git échappe à `git diff` : l'étape échoue alors en le nommant,
   d'où le `git add -N .` d'avant.
 - Une étape de mutation dont le workflow filtre les chemins de ses PR (`on.pull_request.paths`)
@@ -200,6 +205,9 @@ Les étapes en place :
 | web-e2e | `npm --prefix web run e2e` : `web/scripts/e2e.mjs` construit l'app (un build raté arrête l'étape), puis Playwright la teste, servie par `vite preview` sur un port libre de 127.0.0.1 propre à chaque lancement, sur ordinateur et sur mobile, en clair et en sombre, avec axe | `web.yml` |
 | web-audit | `node scripts/ci/npm-audit.mjs web` : l'audit de `npm-audit` sur `web/package-lock.json` | `web.yml` |
 | web-mutation (`--mutants`) | `npm --prefix web run test:mutation` | `web.yml`, sur une PR |
+| android | `sh android/gradlew -p android --continue verify` : ktlint, Android Lint (avertissements en erreurs), les tests JVM (dont l'appel du cœur Rust de l'hôte par les liaisons Kotlin et JNA), les captures de Paparazzi en clair et en sombre, le build debug avec son `.so` ([décision 0013](decisions/0013-couloir-android.md)) | `android.yml` |
+| android-audit | `osv-scanner scan source --recursive android` : les alertes publiées contre les dépendances des lockfiles de Gradle | `android.yml` |
+| android-mutation (`--mutants`) | `cargo xtask pitest` : Pitest sur les lignes changées d'`android/core` et d'`android/strings` | `android.yml`, sur une PR |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et
 n'admet que des listes fermées, à chaque niveau :
@@ -247,10 +255,8 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 
 | Étape | Ce qu'elle lance |
 |---|---|
-| android | `./gradlew verify` : ktlint, Android Lint, tests unitaires, build debug |
 | schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
 | generated | les textes générés sont à jour ; les liaisons et les jetons le sont déjà (`bindings`, `design-dist`) |
-| mutants des couloirs (`--mutants`) | Pitest (Android), en tuer ou justifier |
 
 ## La table : phase → technique → commande → contrôle
 
@@ -260,7 +266,7 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 | Avant prod | Propriétés : proptest dans `core/tests/properties.rs` et `pipeline/tests/properties.rs`, kotest-property dans `android/core`, fast-check sur le web | dans `verify` | bloquant |
 | Avant prod | **Contrats gelés** : le format de paquet et l'API du cœur ont des fixtures dorées versionnées (`fixtures/golden/`, une par contrat et par version), intouchables comme le protocole v2 de LiveChat : `scripts/ci/golden.mjs` refuse qu'une PR modifie, supprime, renomme ou change le mode d'une fixture déjà sur `main`, ou qu'un attribut git en réécrive les octets, dans l'arbre final de la PR comme dans l'arbre de travail. **Parité** : les mêmes scénarios tournent en Rust, Swift, Kotlin et sur le web | dans `verify` et la CI iOS | bloquant |
 | Avant prod | Fuzz des parseurs (GPX, paquet, GeoJSON) | `cargo xtask fuzz-check` et le test de chaque couloir qui rejoue ses graines, à chaque PR ; `cargo xtask fuzz --seconds 45` chaque nuit | `fuzz-check` et graines bloquants ; la nuit, un signal |
-| Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` avec son rapport, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
+| Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` et `android/strings`, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
 | Avant prod | Mutation par zone, la nuit, mesurée contre `scripts/mutants-baseline.json` (`caught_pct`, `min_mutants` comme plancher, zone « provisoire » avant sa première mesure) | nightly | score ≥ baseline |
 | Avant prod | Interface : Playwright de bout en bout (web) ; émulateur Android à chaque PR, sur la version la plus ancienne prise en charge et une récente ; XCUITest sur simulateur ; captures (Paparazzi, swift-snapshot-testing) en clair et en sombre | CI | bloquant |
 | Avant prod | Exploration au hasard du web avec Bombadil, comme LiveChat | CI | avertissement |
