@@ -89,7 +89,8 @@ fn any_other_argument_prints_the_usage_and_writes_nothing() {
         ]
         .concat()
     };
-    let cases: [Vec<String>; 10] = [
+    let other_command = [&["bundles".to_owned()], &all[1..]].concat();
+    let cases: [Vec<String>; 11] = [
         vec!["--verbose".to_owned()],
         vec!["version".to_owned()],
         vec!["-V".to_owned()],
@@ -100,6 +101,7 @@ fn any_other_argument_prints_the_usage_and_writes_nothing() {
         odd.to_vec(),
         more(&["--output", "out.json", "--area", "a1"]),
         more(&["--out", "out.json"]),
+        other_command,
     ];
     for (index, args) in cases.into_iter().enumerate() {
         let (output, written) = run(&format!("other-{index}"), &args);

@@ -180,8 +180,12 @@ fn split(line: &[Pos], mut cuts: Vec<(usize, f64)>) -> Vec<Vec<Pos>> {
 /// its ends in the order of positions.
 fn merge(ends: &[Pos]) -> (Vec<usize>, Vec<Pos>) {
     let mut root: Vec<usize> = (0..ends.len()).collect();
+    // A chain from an end to its root has fewer links than there are ends.
     let find = |root: &[usize], mut i: usize| {
-        while root[i] != i {
+        for _ in 0..root.len() {
+            if root[i] == i {
+                break;
+            }
             i = root[i];
         }
         i

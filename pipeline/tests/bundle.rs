@@ -254,6 +254,29 @@ fn ends_closer_than_15_metres_are_one_node() {
 }
 
 #[test]
+fn runs_that_cross_between_their_positions_are_cut_where_they_cross() {
+    let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["downhill"]}), line);
+    // They cross at (0.0015, 0.0015): three quarters along `a`, half way along `b`.
+    let a = run("a", &[[0.0, 0.0, 200.0], [0.002, 0.002, 100.0]]);
+    let b = run("b", &[[0.0005, 0.0025, 200.0], [0.0025, 0.0005, 100.0]]);
+    let (bundle, _) = small(&[a, b], &[]);
+    for run in 0..2 {
+        let segments = bundle["runs"][run]["segments"].as_array().unwrap();
+        assert_eq!(segments.len(), 2, "run {run}");
+        let cut = &segments[0]["line"][1];
+        assert_eq!(cut, &segments[1]["line"][0]);
+        for coordinate in 0..2 {
+            let off = cut[coordinate].as_f64().unwrap() - 0.0015;
+            assert!(off.abs() < 1e-12, "run {run}: {cut}");
+        }
+    }
+    assert_eq!(
+        bundle["runs"][0]["segments"][0]["to"],
+        bundle["runs"][1]["segments"][0]["to"]
+    );
+}
+
+#[test]
 fn runs_that_cross_on_a_shared_position_are_cut_there_once() {
     let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["downhill"]}), line);
     let a = run(
@@ -436,6 +459,10 @@ fn an_input_that_is_no_feature_collection_is_an_error_with_its_reason() {
         (
             b"[]",
             "the runs: invalid type: sequence, expected a feature collection at line 1 column 1",
+        ),
+        (
+            b"{\"features\":{}}",
+            "the runs: invalid type: map, expected an array of features at line 1 column 13",
         ),
         (
             b"{\"features\":[{\"properties\":{}}]}",
