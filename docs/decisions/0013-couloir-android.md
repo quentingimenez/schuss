@@ -24,6 +24,19 @@ Maven Central, et pour les plugins seulement, le portail des plugins de Gradle ;
 n'ajoute le sien. `android.builder.sdkDownload=false` : un paquet du SDK qui manque fait échouer
 le build au lieu d'être téléchargé.
 
+**Les outils du build montés à une version corrigée.** OSV-Scanner lit tous les lockfiles, les
+outils du build compris. Il y trouvait des alertes, dont des critiques, dans les dépendances
+d'AGP, de Lint, du layoutlib de Paparazzi, de ktlint et de l'Accessibility Test Framework :
+logback, Guava, commons-lang3, httpclient, Bouncy Castle, jsoup, jose4j et jdom2. Aucune n'est
+dans l'app. On les corrige au lieu de les ignorer : `patchedVersions`, dans
+`settings.gradle.kts`, monte chacune à sa version corrigée quand un outil en demande une plus
+ancienne, dans chaque configuration et chaque classpath du buildscript, avec ses alertes en
+commentaire. Un module qu'un module monté amène à sa propre version (logback-core, httpclient,
+bcutil) n'y est pas. La tâche `checkPatchedVersions`, dans `verify`, échoue quand une de ces
+versions ne monte plus rien : un outil la demande alors de lui-même, et on la retire. Si on
+retire une version encore utile, les lockfiles écrits de nouveau reprennent la version de
+l'outil, et `android-audit` échoue ; si on en garde une inutile, `checkPatchedVersions` échoue.
+
 **Quatre modules.**
 - `core` : la logique, un module JVM sans Android. Pour l'instant, `appearance()`, le choix de la
   palette, comme `theme.ts` sur le web ([décision 0011](0011-couloir-web.md)) : Givre par
@@ -79,7 +92,8 @@ téléphone, à partir d'Android 12. Les traces viendront ; la règle est posée
     et OSV-Scanner lit les alertes ;
   - les tests JVM de `core`, `strings` et `bindings` (JUnit Jupiter, kotest-property) ;
   - les tests JVM de l'app (JUnit 4), dont les captures de Paparazzi en clair et en sombre ;
-  - le build debug, avec son `.so`.
+  - le build debug, avec son `.so` ;
+  - `checkPatchedVersions`.
 - `android-audit` : OSV-Scanner sur les lockfiles de Gradle.
 - `android-mutation` (`--mutants`, et sur une PR) : `cargo xtask pitest`, Pitest sur les lignes
   changées de `core` et `strings` depuis la base du diff, à tuer ou justifier. Kotlin écrit une

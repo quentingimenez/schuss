@@ -41,6 +41,12 @@ dans le rapport de fin.
   l'émulateur. Lint ne cherche pas en ligne s'il existe de nouvelles versions.
 - **Une dépendance a une version exacte dans le catalogue**, jamais de version dynamique. Après
   un changement, écris de nouveau les lockfiles et les sommes (voir « Commandes »).
+- **Une alerte d'OSV-Scanner se corrige par une version corrigée**, jamais par une liste
+  d'exceptions. Une dépendance du catalogue se monte dans le catalogue. Une dépendance d'un
+  outil du build (AGP, Lint, Paparazzi, ktlint…) se monte dans `patchedVersions`, dans
+  `settings.gradle.kts`, avec ses alertes en commentaire. La tâche `checkPatchedVersions`, dans
+  `verify`, échoue quand une de ces versions ne monte plus rien : retire-la alors. Si une version
+  corrigée casse un outil, arrête-toi et demande.
 - **Pitest mute les lignes changées de `core/` et `strings/`.** Chaque mutant manqué est tué par
   un test, ou justifié à côté du code (catégorie et risque résiduel), puis exclu dans le
   `build.gradle.kts` de son module (`excludedMethods`). Aucun ne l'est aujourd'hui.
@@ -67,7 +73,8 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
   `projet run --copy <id> 'git add -N . && cargo xtask verify --mutants'`.
 
 `verify` rejoue `.github/workflows/android.yml` : `android` (la tâche `verify` de Gradle : ktlint,
-Android Lint avec les avertissements en erreurs, les tests JVM, Paparazzi et le build debug),
+Android Lint avec les avertissements en erreurs, les tests JVM, Paparazzi, le build debug et
+`checkPatchedVersions`),
 `android-audit` (OSV-Scanner sur les lockfiles), et avec `--mutants`, `android-mutation`.
 
 ## Ce qui ne tourne que dans la CI

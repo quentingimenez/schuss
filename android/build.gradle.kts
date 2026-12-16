@@ -47,12 +47,58 @@ allprojects {
             }
         }
     }
+
+    // The modules of the patched versions of settings.gradle.kts that a rule raises in this
+    // project, for checkPatchedVersions.
+    val patchedReason = extra["patchedReason"].toString()
+    val raisedReport = layout.buildDirectory.file("patched-versions/raised.txt")
+    val classpaths = buildscript.configurations.matching { it.isCanBeResolved }
+    tasks.register("raisedPatchedVersions") {
+        description = "Lists the modules that a patched version of settings.gradle.kts raises."
+        outputs.file(raisedReport)
+        outputs.upToDateWhen { false }
+        doLast {
+            val raised = sortedSetOf<String>()
+            (resolvable + classpaths).forEach { configuration ->
+                configuration.incoming.resolutionResult.allComponents.forEach { component ->
+                    val module = component.moduleVersion
+                    val reasons = component.selectionReason.descriptions
+                    if (module != null && reasons.any { it.description == patchedReason }) {
+                        raised += "${module.group}:${module.name}"
+                    }
+                }
+            }
+            val report = raisedReport.get().asFile
+            report.parentFile.mkdirs()
+            report.writeText(raised.joinToString("") { "$it\n" })
+        }
+    }
+}
+
+// A patched version that raises nothing any more, because each tool now asks for a fixed one,
+// is removed from settings.gradle.kts: OSV-Scanner then checks the versions the tools ask for.
+val patchedVersions = (extra["patchedVersions"] as List<*>).map { it.toString() }
+tasks.register("checkPatchedVersions") {
+    group = "verification"
+    description = "Fails when a patched version of settings.gradle.kts raises nothing any more."
+    val reports = allprojects.map { it.layout.buildDirectory.file("patched-versions/raised.txt") }
+    dependsOn(allprojects.map { "${it.path.removeSuffix(":")}:raisedPatchedVersions" })
+    doLast {
+        val raised = reports.flatMap { it.get().asFile.readLines() }.toSet()
+        val idle = patchedVersions.filter { it !in raised }
+        if (idle.isNotEmpty()) {
+            throw GradleException(
+                "these patched versions of settings.gradle.kts raise nothing any more, " +
+                    "remove them: ${idle.joinToString(", ")}",
+            )
+        }
+    }
 }
 
 tasks.register("verify") {
     group = "verification"
     description =
-        "What CI checks: ktlint, Android Lint, the JVM and screenshot tests, the debug build."
+        "What CI checks: ktlint, Lint, the JVM and screenshot tests, the debug build, the patches."
     dependsOn(
         ":ktlintCheck",
         ":core:check",
@@ -62,5 +108,6 @@ tasks.register("verify") {
         ":app:lintDebug",
         ":app:verifyPaparazziDebug",
         ":app:assembleDebug",
+        ":checkPatchedVersions",
     )
 }
