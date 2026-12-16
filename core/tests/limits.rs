@@ -598,19 +598,46 @@ fn generated_at_is_a_date_that_exists_and_a_time_with_its_offset() {
     assert_reads(&all);
 }
 
+/// The minimal bundle with the member `key` (written as JSON), unknown to the format, at its root.
+fn with_root_key(key: &str) -> String {
+    let key = serde_json::to_string(key).unwrap();
+    let format = r#""format": "schuss.bundle""#;
+    minimal_with(format, &format!("{key}: 0, {format}"))
+}
+
 /// The `reason` of an error is for the logs (contracts/README.md): it says what is wrong, and
-/// where, so that whoever reads the logs finds it in the bundle.
+/// where, so that whoever reads the logs finds it in the bundle. The bundle cannot write in the
+/// logs: what it gives shows on one line, its control characters escaped, at most 64 bytes of it,
+/// and a key in a pointer is escaped as RFC 6901 says.
 #[test]
 fn the_reason_of_an_error_says_what_is_wrong_and_where() {
+    let long = format!("a\nb\u{1b}[31m{}", "c".repeat(1 << 20));
+    let quoted = serde_json::to_string(&long).unwrap();
+    let k64 = "k".repeat(64);
     let cases = [
-        (r#"{"format": }"#.to_owned(), "JSON"),
+        (r#"{"format": }"#.to_owned(), "JSON".to_owned()),
         (
             minimal_with(r#""country": "AR""#, r#""country": "ar""#),
-            "/resort/country",
+            "/resort/country".to_owned(),
         ),
         (
             minimal_with(r#""id": "n-cumbre""#, r#""id": "n-base""#),
-            "n-base",
+            "n-base".to_owned(),
+        ),
+        (with_root_key("a/b~c"), "/a~1b~0c: ".to_owned()),
+        (with_root_key(&long), r"/a\nb\u{1b}[31mccc".to_owned()),
+        (
+            format!("{{{quoted}: 1, {quoted}: 2}}"),
+            r#""a\nb\u{1b}[31mccc"#.to_owned(),
+        ),
+        (
+            format!("[1{}]", "0".repeat(400)),
+            "beyond the doubles".to_owned(),
+        ),
+        (with_root_key(&k64), format!("/{k64}: ")),
+        (
+            with_root_key(&format!("{k64}k")),
+            format!("/{k64}... (65 bytes): "),
         ),
     ];
     for (document, said) in cases {
@@ -618,6 +645,12 @@ fn the_reason_of_an_error_says_what_is_wrong_and_where() {
             Err(BundleError::Malformed { reason } | BundleError::Inconsistent { reason }) => reason,
             other => panic!("an error with a reason, not {other:?}"),
         };
-        assert!(reason.contains(said), "{said} not in {reason:?}");
+        assert!(reason.contains(&said), "{said} not in {reason:.300?}");
+        assert!(!reason.chars().any(char::is_control), "{reason:.300?}");
+        assert!(
+            reason.len() <= 256,
+            "{} bytes: {reason:.300?}",
+            reason.len()
+        );
     }
 }

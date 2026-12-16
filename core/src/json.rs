@@ -15,6 +15,9 @@ use alloc::vec::Vec;
 /// The deepest nesting of arrays and objects, the root included.
 const MAX_DEPTH: usize = 64;
 
+/// The most bytes of a text of the bundle that a reason shows.
+const SHOWN: usize = 64;
+
 /// A JSON value.
 pub(crate) enum Value {
     Null,
@@ -52,6 +55,21 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Value, String> {
 /// Why a text is not JSON.
 fn fail(why: &str) -> String {
     format!("not JSON: {why}")
+}
+
+/// `text`, which the bundle wrote, as a reason shows it in the logs: on one line, its control and
+/// invisible characters, quotes and backslashes escaped as Rust escapes them, and cut after
+/// `SHOWN` bytes, with the length of the whole.
+pub(crate) fn shown(text: &str) -> String {
+    let mut shown = String::new();
+    for c in text.chars() {
+        let escaped: String = c.escape_debug().collect();
+        if shown.len() + escaped.len() > SHOWN {
+            return format!("{shown}... ({} bytes)", text.len());
+        }
+        shown.push_str(&escaped);
+    }
+    shown
 }
 
 /// A reader of JSON, with the text that remains to read.
@@ -170,7 +188,9 @@ impl Parser<'_> {
                     entry.insert(value);
                     Ok(())
                 }
-                Entry::Occupied(entry) => Err(format!("not JSON: {:?} twice", entry.key())),
+                Entry::Occupied(entry) => {
+                    Err(format!("not JSON: \"{}\" twice", shown(entry.key())))
+                }
             }
         })?;
         Ok(Value::Object(members))
@@ -275,7 +295,7 @@ impl Parser<'_> {
             .unwrap_or_default();
         let value: f64 = text.parse().map_err(|_| fail("not a number"))?;
         if !value.is_finite() {
-            return Err(format!("not JSON: {text} is beyond the doubles"));
+            return Err(format!("not JSON: {} is beyond the doubles", shown(text)));
         }
         let integer = !(fraction || exponent || (negative && value == 0.0));
         Ok(Number { value, integer })

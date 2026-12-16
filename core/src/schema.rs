@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 use crate::bundle::{BoundingBox, DifficultyConvention, ResortSummary};
 use crate::formats;
-use crate::json::Value;
+use crate::json::{Value, shown};
 
 /// A position: longitude, latitude and elevation.
 pub(crate) type Position = (f64, f64, Option<f64>);
@@ -153,7 +153,11 @@ impl<'a> Object<'a> {
             return Err(String::from(": not an object"));
         };
         match members.keys().find(|key| !keys.contains(&key.as_str())) {
-            Some(key) => Err(format!("/{key}: not in the format")),
+            // The key as a token of a JSON pointer (RFC 6901): `~` then `/` escaped.
+            Some(key) => {
+                let token = key.replace('~', "~0").replace('/', "~1");
+                Err(format!("/{}: not in the format", shown(&token)))
+            }
             None => Ok(Self(members)),
         }
     }
