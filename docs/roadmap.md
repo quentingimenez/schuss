@@ -19,7 +19,8 @@ remettre l'architecture en cause.
 - En mode avion, la carte d'une station s'affiche sur l'iPhone et sur l'émulateur Android.
 - Sur l'émulateur Android, le service de premier plan enregistre une trace GPX injectée, écran
   éteint ([décision 0003](decisions/0003-essais-android-sur-emulateur.md)).
-- Le pipeline produit le paquet de la station test.
+- Le pipeline produit le paquet de la station test, Val Cenis
+  ([décision 0015](decisions/0015-station-test-val-cenis.md)).
 - On mesure la connexité du graphe : la part des pistes reliées à une remontée.
 - L'identité visuelle est déclinée en jetons (`design/tokens.json`) pour ses deux thèmes, Givre
   et Poudreuse, en clair et en sombre, et en icônes d'app. Le test de contraste passe sur les

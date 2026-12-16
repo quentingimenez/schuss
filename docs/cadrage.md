@@ -107,11 +107,13 @@ dans la [feuille de route](roadmap.md).
 
 ## Points ouverts (avant le jalon 0)
 
-- La **station test** du jalon 0 : une que l'utilisateur connaît bien sur le terrain.
+Aucun.
 
-Tranché le 16 décembre 2026 :
+Tranchés le 16 décembre 2026 :
 - l'**identifiant d'app** : `io.github.quentingimenez.schuss`, sur iOS comme sur Android, choisi
-  par l'utilisateur.
+  par l'utilisateur ;
+- la **station test** du jalon 0 : Val Cenis, par Termignon (73500 Val-Cenis), choisie par
+  l'utilisateur ([décision 0015](decisions/0015-station-test-val-cenis.md)).
 
 Tranchés le 15 décembre 2026 :
 - l'identité : deux thèmes, Givre par défaut et Poudreuse, avec des chiffres Atkinson
