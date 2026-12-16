@@ -216,22 +216,19 @@ impl Parser<'_> {
     }
 
     /// The character of a `\u` escape, after its `u`. A character beyond U+FFFF takes two, a
-    /// high then a low surrogate: either one alone is refused.
+    /// high then a low surrogate. A low one alone is no `char`, and a high one must be followed by
+    /// a low one: either one alone is refused.
     fn unicode(&mut self) -> Result<char, String> {
         let lone = || fail("a lone half of a surrogate pair");
-        let unit = self.hex()?;
-        let code = match unit {
-            0xD800..=0xDBFF => {
-                self.rest = self.rest.strip_prefix("\\u").ok_or_else(lone)?;
-                let low = self.hex()?;
-                if !(0xDC00..=0xDFFF).contains(&low) {
-                    return Err(lone());
-                }
-                0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
+        let mut code = self.hex()?;
+        if (0xD800..=0xDBFF).contains(&code) {
+            self.rest = self.rest.strip_prefix("\\u").ok_or_else(lone)?;
+            let low = self.hex()?;
+            if !(0xDC00..=0xDFFF).contains(&low) {
+                return Err(lone());
             }
-            0xDC00..=0xDFFF => return Err(lone()),
-            _ => unit,
-        };
+            code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+        }
         char::from_u32(code).ok_or_else(lone)
     }
 
