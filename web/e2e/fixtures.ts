@@ -26,7 +26,7 @@ const SELECTORS = {
   },
 } as const;
 
-type Token = 'bg' | 'text' | 'map-base';
+type Token = 'bg' | 'card' | 'text' | 'accent' | 'on-accent' | 'map-base';
 
 // The colour that the contract gives `token` in a palette, as the browser computes it.
 export function colour({ theme, scheme }: Appearance, token: Token): string {
@@ -45,16 +45,16 @@ export function rgb(hex: string): string {
 }
 
 // Every test fails on an error of the page or of its console, and on a request that leaves the
-// preview of the app: the tests never reach the network.
+// preview of the app, from the page or from its service worker: the tests never reach the network.
 export const test = base.extend<{ errors: string[] }>({
   errors: [
-    async ({ page, baseURL }, use) => {
+    async ({ page, context, baseURL }, use) => {
       const errors: string[] = [];
       page.on('console', (message) => {
         if (message.type() === 'error') errors.push(message.text());
       });
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.route('**/*', async (route) => {
+      await context.route('**/*', async (route) => {
         const url = route.request().url();
         if (baseURL !== undefined && inPreview(url, baseURL)) return route.continue();
         errors.push(`request outside the preview: ${url}`);

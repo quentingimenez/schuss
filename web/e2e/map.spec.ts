@@ -70,6 +70,9 @@ test('the map takes a stored palette', async ({ page }) => {
 });
 
 test('without WebGL 2, a message of the contract replaces the map', async ({ page }) => {
+  // What the page asks for itself: the requests of its service worker are not the page's.
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(new URL(request.url()).pathname));
   // A browser without WebGL 2: a canvas gives no such context.
   await page.addInitScript(() => {
     const canvas = HTMLCanvasElement.prototype;
@@ -81,6 +84,55 @@ test('without WebGL 2, a message of the contract replaces the map', async ({ pag
   await page.goto('/');
   await expect(page.getByRole('alert')).toHaveText(TEXTS['map.unavailable'] ?? '');
   await expect(page.locator('canvas')).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  // The page never loads MapLibre, which it cannot use: its chunk, apart from the shell.
+  expect(asked.some((path) => path.startsWith('/assets/'))).toBe(true);
+  expect(asked.filter((path) => /^\/assets\/maplibre-gl-(?!worker)/.test(path))).toEqual([]);
+});
+
+test('the map shows a hand to move it, and with shift a box to zoom in the colours of the theme', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await drawn(page);
+  const canvas = page.locator('.maplibregl-canvas-container');
+  await expect(canvas).toHaveCSS('cursor', 'grab');
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  await page.keyboard.down('Shift');
+  await page.mouse.move(width / 4, height / 4);
+  await page.mouse.down();
+  await page.mouse.move(width / 2, height / 2, { steps: 5 });
+  const box = page.locator('.maplibregl-boxzoom');
+  const givre: Appearance = { theme: 'givre', scheme: 'light' };
+  await expect(box).toHaveCSS('position', 'absolute');
+  await expect(box).toHaveCSS('border-top-style', 'dotted');
+  await expect(box).toHaveCSS('border-top-color', colour(givre, 'text'));
+  await expect(box).toHaveCSS('background-color', colour(givre, 'card'));
+  const { width: wide = 0 } = (await box.boundingBox()) ?? {};
+  expect(wide).toBeGreaterThan(width / 8);
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+});
+
+test('when MapLibre is refused WebGL 2 after the probe, the message replaces the map', async ({
+  page,
+}) => {
+  // A browser that gives WebGL 2 to the probe of the app, then refuses it to MapLibre, which asks
+  // with options of its own.
+  await page.addInitScript(() => {
+    const canvas = HTMLCanvasElement.prototype;
+    const getContext = Reflect.get(canvas, 'getContext') as (...args: unknown[]) => unknown;
+    let given = false;
+    Reflect.set(canvas, 'getContext', function (this: HTMLCanvasElement, ...args: unknown[]) {
+      if (args[0] !== 'webgl2') return Reflect.apply(getContext, this, args);
+      if (given) return null;
+      given = true;
+      return Reflect.apply(getContext, this, args);
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toHaveText(TEXTS['map.unavailable'] ?? '');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(TEXTS['app.name'] ?? '');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
@@ -107,6 +159,16 @@ test('the app installs, under its name, in the colours of the theme', async ({ p
   const givre: Appearance = { theme: 'givre', scheme: 'light' };
   expect(rgb(manifest.background_color ?? '')).toBe(colour(givre, 'bg'));
   expect(rgb(manifest.theme_color ?? '')).toBe(colour(givre, 'bg'));
+  // Its icon, in the accent of Givre light; the bar of the browser, in the background of Givre.
+  const icon = await (await page.request.get('/icon.svg')).text();
+  const fills = [...icon.matchAll(/fill="(#[\da-f]{6})"/g)].map(([, fill = '']) => rgb(fill));
+  expect(fills).toEqual([colour(givre, 'accent'), colour(givre, 'on-accent')]);
+  for (const scheme of ['light', 'dark'] as const) {
+    const bar = page.locator(`meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`);
+    expect(rgb((await bar.getAttribute('content')) ?? '')).toBe(
+      colour({ theme: 'givre', scheme }, 'bg'),
+    );
+  }
   const devtools = await page.context().newCDPSession(page);
   const { installabilityErrors } = await devtools.send('Page.getInstallabilityErrors');
   expect(installabilityErrors).toEqual([]);

@@ -37,13 +37,68 @@
 }
 
 /* What MapLibre GL JS needs of its own style sheet, which the app does not ship: that one writes
-   colours of its own. Its canvas lies over its container, and takes every gesture. */
+   colours of its own. Its canvas lies over its container. A hand says that the map moves; the
+   gestures that MapLibre handles are its own, and the page leaves them to it. Shift and a drag
+   draw the box of its zoom, in the colours of the theme. The container keeps its own position. */
+.maplibregl-map {
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .maplibregl-canvas {
   position: absolute;
   top: 0;
   left: 0;
 }
 
-.maplibregl-canvas-container {
+.maplibregl-canvas-container.maplibregl-interactive {
+  cursor: grab;
+  user-select: none;
+}
+
+.maplibregl-canvas-container.maplibregl-interactive.maplibregl-track-pointer {
+  cursor: pointer;
+}
+
+.maplibregl-canvas-container.maplibregl-interactive:active {
+  cursor: grabbing;
+}
+
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate,
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate .maplibregl-canvas {
+  touch-action: pan-x pan-y;
+}
+
+.maplibregl-canvas-container.maplibregl-touch-drag-pan,
+.maplibregl-canvas-container.maplibregl-touch-drag-pan .maplibregl-canvas {
+  touch-action: pinch-zoom;
+}
+
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan,
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan
+  .maplibregl-canvas {
   touch-action: none;
+}
+
+.maplibregl-canvas-container.maplibregl-touch-drag-pan.maplibregl-cooperative-gestures,
+.maplibregl-canvas-container.maplibregl-touch-drag-pan.maplibregl-cooperative-gestures
+  .maplibregl-canvas {
+  touch-action: pan-x pan-y;
+}
+
+.maplibregl-crosshair,
+.maplibregl-crosshair .maplibregl-interactive,
+.maplibregl-crosshair .maplibregl-interactive:active {
+  cursor: crosshair;
+}
+
+.maplibregl-boxzoom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  background: var(--schuss-card);
+  border: 2px dotted var(--schuss-text);
+  opacity: 0.5;
 }

@@ -1,6 +1,18 @@
+// @vitest-environment node
+// The worker runs without a page: Node gives it the same Request, Response and Web Crypto.
 import { describe, expect, test, vi } from 'vitest';
 
-import { PREFIX, type Scope, precache, serve } from './offline';
+import {
+  PLACEHOLDER,
+  PREFIX,
+  type Scope,
+  hex,
+  precache,
+  serve,
+  shellOf,
+  version,
+  written,
+} from './offline';
 
 const ORIGIN = 'https://schuss.example';
 // Where a relative URL of the worker leads: next to its script.
@@ -38,18 +50,83 @@ describe('precache', () => {
   });
 });
 
+describe('hex', () => {
+  test('writes each byte as two digits, the low ones too', () => {
+    expect(hex(new Uint8Array([0x00, 0x0a, 0xa0, 0xff]))).toBe('000aa0ff');
+    expect(hex(new Uint8Array([]))).toBe('');
+  });
+});
+
+const BUILD = [
+  { name: 'index.html', content: '<!doctype html>' },
+  { name: 'assets/index-a1.js', content: 'console.log(1)' },
+  { name: 'icon.svg', content: new TextEncoder().encode('<svg/>') },
+];
+
+describe('version', () => {
+  test('is sixteen hexadecimal digits, the same for the same files in any order', async () => {
+    const first = await version(BUILD);
+    expect(first).toMatch(/^[\da-f]{16}$/);
+    expect(await version([...BUILD].reverse())).toBe(first);
+  });
+
+  test('changes with the content or the name of any file', async () => {
+    const first = await version(BUILD);
+    const [page, script, icon] = BUILD;
+    if (page === undefined || script === undefined || icon === undefined) throw new Error('BUILD');
+    expect(await version([page, { ...script, content: 'console.log(2)' }, icon])).not.toBe(first);
+    expect(await version([page, { ...script, name: 'assets/index-b2.js' }, icon])).not.toBe(first);
+    expect(await version([page, script])).not.toBe(first);
+  });
+
+  test('reads a text as its bytes in UTF-8', async () => {
+    const text = [{ name: 'a.txt', content: 'piste é' }];
+    const bytes = [{ name: 'a.txt', content: new TextEncoder().encode('piste é') }];
+    expect(await version(bytes)).toBe(await version(text));
+  });
+});
+
+describe('shellOf', () => {
+  test('keeps the files of the build under the version of their contents', async () => {
+    expect(await shellOf(BUILD)).toEqual({
+      version: await version(BUILD),
+      files: ['/', '/assets/index-a1.js', '/icon.svg'],
+    });
+  });
+});
+
+describe('written', () => {
+  const shell = { version: '0123456789abcdef', files: ['/', '/assets/a$&b.js'] };
+
+  test('writes the shell into the worker, in place of its placeholder', () => {
+    const worker = `serve(self,${PLACEHOLDER});`;
+    expect(written(worker, shell)).toBe(`serve(self,${JSON.stringify(shell)});`);
+    expect(PLACEHOLDER).toBe('__SCHUSS_SHELL__');
+  });
+
+  test('fails on a worker without the placeholder, which would keep nothing', () => {
+    expect(() => written('serve(self,shell);', shell)).toThrow(`the worker has no ${PLACEHOLDER}`);
+  });
+});
+
 // The caches of a browser, by name, each one from its URLs to their responses. Without a cache name,
 // match() looks in all of them, as a browser does. As `vite preview` says, every response varies on
 // Origin, which a request of the page (an object here) sends and the install did not: such a request
-// matches only when Vary is ignored.
+// matches only when Vary is ignored. What addAll() fetched, and how, is in `fetched`.
 class Caches {
   readonly stores = new Map<string, Map<string, string>>();
+  readonly fetched: { url: string; cache: RequestCache }[] = [];
   open(name: string) {
     const store = this.stores.get(name) ?? new Map<string, string>();
     this.stores.set(name, store);
     return Promise.resolve({
-      addAll: (urls: string[]) => {
-        for (const url of urls) store.set(new URL(url, WORKER).href, `cached ${url}`);
+      addAll: (requests: (string | Request)[]) => {
+        for (const request of requests) {
+          const { url, cache } =
+            typeof request === 'string' ? new Request(new URL(request, WORKER)) : request;
+          this.fetched.push({ url, cache });
+          store.set(url, `cached ${new URL(url).pathname}`);
+        }
         return Promise.resolve();
       },
     });
@@ -106,6 +183,15 @@ describe('serve', () => {
     expect([...(caches.stores.get(`${PREFIX}v2`)?.keys() ?? [])]).toEqual([
       `${ORIGIN}/`,
       `${ORIGIN}/assets/index.js`,
+    ]);
+  });
+
+  test('fetches the shell from the server, never from the HTTP cache of the browser', async () => {
+    const { caches, send } = worker('v2', ['/', '/manifest.webmanifest']);
+    await send('install');
+    expect(caches.fetched).toEqual([
+      { url: `${ORIGIN}/`, cache: 'reload' },
+      { url: `${ORIGIN}/manifest.webmanifest`, cache: 'reload' },
     ]);
   });
 

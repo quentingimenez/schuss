@@ -36,13 +36,19 @@ test('the app writes no colour, only the variables of the theme', () => {
   expect(SOURCES.filter(({ text }) => COLOUR.test(text)).map(({ path }) => path)).toEqual([]);
 });
 
-test('the code of the app keeps the rules of its texts, its styles and src/lib', () => {
-  const checked = program();
-  const checker = checked.getTypeChecker();
-  const files = appFiles(checked);
-  expect(files.map(({ path }) => path)).toContain('App.tsx');
-  expect(files.flatMap(({ path, file }) => problems(path, file, checker))).toEqual([]);
-});
+// It type-checks the whole app, the types of MapLibre included: longer than the 5 s of Vitest
+// when the workspace is busy.
+test(
+  'the code of the app keeps the rules of its texts, its styles and src/lib',
+  { timeout: 30_000 },
+  () => {
+    const checked = program();
+    const checker = checked.getTypeChecker();
+    const files = appFiles(checked);
+    expect(files.map(({ path }) => path)).toContain('App.tsx');
+    expect(files.flatMap(({ path, file }) => problems(path, file, checker))).toEqual([]);
+  },
+);
 
 test('the tests of the app hold no class that Tailwind would read as an arbitrary value', () => {
   const tests = FILES.filter(({ path }) => isTest(path) && !path.endsWith('.css'));

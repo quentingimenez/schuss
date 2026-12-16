@@ -18,6 +18,9 @@ export interface Drawn {
   remove(): void;
 }
 
+// What makes a map of MapLibre, once it has loaded (maplibre.ts).
+export type Create = (options: MapOptions) => Drawn;
+
 // The palette that the root shows, from the attributes that theme.ts sets on it.
 export function shown(root: Element): Appearance {
   return {
@@ -45,20 +48,43 @@ export function webgl2(page: Document): boolean {
   return context !== null;
 }
 
-// Draws the map in `container`, made by `create`, and restyles it whenever the root changes its
-// palette. Its colour is the one that the container shows (`bg-map` in index.css). The app credits
-// the sources of the map itself: MapLibre shows no attribution of its own.
+// Draws the map in `container`, once `load` has loaded MapLibre: never when the browser has no
+// WebGL 2, nor when it has been stopped in the meantime. MapLibre does not load, or refuses to
+// draw: it asks WebGL 2 for a context of its own, with options of its own, which a browser can
+// refuse after the probe. The map cannot be shown then either.
 export function showMap(
   container: HTMLElement,
   report: (state: MapState) => void,
-  create: (options: MapOptions) => Drawn,
+  load: () => Promise<Create>,
 ): () => void {
-  const page = container.ownerDocument;
-  if (!webgl2(page)) {
+  if (!webgl2(container.ownerDocument)) {
     report(STATES.unsupported);
     return () => undefined;
   }
-  const root = page.documentElement;
+  let stopped = false;
+  let stop = (): void => undefined;
+  void load()
+    .then((create) => {
+      if (!stopped) stop = draw(container, report, create);
+    })
+    .catch(() => {
+      report(STATES.unsupported);
+    });
+  return () => {
+    stopped = true;
+    stop();
+  };
+}
+
+// Draws the map in `container` with `create`, and restyles it whenever the root changes its
+// palette. Its colour is the one that the container shows (`bg-map` in index.css). The app credits
+// the sources of the map itself: MapLibre shows no attribution of its own.
+function draw(
+  container: HTMLElement,
+  report: (state: MapState) => void,
+  create: Create,
+): () => void {
+  const root = container.ownerDocument.documentElement;
   const style = () => mapStyle(shown(root), getComputedStyle(container).backgroundColor);
   const map = create({
     container,

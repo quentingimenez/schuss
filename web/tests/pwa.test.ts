@@ -1,13 +1,15 @@
 // @vitest-environment node
 // The build ships the PWA: its manifest and icon, and /sw.js, a classic script that keeps every file
-// of the shell, in a version that changes with any of them.
+// of the shell, in a version that changes with any of them. MapLibre comes apart from the shell.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Script } from 'node:vm';
 import { build, type Plugin } from 'vite';
 import { expect, test } from 'vitest';
 
-import { WEB } from './rules';
+import { assets } from '../src/lib/pwa';
+import { LOCALE } from '../src/lib/strings';
+import { THEME, WEB } from './rules';
 
 const TEXTS = JSON.parse(readFileSync(resolve(WEB, '../strings/fr.json'), 'utf8')) as Record<
   string,
@@ -19,6 +21,9 @@ interface File {
   type: 'chunk' | 'asset';
   code?: string;
   source?: string | Uint8Array;
+  moduleIds?: string[];
+  isEntry?: boolean;
+  isDynamicEntry?: boolean;
 }
 
 // The files of the build, with `plugins` added.
@@ -81,6 +86,27 @@ test(
   },
 );
 
+test('two builds of the same sources give the same version', { timeout: 60_000 }, async () => {
+  expect(shell(await shipped()).version).toBe(shell(await built()).version);
+});
+
+test(
+  'MapLibre comes apart, after the shell: no other chunk is above the 500 kB of Vite',
+  { timeout: 60_000 },
+  async () => {
+    const chunks = (await built()).filter(({ type }) => type === 'chunk');
+    // The code of MapLibre: its modules but the URL of its worker, which the shell holds.
+    const ofMapLibre = chunks.filter(({ moduleIds = [] }) =>
+      moduleIds.some((id) => id.includes('/node_modules/maplibre-gl/') && !id.endsWith('?url')),
+    );
+    expect(ofMapLibre.map(({ isEntry, isDynamicEntry }) => [isEntry, isDynamicEntry])).toEqual([
+      [false, true],
+    ]);
+    const large = chunks.filter(({ code = '' }) => Buffer.byteLength(code) > 500_000);
+    expect(large).toEqual(ofMapLibre);
+  },
+);
+
 test(
   'the manifest names the app with the text of the contract, and its icon is an image',
   { timeout: 60_000 },
@@ -98,5 +124,11 @@ test(
     const page = source('index.html');
     expect(page).toContain('<link rel="manifest" href="/manifest.webmanifest"');
     expect(page).toContain('<link rel="icon" href="/icon.svg"');
+    const made = assets(THEME, TEXTS['app.name'] ?? '', LOCALE);
+    expect(source('manifest.webmanifest')).toBe(made.manifest);
+    expect(source('icon.svg')).toBe(made.icon);
+    for (const { media, content } of made.themeColours) {
+      expect(page).toContain(`<meta name="theme-color" media="${media}" content="${content}">`);
+    }
   },
 );

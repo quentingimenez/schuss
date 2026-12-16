@@ -34,6 +34,25 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
+test('the shell says that the map is loading, until it is drawn', async ({ page }) => {
+  // The texts of the statuses that the page showed, from its very start: the map may be drawn
+  // before a locator would find the status.
+  await page.addInitScript(() => {
+    const shown: string[] = [];
+    Reflect.set(window, 'shownStatuses', shown);
+    new MutationObserver(() => {
+      for (const status of document.querySelectorAll('[role="status"]')) {
+        shown.push(status.textContent);
+      }
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: TEXTS['map.title'] ?? '' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveCount(0);
+  const shown = await page.evaluate(() => Reflect.get(window, 'shownStatuses') as string[]);
+  expect(shown).toContain(TEXTS['map.loading']);
+});
+
 test('the shell follows the device when its scheme changes', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import type { MapOptions, StyleSpecification } from 'maplibre-gl';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { type MapState, mapStyle, showMap, shown, webgl2 } from './map';
+import { type Create, type MapState, mapStyle, showMap, shown, webgl2 } from './map';
 import { THEMES, SCHEMES } from './theme';
 
 const CONTRACT = JSON.parse(
@@ -59,11 +59,13 @@ describe('mapStyle', () => {
   });
 });
 
-// A canvas whose WebGL 2 context the test gives, or refuses with null.
+// A canvas whose WebGL 2 context the test gives, or refuses with null. It always gives WebGL 1.
 function canvases(context: { getExtension(name: string): unknown } | null) {
+  const webgl1 = { getExtension: () => null };
   return vi
     .spyOn(HTMLCanvasElement.prototype, 'getContext')
-    .mockImplementation(((id: string) => (id === 'webgl2' ? context : null)) as never);
+    .mockImplementation(((id: string) =>
+      id === 'webgl2' ? context : id === 'webgl' ? webgl1 : null) as never);
 }
 
 describe('webgl2', () => {
@@ -109,8 +111,15 @@ class FakeMap {
 }
 
 // A container whose colour, the one of the map in index.css, differs in each scheme: keywords stand
-// in for the colours of the theme.
-function show() {
+// in for the colours of the theme. The map is drawn by `create`, which MapLibre loads, once the
+// test lets `load` resolve (at once by default).
+function show({
+  create,
+  load,
+}: {
+  create?: Create;
+  load?: (create: Create) => Promise<Create>;
+} = {}) {
   const sheet = document.createElement('style');
   sheet.textContent = `.map{background-color:transparent}
     [data-scheme="dark"] .map{background-color:currentcolor}`;
@@ -120,16 +129,16 @@ function show() {
   document.body.append(container);
   const maps: FakeMap[] = [];
   const states: MapState[] = [];
-  const stop = showMap(
-    container,
-    (state) => states.push(state),
-    (options) => {
+  const made: Create =
+    create ??
+    ((options) => {
       const map = new FakeMap(options);
       maps.push(map);
       return map;
-    },
-  );
-  return { container, maps, states, stop };
+    });
+  const loads = vi.fn(() => (load ?? ((given: Create) => Promise.resolve(given)))(made));
+  const stop = showMap(container, (state) => states.push(state), loads);
+  return { container, maps, states, stop, loads };
 }
 
 const background = (style: MapOptions['style']) =>
@@ -141,10 +150,12 @@ const background = (style: MapOptions['style']) =>
 const shownColour = (container: HTMLElement) => getComputedStyle(container).backgroundColor;
 
 describe('showMap', () => {
-  test('draws the map in its container, in the palette and the colour that the page shows', () => {
+  test('draws the map in its container, in the palette and the colour that the page shows', async () => {
     canvases({ getExtension: () => null });
     palette('poudreuse', 'dark');
-    const { container, maps, states } = show();
+    const { container, maps, states, loads } = show();
+    await tick();
+    expect(loads).toHaveBeenCalledOnce();
     expect(maps).toHaveLength(1);
     const options = maps[0]?.options;
     expect(options?.container).toBe(container);
@@ -156,9 +167,10 @@ describe('showMap', () => {
     expect(options?.attributionControl).toBe(false);
   });
 
-  test('says that the map is ready once MapLibre has loaded it', () => {
+  test('says that the map is ready once MapLibre has loaded it', async () => {
     canvases({ getExtension: () => null });
     const { maps, states } = show();
+    await tick();
     maps[0]?.fire('load');
     expect(states).toEqual(['ready']);
   });
@@ -167,6 +179,7 @@ describe('showMap', () => {
     canvases({ getExtension: () => null });
     palette('givre', 'light');
     const { container, maps } = show();
+    await tick();
     const light = shownColour(container);
     root.setAttribute('data-scheme', 'dark');
     await tick();
@@ -184,6 +197,7 @@ describe('showMap', () => {
   test('once stopped, removes the map and no longer follows the page', async () => {
     canvases({ getExtension: () => null });
     const { maps, stop } = show();
+    await tick();
     stop();
     palette('poudreuse', 'dark');
     await tick();
@@ -191,11 +205,51 @@ describe('showMap', () => {
     expect(maps[0]?.styles).toEqual([]);
   });
 
-  test('without WebGL 2, says so and draws nothing', () => {
+  test('stopped before MapLibre has loaded, never draws the map', async () => {
+    canvases({ getExtension: () => null });
+    let loaded: () => void = () => undefined;
+    const { maps, states, stop } = show({
+      load: (create) =>
+        new Promise((resolve) => {
+          loaded = () => {
+            resolve(create);
+          };
+        }),
+    });
+    stop();
+    loaded();
+    await tick();
+    expect(maps).toEqual([]);
+    expect(states).toEqual([]);
+  });
+
+  test('without WebGL 2, says so, draws nothing and does not load MapLibre', async () => {
     canvases(null);
-    const { maps, states, stop } = show();
+    const { maps, states, stop, loads } = show();
+    await tick();
     expect(states).toEqual(['unsupported']);
     expect(maps).toEqual([]);
+    expect(loads).not.toHaveBeenCalled();
     expect(stop).not.toThrow();
+  });
+
+  test('says so too when MapLibre refuses WebGL 2 after the probe', async () => {
+    canvases({ getExtension: () => null });
+    const { states, stop } = show({
+      create: () => {
+        throw new Error('WebGL2 is required to display this map.');
+      },
+    });
+    await tick();
+    expect(states).toEqual(['unsupported']);
+    expect(stop).not.toThrow();
+  });
+
+  test('says that it cannot show the map when MapLibre does not load', async () => {
+    canvases({ getExtension: () => null });
+    const { maps, states } = show({ load: () => Promise.reject(new Error('offline')) });
+    await tick();
+    expect(states).toEqual(['unsupported']);
+    expect(maps).toEqual([]);
   });
 });
