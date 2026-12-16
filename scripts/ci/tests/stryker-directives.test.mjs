@@ -207,6 +207,32 @@ test('a Stryker config breaks below a score of 100, loads only the runners of St
   ]);
 });
 
+test('a Stryker config may leave out of its sandbox only plain paths outside what it mutates', () => {
+  const base = { thresholds: { high: 100, low: 100, break: 100 }, mutate: ['scripts/ci/*.mjs', '!scripts/ci/stryker.config.mjs'] };
+  const kept = ['/target', '/ios/SchussKit/.build', '/web/test-results', '/a-b_c.d/Schuss2', '/scripts.mjs', '/...'];
+  assert.deepEqual(configRefusals('s.mjs', { ...base, ignorePatterns: kept }), []);
+  assert.deepEqual(configRefusals('s.mjs', { ...base, mutate: ['target.mjs', 'gate-x/a.mjs', 'b_c/*.mjs'], ignorePatterns: ['/target'] }), []);
+  const glob = (pattern) => `s.mjs: ignorePatterns may name only a path from the directory of the config, without a glob, not ${pattern}`;
+  const paths = ['target', 'a/b', '/a*', '/a/?', '/{a,b}', '/[ab]', '!/a', '/a/./b', '/a/../b', '/..', '/a/.', '/a//b', '/a/', '/', '/a b', ''];
+  assert.deepEqual(configRefusals('s.mjs', { ...base, ignorePatterns: paths }), paths.map(glob));
+  const hides = (pattern) => `s.mjs: ignorePatterns may not reach into the directories that mutate names, as ${pattern} does`;
+  assert.deepEqual(configRefusals('s.mjs', { ...base, ignorePatterns: ['/scripts', '/scripts/ci', '/scripts/ci/gate.mjs', '/target'] }), [
+    hides('/scripts'),
+    hides('/scripts/ci'),
+    hides('/scripts/ci/gate.mjs'),
+  ]);
+  for (const mutate of [['*.mjs'], ['gate*.mjs'], ['gate.mjs:1-5'], ['./scripts/ci/*.mjs'], ['../x/*.mjs'], ['.github/x.mjs'], ['{a,b}/x.mjs'], ['scripts/ci/*.mjs', 'x/**/*.mjs', '**/*.mjs']]) {
+    assert.deepEqual(configRefusals('s.mjs', { ...base, mutate, ignorePatterns: ['/target'] }), [hides('/target')], mutate.join(' '));
+  }
+  assert.deepEqual(configRefusals('s.mjs', { ...base, mutate: ['scripts/ci/*.mjs', 'target/x.mjs'], ignorePatterns: ['/target'] }), [hides('/target')]);
+  assert.deepEqual(configRefusals('s.mjs', { ...base, mutate: ['gate.mjs'], ignorePatterns: ['/gate.mjs', '/gate'] }), [hides('/gate.mjs')]);
+  const { mutate, ...unbounded } = base;
+  assert.deepEqual(configRefusals('s.mjs', { ...unbounded, ignorePatterns: ['/target'] }), [hides('/target')]);
+  assert.deepEqual(configRefusals('s.mjs', { ...base, mutate: ['!scripts/ci/stryker.config.mjs'], ignorePatterns: ['/target'] }), [hides('/target')]);
+  assert.deepEqual(configRefusals('s.mjs', { ...base, ignorePatterns: [] }), []);
+  assert.deepEqual(configRefusals('s.mjs', unbounded), []);
+});
+
 test('a script runs Stryker as stryker run, and no package.json configures Babel', () => {
   assert.deepEqual(packageRefusals('package.json', { scripts: { 'test:mutation': 'stryker run', test: 'node --test' } }), []);
   assert.deepEqual(
