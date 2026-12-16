@@ -23,19 +23,31 @@ Coder, ont montré ce qui ne le garantit pas :
 
 ## Choix
 
-**Le code du cœur se lit mot à mot.** `xtask/tests/core_purity.rs` découpe chaque fichier de
-`core/src` en mots (tokens) avec `proc-macro2`, comme le compilateur, et descend dans chaque
-groupe : corps de macros, attributs, code sous n'importe quel `cfg`. Il refuse :
+**Le code du cœur se lit mot à mot.** `xtask/tests/core_purity.rs` passe chaque fichier de
+`core/src` à `xtask/src/purity.rs`, qui le découpe en mots (tokens) avec `proc-macro2` et
+descend dans chaque groupe : corps de macros, attributs, code sous n'importe quel `cfg`. Ce
+découpage suit celui de rustc pour l'édition 2024, que le test exige du cœur. Il refuse :
 - partout, même comme nom de variable, les identifiants `std`, `env`, `option_env`, `include`,
-  `include_str`, `include_bytes`, `path`, `unsafe`, `global_asm`, `no_mangle`, `export_name` et
-  `link_section`, aussi en forme brute (`r#std`) ;
+  `include_str`, `include_bytes`, `path`, `unsafe`, `global_asm`, `no_mangle`, `export_name`,
+  `link_section`, `debugger_visualizer` et `arch`, aussi en forme brute (`r#std`) ;
 - tout `extern`, sauf l'item exact `extern crate alloc;` ;
 - une expression de métavariable `${…}` ;
+- tout attribut, même dans un `cfg_attr`, hors des ordinaires (`doc`, `cfg`, `cfg_attr`,
+  `derive`, `inline`, `allow`, `test`…, liste `ATTRIBUTES`) et des outils `clippy`, `rustfmt` et
+  `mutants`, et un attribut dont une macro donne le nom (`#[$…]`) ;
+- un fichier qui commence par `#!` sans `[` : une ligne shebang, que rustc ignore et que
+  `proc-macro2` lirait. Et un fichier qui commence par `---` : un frontmatter, que rustc 1.100.1
+  refuse, et que le scan refuse déjà pour le jour où il sera stabilisé ;
 - un lien symbolique, ou un fichier autre que `.rs`, dans `core/src`.
 
 Il exige `#![cfg_attr(not(test), no_std)]` en tête de `lib.rs`, et que la bibliothèque du cœur
-soit `core/src/lib.rs`. Les tests unitaires de `core/src` n'ont donc que `core` et `alloc` ; ce
-qui demande `std` va dans `core/tests/`.
+soit `core/src/lib.rs`. Sous `cfg(test)`, `std` reste lié (`println!` marche) : seul son nom est
+refusé, et ce qui lit un fichier va dans `core/tests/`.
+
+**Aucune option ne donne de `cfg` au cœur.** Ni `.cargo/config.toml` ni un workflow ne posent
+`rustflags`, `rustdocflags`, `--cfg` ou `linker` (`core_purity`) : `cargo xtask no-std`, qui
+remplace ces options, ne les verrait pas. À son ouverture, le couloir ffi construit le cœur sans
+`cfg` ni option de plus.
 
 **Les dépendances s'approuvent une à une.** Dans `core_purity.rs` :
 - chaque crate que la construction du cœur compile, directement ou non, pour toutes les
@@ -70,10 +82,10 @@ compile.
 ## Raison
 
 - **Les mots ne dépendent pas du `cfg`.** Un `cfg` choisit le code à compiler, et aucune
-  matrice ne pose tous les `cfg`. Le test lit tout le source, compilé ou non. Hors des tests,
-  le crate est `no_std` : il n'atteint `std` que par le nom `std`. Il ne lit la machine qui
-  compile que par les macros de la liste, et un autre fichier que par `include!`, `#[path]` ou
-  un lien. Il n'atteint la bibliothèque C que par `unsafe`, `extern` ou de l'assembleur.
+  matrice ne pose tous les `cfg`. Le scan lit tout le source, compilé ou non. Il ne développe
+  pas les macros et ne résout pas les noms : il refuse des noms partout, et n'admet que des
+  attributs connus. Il ne voit pas le code des dépendances, d'où leur revue, ni les options du
+  compilateur, d'où le test des options.
 - **L'identifiant, pas la forme.** Un `macro_rules!` ne fabrique un identifiant que par
   `${concat(…)}`, instable en Rust 1.100 et refusé quand même, et le cœur n'a pas de
   proc-macro : le nom interdit apparaît donc dans le source, quel que soit le détour.

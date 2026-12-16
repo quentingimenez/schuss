@@ -3,11 +3,12 @@
 //! The core is pure: it reads no file, network, clock or environment, and starts no process or
 //! thread, when it runs or when it compiles. Its callers give it bytes and times
 //! (docs/decisions/0007-coeur-no-std.md).
-//! - Its own code: `xtask/tests/core_purity.rs` reads every token of `core/src`, whatever the
-//!   `cfg`. It refuses the name `std`, the macros that read the machine that compiles (`env!`,
-//!   `include!`…), `#[path]`, `unsafe` and any `extern` but `extern crate alloc;`, and it
-//!   requires the attribute below. Out of tests, the core can then reach nothing but `core`,
-//!   `alloc` and its dependencies.
+//! - Its own code: `xtask/tests/core_purity.rs` scans every token of `core/src`, whatever the
+//!   `cfg`. It refuses the name `std`, the names of the macros that read the machine that
+//!   compiles (`env`, `include`…), `path`, `unsafe`, any `extern` but `extern crate alloc;` and
+//!   any attribute but the ordinary ones, and it requires the attribute below. The scan does not
+//!   expand macros nor resolve names: it refuses names, wherever they are. It does not see the
+//!   code of the dependencies, nor the flags of a build.
 //! - Its dependencies: the orchestrator approves each one after reading its source.
 //!   `cargo xtask no-std` builds them without `std` for each target of the apps, in dev and in
 //!   release.

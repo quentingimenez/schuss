@@ -1,6 +1,6 @@
 //! The purity of the core (docs/decisions/0007-coeur-no-std.md).
 //! - Its own code: every token of `core/src`, whatever the `cfg`, holds none of the ways out of
-//!   a `no_std` crate.
+//!   a `no_std` crate (`xtask::purity`), and no flag of the build gives it a `cfg`.
 //! - Its dependencies: approved one by one, from crates.io, without features of their own,
 //!   build scripts or proc-macros. `cargo xtask no-std` builds them without `std`.
 
@@ -11,51 +11,13 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::str::FromStr;
 
-use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use xtask::no_std::TARGETS;
+use xtask::purity::{is_no_std_outside_tests, rust_files, violations};
 use xtask::verify::root;
 use yaml_rust2::{Yaml, YamlLoader};
 
 const CORE: &str = "schuss-core";
-
-/// The identifiers that the sources of the core may not hold anywhere, with why. Anywhere, not
-/// only before a `!` or in an attribute: `use` renames a macro (`use core::env as e;`), and a
-/// `macro_rules!` builds a call or an attribute from an identifier it is given (`m!(path)` for
-/// `#[$name = "…"]`). Only the identifier itself cannot hide, even behind a `cfg`.
-const BANNED: [(&str, &str); 12] = [
-    ("std", "a no_std crate reaches std through this name only"),
-    ("env", "reads the environment of the machine that compiles"),
-    (
-        "option_env",
-        "reads the environment of the machine that compiles",
-    ),
-    ("include", "compiles a file that this test does not read"),
-    ("include_str", "reads a file of the machine that compiles"),
-    ("include_bytes", "reads a file of the machine that compiles"),
-    (
-        "path",
-        "`#[path]` compiles a file that this test does not read",
-    ),
-    (
-        "unsafe",
-        "unsafe code: raw memory, foreign functions, unsafe attributes",
-    ),
-    ("global_asm", "machine code, without `unsafe`"),
-    (
-        "no_mangle",
-        "an unsafe attribute, without `unsafe` before edition 2024",
-    ),
-    (
-        "export_name",
-        "an unsafe attribute, without `unsafe` before edition 2024",
-    ),
-    (
-        "link_section",
-        "an unsafe attribute, without `unsafe` before edition 2024",
-    ),
-];
 
 /// The packages of the core's build that may run code at compile time (a build script or a
 /// proc-macro), each with its reason. None today.
@@ -70,119 +32,6 @@ const APPROVED: [(&str, &str); 0] = [];
 
 /// The source of the crates of crates.io, as `cargo metadata` names it.
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
-
-/// The tokens of `stream`, as text, with the delimiters of each group around its tokens.
-fn words(stream: TokenStream, out: &mut Vec<String>) {
-    for tree in stream {
-        match tree {
-            TokenTree::Group(group) => {
-                let (open, close) = match group.delimiter() {
-                    Delimiter::Parenthesis => ("(", ")"),
-                    Delimiter::Brace => ("{", "}"),
-                    Delimiter::Bracket => ("[", "]"),
-                    Delimiter::None => ("", ""),
-                };
-                out.push(open.to_owned());
-                words(group.stream(), out);
-                out.push(close.to_owned());
-            }
-            TokenTree::Ident(ident) => out.push(ident.to_string()),
-            TokenTree::Punct(punct) => out.push(punct.as_char().to_string()),
-            TokenTree::Literal(literal) => out.push(literal.to_string()),
-        }
-    }
-}
-
-/// What `source` holds of the ways out of the core, one message each.
-fn violations(source: &str) -> Vec<String> {
-    let stream = match TokenStream::from_str(source) {
-        Ok(stream) => stream,
-        Err(error) => return vec![format!("does not lex: {error}")],
-    };
-    let mut all = Vec::new();
-    words(stream, &mut all);
-    let mut found = Vec::new();
-    for (index, word) in all.iter().enumerate() {
-        // A raw identifier, `r#std`, names the same item as `std`.
-        let name = word.strip_prefix("r#").unwrap_or(word);
-        if let Some((_, why)) = BANNED.iter().find(|(banned, _)| *banned == name) {
-            found.push(format!("`{word}`: {why}"));
-        } else if name == "extern"
-            && !all[index..]
-                .iter()
-                .take(4)
-                .map(String::as_str)
-                .eq(["extern", "crate", "alloc", ";"])
-        {
-            found.push(format!("`{word}`: only `extern crate alloc;` may appear"));
-        } else if word == "$" && all.get(index + 1).is_some_and(|next| next == "{") {
-            // `${concat(option, _env)}`, unstable today, would build an identifier.
-            found.push("`${`: a metavariable expression can build an identifier".to_owned());
-        }
-    }
-    found
-}
-
-/// Whether `source` carries `#![cfg_attr(not(test), no_std)]` at its top level.
-fn is_no_std_outside_tests(source: &str) -> bool {
-    let (Ok(source), Ok(expected)) = (
-        TokenStream::from_str(source),
-        TokenStream::from_str("cfg_attr(not(test), no_std)"),
-    ) else {
-        return false;
-    };
-    let mut attribute = Vec::new();
-    words(expected, &mut attribute);
-    let top: Vec<TokenTree> = source.into_iter().collect();
-    top.windows(3).any(|trees| match trees {
-        [
-            TokenTree::Punct(hash),
-            TokenTree::Punct(bang),
-            TokenTree::Group(group),
-        ] => {
-            let mut inside = Vec::new();
-            words(group.stream(), &mut inside);
-            hash.as_char() == '#'
-                && bang.as_char() == '!'
-                && group.delimiter() == Delimiter::Bracket
-                && inside == attribute
-        }
-        _ => false,
-    })
-}
-
-/// The `.rs` files under `dir`, sorted. A symbolic link, or a file of another kind, is an error:
-/// the compiler would follow the link where this test does not look, and only `include!` could
-/// read another file.
-fn rust_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut files = Vec::new();
-    let mut todo = vec![dir.to_path_buf()];
-    while let Some(path) = todo.pop() {
-        let kind = std::fs::symlink_metadata(&path)
-            .map_err(|error| format!("{}: {error}", path.display()))?
-            .file_type();
-        if kind.is_symlink() {
-            return Err(format!("{} is a symbolic link", path.display()));
-        }
-        if kind.is_dir() {
-            let entries =
-                std::fs::read_dir(&path).map_err(|error| format!("{}: {error}", path.display()))?;
-            for entry in entries {
-                todo.push(
-                    entry
-                        .map_err(|error| format!("{}: {error}", path.display()))?
-                        .path(),
-                );
-            }
-        } else if kind.is_file() && path.extension().is_some_and(|extension| extension == "rs") {
-            files.push(path);
-        } else {
-            return Err(format!("{} is not a .rs file", path.display()));
-        }
-    }
-    files.sort();
-    Ok(files)
-}
 
 #[test]
 fn the_sources_of_the_core_hold_no_way_out() {
@@ -222,241 +71,32 @@ fn the_sources_of_the_core_hold_no_way_out() {
 }
 
 #[test]
-fn the_scanner_finds_each_banned_identifier_raw_or_not() {
-    for (name, _) in BANNED {
-        for word in [name.to_owned(), format!("r#{name}")] {
-            let found = violations(&format!("m!({word});"));
-            assert_eq!(found.len(), 1, "{word}: {found:?}");
-            assert!(
-                found[0].starts_with(&format!("`{word}`: ")),
-                "{word}: {found:?}"
-            );
+fn the_core_is_in_the_edition_that_the_scan_lexes() {
+    // `proc-macro2` lexes like rustc 2024: in edition 2018, `cr"\"` is three tokens, not one.
+    let metadata = metadata(&["--no-deps"]);
+    assert_eq!(core(&metadata)["edition"].as_str(), Some("2024"));
+}
+
+#[test]
+fn no_flag_gives_the_core_a_cfg() {
+    // `cargo xtask no-std` replaces the flags of the build: it would not see them. So neither the
+    // cargo configuration nor a workflow gives any.
+    let root = root();
+    let mut files: Vec<PathBuf> = [".cargo/config.toml", ".cargo/config"]
+        .iter()
+        .flat_map(|config| [root.join(config), root.join("core").join(config)])
+        .filter(|config| config.exists())
+        .collect();
+    for workflow in std::fs::read_dir(root.join(".github/workflows")).unwrap() {
+        files.push(workflow.unwrap().path());
+    }
+    assert!(files.iter().any(|file| file.ends_with("rust.yml")));
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap().to_lowercase();
+        for flag in ["rustflags", "rustdocflags", "--cfg", "linker"] {
+            assert!(!text.contains(flag), "{} sets {flag}", file.display());
         }
     }
-}
-
-#[test]
-fn the_scanner_finds_each_way_out_wherever_it_hides() {
-    let cases = [
-        ("extern crate std;", "`std`"),
-        (
-            "#[cfg(target_feature = \"crt-static\")]\nextern crate std;",
-            "`std`",
-        ),
-        (
-            "#[cfg(panic = \"unwind\")]\npub use ::std::fs::read;",
-            "`std`",
-        ),
-        (
-            "macro_rules! m {\n    () => { extern crate std; };\n}",
-            "`std`",
-        ),
-        (
-            "macro_rules! m {\n    ($c:ident) => { extern crate $c; };\n}\nm!(std);",
-            "`std`",
-        ),
-        (
-            "#[cfg(not(debug_assertions))]\nconst H: _ = option_env!(\"H\");",
-            "`option_env`",
-        ),
-        (
-            "#[cfg(target_os = \"ios\")]\nconst H: _ = core::option_env!(\"H\");",
-            "`option_env`",
-        ),
-        ("use core::option_env as read;", "`option_env`"),
-        (
-            "macro_rules! c {\n    ($m:ident) => { $m!(\"H\") };\n}\nc!(option_env);",
-            "`option_env`",
-        ),
-        ("#[doc = env!(\"HOME\")]\npub fn f() {}", "`env`"),
-        ("pub const N: u8 = include!(\"../../x.rs\");", "`include`"),
-        (
-            "#[doc = include_str!(\"../README.md\")]\npub fn f() {}",
-            "`include_str`",
-        ),
-        (
-            "pub const B: &[u8] = include_bytes!(\"/etc/passwd\");",
-            "`include_bytes`",
-        ),
-        ("#[path = \"../../pipeline/src/x.rs\"]\nmod x;", "`path`"),
-        (
-            "#[cfg_attr(target_os = \"android\", path = \"x.rs\")]\nmod x;",
-            "`path`",
-        ),
-        (
-            "macro_rules! m {\n    ($a:ident) => { #[$a = \"x\"] mod x; };\n}\nm!(path);",
-            "`path`",
-        ),
-        (
-            "unsafe extern \"C\" {\n    fn abs(x: i32) -> i32;\n}",
-            "`unsafe`",
-        ),
-        ("#[unsafe(no_mangle)]\npub fn f() {}", "`unsafe`"),
-        (
-            "#[cfg_attr(any(), export_name = \"getenv\")]\nfn f() {}",
-            "`export_name`",
-        ),
-        ("core::arch::global_asm!(\"nop\");", "`global_asm`"),
-        ("extern \"C\" fn f() {}", "`extern`"),
-        ("extern crate core;", "`extern`"),
-        ("extern crate alloc as a;", "`extern`"),
-        ("extern crate alloc", "`extern`"),
-        (
-            "macro_rules! m {\n    () => { extern { crate alloc; } };\n}",
-            "`extern`",
-        ),
-        ("r#extern crate alloc;", "`r#extern`"),
-        (
-            "macro_rules! m {\n    () => { ${concat(option, _env)}!(\"H\") };\n}",
-            "`${`",
-        ),
-        ("pub fn f() {", "does not lex"),
-    ];
-    for (source, expected) in cases {
-        let found = violations(source);
-        assert!(
-            found
-                .iter()
-                .any(|violation| violation.starts_with(expected)),
-            "{source}\n{found:?}"
-        );
-    }
-}
-
-/// Ordinary code of a `no_std` crate, which says `std`, `env!` and the others in its comments and
-/// its literals only.
-const ORDINARY: &str = r##"//! Lifts, without `std`, `env!`, `#[path]` or `unsafe`.
-extern crate alloc;
-
-use alloc::{string::String, vec::Vec};
-use core::fmt;
-
-/// A lift: `include_bytes!` and `extern crate std;` in a doc comment are text.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Lift<'a> {
-    /// The environment, a word that starts like `env`.
-    pub environment: &'a str,
-    /// Its paths, their std deviation, and the count of unsafe crossings.
-    pub paths: Vec<u32>,
-    pub std_dev: f64,
-    pub include_closed: bool,
-    pub unsafe_crossings: u8,
-}
-
-/* A block comment: extern crate std; unsafe { } /* nested: include!("x") */ */
-#[must_use]
-pub fn describe(lift: &Lift<'_>) -> String {
-    let text = "std env! include! #[path = \"x\"] unsafe extern";
-    let raw = r#"extern crate std;"#;
-    let (byte, letter) = (b'e', 'u');
-    alloc::format!("{text} {raw} {byte} {letter} {}", lift.environment)
-}
-
-impl fmt::Display for Lift<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.environment)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn describes() {
-        assert_eq!(alloc::format!("{}", 1), "1");
-    }
-}
-"##;
-
-#[test]
-fn the_scanner_lets_ordinary_code_pass() {
-    assert_eq!(violations(ORDINARY), Vec::<String>::new());
-    assert_eq!(violations("extern crate alloc;"), Vec::<String>::new());
-}
-
-#[test]
-fn words_keeps_the_groups_apart() {
-    let mut found = Vec::new();
-    words(
-        TokenStream::from_str("extern { crate alloc; } r#std 'a' \"s\"").unwrap(),
-        &mut found,
-    );
-    assert_eq!(
-        found,
-        [
-            "extern", "{", "crate", "alloc", ";", "}", "r#std", "'a'", "\"s\""
-        ]
-    );
-}
-
-#[test]
-fn only_the_exact_attribute_at_the_top_of_lib_rs_keeps_std_out() {
-    assert!(is_no_std_outside_tests(
-        "//! Doc.\n#![cfg_attr(not(test), no_std)]\nextern crate alloc;\n"
-    ));
-    assert!(is_no_std_outside_tests(
-        "#![cfg_attr( not( test ),no_std )]"
-    ));
-    for source in [
-        "#![cfg_attr(any(), no_std)]",
-        "#![cfg_attr(not(debug_assertions), no_std)]",
-        "#![cfg_attr(not(test), no_std, no_core)]",
-        "#![no_std]",
-        "#[cfg_attr(not(test), no_std)]",
-        "mod m {\n    #![cfg_attr(not(test), no_std)]\n}",
-        "// #![cfg_attr(not(test), no_std)]",
-        "#![cfg_attr(not(test), no_std)",
-        "",
-    ] {
-        assert!(!is_no_std_outside_tests(source), "{source}");
-    }
-}
-
-#[test]
-fn rust_files_refuses_a_link_or_a_file_of_another_kind() {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("core-purity-files");
-    let _ = std::fs::remove_dir_all(&dir);
-    let src = dir.join("src");
-    std::fs::create_dir_all(src.join("a")).unwrap();
-    std::fs::write(src.join("lib.rs"), "").unwrap();
-    std::fs::write(src.join("a/b.rs"), "").unwrap();
-    assert_eq!(
-        rust_files(&src),
-        Ok(vec![src.join("a/b.rs"), src.join("lib.rs")])
-    );
-    let data = src.join("a/data.json");
-    std::fs::write(&data, "{}").unwrap();
-    assert_eq!(
-        rust_files(&src),
-        Err(format!("{} is not a .rs file", data.display()))
-    );
-    std::fs::remove_file(&data).unwrap();
-    assert_eq!(
-        rust_files(&dir.join("absent"))
-            .map_err(|error| error.starts_with(&format!("{}: ", dir.join("absent").display()))),
-        Err(true)
-    );
-    #[cfg(unix)]
-    {
-        let link = src.join("a/link.rs");
-        std::os::unix::fs::symlink(src.join("lib.rs"), &link).unwrap();
-        assert_eq!(
-            rust_files(&src),
-            Err(format!("{} is a symbolic link", link.display()))
-        );
-        std::fs::remove_file(&link).unwrap();
-        let elsewhere = dir.join("elsewhere");
-        std::fs::create_dir_all(&elsewhere).unwrap();
-        std::os::unix::fs::symlink(&elsewhere, src.join("c")).unwrap();
-        assert_eq!(
-            rust_files(&src),
-            Err(format!("{} is a symbolic link", src.join("c").display()))
-        );
-        assert_eq!(
-            rust_files(&src.join("c")),
-            Err(format!("{} is a symbolic link", src.join("c").display()))
-        );
-    }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A crate without `std`, that uses `alloc`.

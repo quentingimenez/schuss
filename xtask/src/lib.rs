@@ -9,6 +9,7 @@
 //! Exit codes: the number of failed stages, [`USAGE_EXIT`] for a usage error.
 
 pub mod no_std;
+pub mod purity;
 pub mod verify;
 pub mod workflow;
 

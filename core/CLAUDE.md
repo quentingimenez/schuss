@@ -20,11 +20,13 @@ couloir ffi expose à Swift, Kotlin et au web.
   - son code est lu mot à mot, quel que soit le `cfg`, macros et attributs compris, par
     `xtask/tests/core_purity.rs`. Partout dans `core/src`, même comme nom de variable, il
     refuse `std`, `env`, `option_env`, `include`, `include_str`, `include_bytes`, `path`,
-    `unsafe`, `global_asm`, `no_mangle`, `export_name` et `link_section`, tout `extern` sauf
-    `extern crate alloc;`, `${…}`, les liens symboliques et les fichiers autres que `.rs`. Il
-    exige `#![cfg_attr(not(test), no_std)]` en tête de `lib.rs` ;
-  - le crate est donc `no_std`, avec `alloc` (`Vec`, `String`, `BTreeMap`…). Ses tests
-    unitaires, dans `core/src`, n'ont que `core` et `alloc` ; ce qui demande `std` va dans
+    `unsafe`, `global_asm`, `no_mangle`, `export_name`, `link_section`, `debugger_visualizer` et
+    `arch`, tout `extern` sauf `extern crate alloc;`, `${…}`, les attributs autres que les
+    ordinaires (liste `ATTRIBUTES` de `xtask/src/purity.rs`), un fichier qui commence par `#!`
+    ou `---`, les liens symboliques et les fichiers autres que `.rs`. Il exige
+    `#![cfg_attr(not(test), no_std)]` en tête de `lib.rs` ;
+  - le crate est donc `no_std`, avec `alloc` (`Vec`, `String`, `BTreeMap`…). Sous `cfg(test)`,
+    `std` est lié (`println!` marche), seul son nom est refusé : ce qui lit un fichier va dans
     `core/tests/` ;
   - il n'a pas de fonctionnalité (`[features]`), et `build = false` reste dans
     [`Cargo.toml`](Cargo.toml) ;
