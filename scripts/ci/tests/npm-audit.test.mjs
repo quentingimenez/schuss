@@ -146,10 +146,16 @@ test('a report the script cannot read fails', () => {
     [{ ...other, auditReportVersion: 3 }, 'npm audit gave a report of version 3, which this script cannot read'],
     [{ ...other, auditReportVersion: undefined }, 'npm audit gave a report of version undefined, which this script cannot read'],
     [{ ...other, vulnerabilities: [] }, 'npm audit gave no report: {"auditReportVersion":2,"vulnerabilities":[],"metadata":{"vulnerabilities":{"total":1},"dependencies":{"total":252}}}'],
-    // A package rated moderate whose advisory npm only names: no advisory of that level.
+    // An advisory given by its id alone, not as a package of the report.
     [
       { ...other, vulnerabilities: { minimatch: { ...other.vulnerabilities.minimatch, via: [GLOBPARTS] } } },
-      'npm audit rates minimatch moderate, but it reaches no advisory of moderate severity or more',
+      `npm audit says minimatch is vulnerable through ${GLOBPARTS}, which its report does not list`,
+    ],
+    // Even behind an allowed advisory, reached through minimatch.
+    [
+      { ...other, vulnerabilities: { ...other.vulnerabilities, foo: { name: 'foo', severity: 'critical', via: ['minimatch', 'GHSA-aaaa-bbbb-cccc'] } } },
+      'npm audit says foo is vulnerable through GHSA-aaaa-bbbb-cccc, which its report does not list',
+      { [GLOBPARTS]: 'allowed for this test' },
     ],
     [
       { ...other, vulnerabilities: { ...other.vulnerabilities, minimatch: { ...other.vulnerabilities.minimatch, via: [advisory(ESCAPE, 'low')] } } },
@@ -157,7 +163,7 @@ test('a report the script cannot read fails', () => {
     ],
     // An allowed advisory of minimatch does not stand for another package's.
     [
-      { ...other, vulnerabilities: { ...other.vulnerabilities, foo: { name: 'foo', severity: 'critical', via: ['GHSA-aaaa-bbbb-cccc'] } } },
+      { ...other, vulnerabilities: { ...other.vulnerabilities, foo: { name: 'foo', severity: 'critical', via: [advisory(ESCAPE, 'low')] } } },
       'npm audit rates foo critical, but it reaches no advisory of moderate severity or more',
       { [GLOBPARTS]: 'allowed for this test' },
     ],

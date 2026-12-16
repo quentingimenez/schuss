@@ -51,10 +51,18 @@ export function advisories(report) {
       found.set(id, { id, severity: advisory.severity, name: advisory.name, title: advisory.title });
     }
   }
+  // A name in `via` is a package of the report: otherwise the report is misread, and an
+  // advisory given by its id alone could hide behind another, allowed one.
+  for (const [name, { via }] of Object.entries(packages)) {
+    const unknown = via.find((entry) => typeof entry === 'string' && !Object.hasOwn(packages, entry));
+    if (unknown !== undefined) {
+      throw new AuditError(`npm audit says ${name} is vulnerable through ${unknown}, which its report does not list`);
+    }
+  }
   // Each package rated moderate or more reaches an advisory of that level, itself or through the
   // packages it names: otherwise the report is misread.
   const reaches = (name, seen) => {
-    if (seen.has(name) || !Object.hasOwn(packages, name)) return false;
+    if (seen.has(name)) return false;
     seen.add(name);
     return packages[name].via.some((entry) =>
       typeof entry === 'object' ? blocking(entry.severity) : reaches(entry, seen),
