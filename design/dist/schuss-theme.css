@@ -9,6 +9,7 @@
 }
 
 :root {
+  color-scheme: light;
   --schuss-bg: #edf1f4;
   --schuss-card: #ffffff;
   --schuss-text: #0a1620;
@@ -43,6 +44,7 @@
 }
 
 :root[data-theme="poudreuse"] {
+  color-scheme: light;
   --schuss-bg: #efeff4;
   --schuss-card: #ffffff;
   --schuss-text: #15121f;
@@ -78,6 +80,7 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-scheme="light"]) {
+    color-scheme: dark;
     --schuss-bg: #000000;
     --schuss-card: #0f171d;
     --schuss-text: #eaf2f7;
@@ -112,6 +115,7 @@
   }
 
   :root[data-theme="poudreuse"]:not([data-scheme="light"]) {
+    color-scheme: dark;
     --schuss-bg: #000000;
     --schuss-card: #14121b;
     --schuss-text: #f0eef8;
@@ -147,6 +151,7 @@
 }
 
 :root[data-scheme="dark"] {
+  color-scheme: dark;
   --schuss-bg: #000000;
   --schuss-card: #0f171d;
   --schuss-text: #eaf2f7;
@@ -181,6 +186,7 @@
 }
 
 :root[data-theme="poudreuse"][data-scheme="dark"] {
+  color-scheme: dark;
   --schuss-bg: #000000;
   --schuss-card: #14121b;
   --schuss-text: #f0eef8;

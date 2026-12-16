@@ -69,7 +69,11 @@ function constants(tokens, write) {
 function css({ dictionary }) {
   const all = palettes(dictionary.allTokens);
   const block = (indent, selector, lines) => [`${indent}${selector} {`, ...lines.map((line) => `${indent}  ${line}`), `${indent}}`].join('\n');
-  const variables = (palette) => palette.colours.map(([name, value]) => `--schuss-${kebab(name)}: ${value};`);
+  // color-scheme draws the controls and scroll bars of the browser in the scheme of the palette.
+  const variables = (palette) => [
+    `color-scheme: ${palette.scheme};`,
+    ...palette.colours.map(([name, value]) => `--schuss-${kebab(name)}: ${value};`),
+  ];
   const root = (palette) => (palette.theme === THEMES[0] ? ':root' : `:root[data-theme="${palette.theme}"]`);
   const scheme = (name) => all.filter((palette) => palette.scheme === name);
   return [
@@ -196,10 +200,17 @@ async function stale(dir) {
   return problems;
 }
 
-// The command line: prints what it did and returns the exit code.
+// The command line: prints what it did and returns the exit code, 64 for an argument it does not
+// know (EX_USAGE), before it writes anything.
 export async function main(args, { log = console.log, error = console.error } = {}) {
   const check = args[0] === '--check';
-  const dir = args[check ? 1 : 0] ?? DIST;
+  const rest = args.slice(check ? 1 : 0);
+  const wrong = rest.find((arg) => arg.startsWith('-')) ?? rest[1];
+  if (wrong !== undefined) {
+    error(`${wrong}: not an argument of the build\nusage: node build.mjs [--check] [dir]`);
+    return 64;
+  }
+  const dir = rest[0] ?? DIST;
   if (!check) {
     mkdirSync(dir, { recursive: true });
     for (const [name, text] of await outputs()) writeFileSync(join(dir, name), text);

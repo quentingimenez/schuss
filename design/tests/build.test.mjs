@@ -9,12 +9,77 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const { main, outputs } = await import('../build.mjs');
+const { resolve } = await import('../gate.mjs');
 
 const BUILD = fileURLToPath(new URL('../build.mjs', import.meta.url));
 const DESIGN = fileURLToPath(new URL('..', import.meta.url));
 const TOKENS = JSON.parse(readFileSync(new URL('../tokens.json', import.meta.url), 'utf8'));
 const FILES = ['schuss-theme.css', 'SchussTheme.swift', 'SchussTheme.kt'];
 const temporary = () => mkdtempSync(join(tmpdir(), 'schuss-design-'));
+const capital = (word) => word[0].toUpperCase() + word.slice(1);
+
+// The colours of a palette in tokens.json, name → hex, in order: those of the theme in the scheme,
+// then the runs and the rescue of the scheme, then the banner.
+function palette(theme, scheme) {
+  const own = (group) => Object.keys(group).filter((key) => !key.startsWith('$'));
+  const { color } = TOKENS;
+  const paths = [
+    ...own(color[theme][scheme]).map((key) => [key, `${theme}.${scheme}.${key}`]),
+    ...['run', 'sos'].flatMap((group) => own(color[group][scheme]).map((key) => [group + capital(key), `${group}.${scheme}.${key}`])),
+    ...own(color.banner).map((key) => [`banner${capital(key)}`, `banner.${key}`]),
+  ];
+  return paths.map(([name, path]) => [name, resolve(TOKENS, `{color.${path}}`)]);
+}
+
+// The rules of a style sheet, in order: the media condition of each, its selector and its
+// declarations. Fails on anything else, so that a rule this reader skips cannot hide.
+function rules(sheet) {
+  const syntax = /(@media [^{]+)\{|([^{}@]+)\{([^{}]*)\}|\}/g;
+  const text = sheet.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.equal(text.replace(syntax, '').trim(), '');
+  const found = [];
+  let media = null;
+  for (const [, at, selector, body] of text.matchAll(syntax)) {
+    if (at !== undefined) media = at.trim();
+    else if (selector === undefined) media = null;
+    else {
+      const declarations = body.split(';').map((line) => line.trim()).filter(Boolean);
+      found.push({ media, selector: selector.trim(), declarations: declarations.map((line) => line.split(/:\s*/, 2)) });
+    }
+  }
+  return found;
+}
+
+// The specificity of `selector` on a root element with `attributes`, or -1 if it does not match.
+// :root, [a="v"] and :not([a="v"]) each weigh one pseudo-class or attribute.
+function specificity(selector, attributes) {
+  const parts = /:root|:not\(\[([a-z-]+)="([^"]*)"\]\)|\[([a-z-]+)="([^"]*)"\]/g;
+  assert.equal(selector.replace(parts, ''), '', selector);
+  assert.match(selector, /^:root/);
+  let weight = 0;
+  for (const [, not, notValue, name, value] of selector.matchAll(parts)) {
+    if (not !== undefined && attributes[not] === notValue) return -1;
+    if (name !== undefined && attributes[name] !== value) return -1;
+    weight += 1;
+  }
+  return weight;
+}
+
+// The value of each property on the root element, by the cascade: the most specific rule wins,
+// and the last one among equals.
+function cascade(sheet, device, attributes) {
+  const winners = new Map();
+  for (const { media, selector, declarations } of sheet) {
+    if (media !== null) assert.equal(media, '@media (prefers-color-scheme: dark)');
+    if (media !== null && device !== 'dark') continue;
+    const weight = specificity(selector, attributes);
+    if (weight < 0) continue;
+    for (const [property, value] of declarations) {
+      if (!winners.has(property) || weight >= winners.get(property)[0]) winners.set(property, [weight, value]);
+    }
+  }
+  return new Map([...winners].map(([property, [, value]]) => [property, value]));
+}
 
 // Runs `main` and returns its exit code and what it printed.
 async function run(args) {
@@ -60,28 +125,34 @@ test('the web theme: Givre by default, Poudreuse by data-theme, dark by the devi
     '}',
     '',
     ':root {',
+    '  color-scheme: light;',
     '  --schuss-accent: #00d2ba;',
     '}',
     '',
     ':root[data-theme="poudreuse"] {',
+    '  color-scheme: light;',
     '  --schuss-accent: #cba6ff;',
     '}',
     '',
     '@media (prefers-color-scheme: dark) {',
     '  :root:not([data-scheme="light"]) {',
+    '    color-scheme: dark;',
     '    --schuss-accent: #4df5e2;',
     '  }',
     '',
     '  :root[data-theme="poudreuse"]:not([data-scheme="light"]) {',
+    '    color-scheme: dark;',
     '    --schuss-accent: #e0c8ff;',
     '  }',
     '}',
     '',
     ':root[data-scheme="dark"] {',
+    '  color-scheme: dark;',
     '  --schuss-accent: #4df5e2;',
     '}',
     '',
     ':root[data-theme="poudreuse"][data-scheme="dark"] {',
+    '  color-scheme: dark;',
     '  --schuss-accent: #e0c8ff;',
     '}',
     '',
@@ -93,6 +164,60 @@ test('the web theme: Givre by default, Poudreuse by data-theme, dark by the devi
   assert.ok(blocks[3].includes('    --schuss-run-casing-black: #d9dee3;'));
   assert.ok(blocks[5].includes('  --schuss-on-accent: #00201c;'));
   assert.ok(blocks[6].includes('  --schuss-sos-text: #000000;'));
+});
+
+test('the web theme gives the root the palette of its theme and scheme, in all 32 cases', async () => {
+  const sheet = rules((await outputs(TOKENS)).get('schuss-theme.css'));
+  const kebab = (name) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+  let cases = 0;
+  for (const device of ['light', 'dark']) {
+    for (const theme of [undefined, 'givre', 'poudreuse', 'heureRose']) {
+      for (const scheme of [undefined, 'light', 'dark', 'auto']) {
+        const values = cascade(sheet, device, { 'data-theme': theme, 'data-scheme': scheme });
+        // Givre unless data-theme is poudreuse; the scheme of data-scheme, or else of the device.
+        const own = palette(theme === 'poudreuse' ? 'poudreuse' : 'givre', ['light', 'dark'].includes(scheme) ? scheme : device);
+        const expected = [
+          ['--schuss-font-text', '"Archivo"'],
+          ['--schuss-font-digits', '"Schuss Mono"'],
+          ['--schuss-touch-target', '56px'],
+          ['color-scheme', ['light', 'dark'].includes(scheme) ? scheme : device],
+          ...own.map(([name, hex]) => [`--schuss-${kebab(name)}`, hex.toLowerCase()]),
+        ];
+        assert.deepEqual(values, new Map(expected), `device ${device}, data-theme ${theme}, data-scheme ${scheme}`);
+        cases += 1;
+      }
+    }
+  }
+  assert.equal(cases, 32);
+});
+
+test('every colour of every palette is in SwiftUI and Compose, with its value in tokens.json', async () => {
+  const files = await outputs(TOKENS);
+  const channels = (hex) => [1, 3, 5].map((at) => (Number.parseInt(hex.slice(at, at + 2), 16) / 255).toFixed(3));
+  const platforms = [
+    // Swift takes no comma after the last argument.
+    [files.get('SchussTheme.swift'), '    public static let ', /^ {8}(\w+): (.+?),?$/, (hex) => {
+      const [red, green, blue] = channels(hex);
+      return `Color(red: ${red}, green: ${green}, blue: ${blue}, opacity: 1)`;
+    }],
+    [files.get('SchussTheme.kt'), '    val ', /^ {8}(\w+) = (.+),$/, (hex) => `Color(0xff${hex.slice(1).toLowerCase()})`],
+  ];
+  let values = 0;
+  for (const [text, start, field, write] of platforms) {
+    for (const theme of ['givre', 'poudreuse']) {
+      for (const scheme of ['light', 'dark']) {
+        const from = text.indexOf(`\n${start}${theme}${capital(scheme)} = SchussPalette(\n`);
+        assert.notEqual(from, -1, `${theme} ${scheme}`);
+        const lines = text.slice(from, text.indexOf('\n    )\n', from)).split('\n').slice(2);
+        const found = lines.map((line) => (field.exec(line) ?? [line, 'not a field']).slice(1));
+        const expected = palette(theme, scheme);
+        assert.equal(expected.length, 31);
+        assert.deepEqual(found, expected.map(([name, hex]) => [name, write(hex)]), `${theme} ${scheme}`);
+        values += found.length;
+      }
+    }
+  }
+  assert.equal(values, 2 * 124);
 });
 
 test('each palette of SwiftUI and Compose takes its own colours and those of its scheme', async () => {
@@ -218,6 +343,25 @@ test('--check passes on a fresh build, and names each stale, missing and extra f
 test('--check reads the committed dist/ by default', async () => {
   const dist = join(DESIGN, 'dist');
   assert.deepEqual(await run(['--check']), { code: 0, out: [`${dist} is what the build writes`] });
+});
+
+test('the command line refuses an argument it does not know, with its usage, and writes nothing', () => {
+  for (const [args, wrong] of [
+    [['--chek'], '--chek'],
+    [['-c'], '-c'],
+    [['--check', '--x'], '--x'],
+    [['a', 'b'], 'b'],
+    [['--check', 'a', 'b'], 'b'],
+    [['dir', '--check'], '--check'],
+  ]) {
+    const cwd = temporary();
+    const result = spawnSync(process.execPath, [BUILD, ...args], { cwd, encoding: 'utf8' });
+    assert.deepEqual(
+      [result.status, result.stdout, result.stderr, readdirSync(cwd)],
+      [64, '', `${wrong}: not an argument of the build\nusage: node build.mjs [--check] [dir]\n`, []],
+      args.join(' '),
+    );
+  }
 });
 
 test('the command line exits with the verdict of the check', () => {
