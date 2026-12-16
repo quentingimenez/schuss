@@ -64,7 +64,7 @@ fn version_prints_the_version_of_the_workspace_and_the_bundle_format() {
         String::from_utf8(output.stdout).unwrap(),
         format!("schuss-pipeline {workspace} (bundle format 1)\n")
     );
-    assert!(output.stderr.is_empty());
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
     assert!(written.is_empty(), "{written:?}");
 }
 

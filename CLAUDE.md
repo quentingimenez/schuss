@@ -15,8 +15,9 @@ l'utilisateur dans la demande en cours l'emporte.
 scripts du dépôt, workflows, audit npm, `--mutants`), la CI Rust, le devcontainer, et les
 contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
 l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
-([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Le couloir core est ouvert
-([`core/CLAUDE.md`](core/CLAUDE.md)). Pas encore : les autres couloirs et le code de l'app.
+([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Les couloirs core
+([`core/CLAUDE.md`](core/CLAUDE.md)) et pipeline ([`pipeline/CLAUDE.md`](pipeline/CLAUDE.md))
+sont ouverts. Pas encore : les autres couloirs et le code de l'app.
 Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a pas lancé.
 
 ## Où trouver quoi
@@ -49,7 +50,7 @@ change quand un couloir Rust ajoute une dépendance
 |---|---|---|
 | core | `core/` | `contracts/`, `fixtures/`, `docs/specs/`, `strings/` |
 | ffi | `ffi/`, `wasm/` | `contracts/schuss.udl`, `core/` |
-| pipeline | `pipeline/` | `contracts/bundle.schema.json`, `fixtures/` |
+| pipeline | `pipeline/` | `contracts/bundle.schema.json`, `fixtures/`, `core/` |
 | ios, android, web | `ios/`, `android/`, `web/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/` |
 | design | `design/`, `style/` | `docs/identite.md` |
 | backend (J5) | `backend/` | `contracts/api.openapi.yaml` |

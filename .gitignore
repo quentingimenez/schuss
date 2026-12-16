@@ -24,4 +24,9 @@ Thumbs.db
 /core/fuzz/artifacts/
 /core/fuzz/corpus/
 /core/fuzz/coverage/
+# The fuzz workspace of the pipeline, likewise (pipeline/fuzz/seeds/ is committed)
+/pipeline/fuzz/target/
+/pipeline/fuzz/artifacts/
+/pipeline/fuzz/corpus/
+/pipeline/fuzz/coverage/
 /mutants.out*/
