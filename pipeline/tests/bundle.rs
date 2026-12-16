@@ -336,6 +336,33 @@ fn a_lift_whose_ends_are_one_node_is_left_out() {
     );
 }
 
+#[test]
+fn a_coordinate_is_read_to_its_nearest_double_however_it_is_written() {
+    // One double written two ways, as in "a longitude written two ways that round to one
+    // double" of fixtures/minimal: the default parser of serde_json misreads one of them.
+    let (long, short) = ("-69.951292056440540", "-69.95129205644054");
+    let nearest: f64 = long.parse().unwrap();
+    assert_eq!(nearest, short.parse::<f64>().unwrap());
+    let run = |id: &str, lon: &str, lat: f64| {
+        let area = r#"{"type":"Feature","properties":{"id":"a1"},"geometry":null}"#;
+        format!(
+            r#"{{"type":"Feature","properties":{{"id":"{id}","uses":["downhill"],"status":"operating","skiAreas":[{area}]}},"geometry":{{"type":"LineString","coordinates":[[{lon},{lat},2950],[-69.94,{lat},2800]]}}}}"#
+        )
+    };
+    let runs = format!(
+        r#"{{"features":[{},{}]}}"#,
+        run("a", long, -32.6),
+        run("b", short, -32.0)
+    );
+    let inputs = [station("ski_areas"), runs.into_bytes()];
+    let (bytes, _) = make([&inputs[0], &inputs[1], b"{\"features\":[]}"], &OPTIONS).unwrap();
+    let bundle: Value = serde_json::from_slice(&bytes).unwrap();
+    for run in 0..2 {
+        let lon = bundle["runs"][run]["segments"][0]["line"][0][0].as_f64();
+        assert_eq!(lon, Some(nearest), "run {run}");
+    }
+}
+
 /// Degrees on the equator for `metres`, east or north, on the mean radius of the Earth.
 fn degrees(metres: f64) -> f64 {
     metres / (6_371_008.8 * std::f64::consts::PI / 180.0)
