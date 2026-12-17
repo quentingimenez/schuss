@@ -4,47 +4,97 @@
 use std::fmt;
 use std::io::BufRead;
 
-use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde_json::{Map, Number, Value};
 
-/// A feature of `OpenSkiMap`: a ski area, a run or a lift.
-#[derive(Deserialize)]
-pub(crate) struct Feature {
-    pub(crate) properties: Properties,
-    pub(crate) geometry: Option<Geometry>,
-}
-
-/// The properties of a ski area, a run or a lift that the bundle reads; it skips the others
+/// A feature of `OpenSkiMap` as it is written: a ski area, a run, a lift, or anything else. Nothing
+/// in it is trusted: an odd value is read as one, never as a failure of the whole file
 /// (`src/SkiArea.ts`, `src/Run.ts` and `src/Lift.ts` of `russellporter/openskidata-format`).
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Properties {
-    pub(crate) id: String,
-    pub(crate) name: Option<String>,
-    pub(crate) r#ref: Option<String>,
-    pub(crate) status: Option<String>,
-    #[serde(default)]
-    pub(crate) ski_areas: Vec<Feature>,
-    #[serde(default)]
-    pub(crate) uses: Vec<String>,
-    pub(crate) difficulty: Option<String>,
-    pub(crate) lift_type: Option<String>,
-    pub(crate) oneway: Option<bool>,
-    pub(crate) occupancy: Option<serde_json::Number>,
-    pub(crate) duration: Option<f64>,
-    pub(crate) bubble: Option<bool>,
-    pub(crate) heating: Option<bool>,
+pub(crate) struct Feature {
+    properties: Map<String, Value>,
+    geometry: Value,
 }
 
-/// A geometry of `OpenSkiMap`: the bundle reads lines, and skips the coordinates of the others.
-#[derive(Deserialize)]
-#[serde(tag = "type", content = "coordinates")]
-pub(crate) enum Geometry {
-    LineString(Vec<Vec<f64>>),
-    MultiLineString(Vec<Vec<Vec<f64>>>),
-    Point(IgnoredAny),
-    Polygon(IgnoredAny),
-    MultiPolygon(IgnoredAny),
+impl Feature {
+    /// The feature of an item of `features`: without properties when it has no object of them.
+    fn new(item: Value) -> Self {
+        let Value::Object(mut feature) = item else {
+            return Self {
+                properties: Map::new(),
+                geometry: Value::Null,
+            };
+        };
+        let properties = match feature.remove("properties") {
+            Some(Value::Object(properties)) => properties,
+            _ => Map::new(),
+        };
+        let geometry = feature.remove("geometry").unwrap_or(Value::Null);
+        Self {
+            properties,
+            geometry,
+        }
+    }
+
+    /// Its id, or the JSON of the id that is no text, `null` when it has none.
+    pub(crate) fn id(&self) -> Result<&str, String> {
+        match self.properties.get("id") {
+            Some(Value::String(id)) => Ok(id),
+            other => Err(other.unwrap_or(&Value::Null).to_string()),
+        }
+    }
+
+    /// Whether one of its ski areas has the id `area`.
+    pub(crate) fn belongs_to(&self, area: &str) -> bool {
+        let areas = self.properties.get("skiAreas").and_then(Value::as_array);
+        areas.is_some_and(|areas| {
+            areas
+                .iter()
+                .any(|a| a.pointer("/properties/id").and_then(Value::as_str) == Some(area))
+        })
+    }
+
+    /// Its property `key`, `None` when it is missing or `null`, or why it is no `kind`.
+    fn property<'a, T>(
+        &'a self,
+        key: &str,
+        kind: &str,
+        read: impl Fn(&'a Value) -> Option<T>,
+    ) -> Result<Option<T>, String> {
+        match self.properties.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => read(value)
+                .map(Some)
+                .ok_or_else(|| format!("its {key} is not {kind}")),
+        }
+    }
+
+    /// Its text `key`.
+    pub(crate) fn text(&self, key: &str) -> Result<Option<&str>, String> {
+        self.property(key, "a text", Value::as_str)
+    }
+
+    /// Its boolean `key`.
+    pub(crate) fn boolean(&self, key: &str) -> Result<Option<bool>, String> {
+        self.property(key, "a boolean", Value::as_bool)
+    }
+
+    /// Its number `key`.
+    pub(crate) fn number(&self, key: &str) -> Result<Option<&Number>, String> {
+        self.property(key, "a number", Value::as_number)
+    }
+
+    /// Its list of texts `key`, empty when it is missing or `null`.
+    pub(crate) fn texts(&self, key: &str) -> Result<Vec<&str>, String> {
+        let texts = self.property(key, "a list of texts", |value| {
+            value.as_array()?.iter().map(Value::as_str).collect()
+        })?;
+        Ok(texts.unwrap_or_default())
+    }
+
+    /// Its geometry, `null` when it has none.
+    pub(crate) fn geometry(&self) -> &Value {
+        &self.geometry
+    }
 }
 
 /// Calls `each` with every feature of the collection in `input`, in order, then drops it.
@@ -77,6 +127,10 @@ impl<'de, F: FnMut(Feature)> Visitor<'de> for Collection<F> {
         let mut found = false;
         while let Some(key) = map.next_key::<String>()? {
             if key == "features" {
+                // JSON.parse would keep the last of them only: neither is the collection.
+                if found {
+                    return Err(A::Error::custom("the key features is twice"));
+                }
                 map.next_value_seed(Features(&mut self.0))?;
                 found = true;
             } else {
@@ -108,8 +162,8 @@ impl<'de, F: FnMut(Feature)> Visitor<'de> for Features<'_, F> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
-        while let Some(feature) = seq.next_element()? {
-            (self.0)(feature);
+        while let Some(item) = seq.next_element()? {
+            (self.0)(Feature::new(item));
         }
         Ok(())
     }

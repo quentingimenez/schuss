@@ -543,8 +543,8 @@ fn an_input_that_is_no_feature_collection_is_an_error_with_its_reason() {
             "the runs: invalid type: map, expected an array of features at line 1 column 13",
         ),
         (
-            b"{\"features\":[{\"properties\":{}}]}",
-            "the runs: missing field `id` at line 1 column 29",
+            b"{\"features\":[],\"features\":[]}",
+            "the runs: the key features is twice at line 1 column 26",
         ),
         (
             b"{\"features\":[]} []",

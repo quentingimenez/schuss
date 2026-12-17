@@ -13,8 +13,9 @@ use std::collections::btree_map::Entry;
 use std::io::{self, BufRead, Write};
 
 use serde::Serialize;
+use serde_json::Value;
 
-use geojson::{Feature, Geometry, Properties};
+use geojson::Feature;
 use graph::Pos;
 
 // The core rereads each bundle before it is written, once it has `open_bundle`
@@ -210,8 +211,9 @@ fn area_name(ski_areas: impl BufRead, area: &str) -> Result<String, Error> {
     };
     let (mut found, mut twice) = (None, false);
     read("ski areas", ski_areas, |feature| {
-        if feature.properties.id == area {
-            twice |= found.replace(feature.properties).is_some();
+        if feature.id().is_ok_and(|id| id == area) {
+            let name = text(feature.text("name").ok().flatten());
+            twice |= found.replace(name).is_some();
         }
     })?;
     let found = found.ok_or_else(|| Error {
@@ -220,7 +222,7 @@ fn area_name(ski_areas: impl BufRead, area: &str) -> Result<String, Error> {
     if twice {
         return Err(fail("is twice in the ski areas"));
     }
-    text(found.name).ok_or_else(|| fail("has no name"))
+    found.ok_or_else(|| fail("has no name"))
 }
 
 /// The box around the lines of the runs and lifts: west, south, east, north.
@@ -359,24 +361,21 @@ fn members<T>(
     input: impl BufRead,
     area: &str,
     others: &mut usize,
-    convert: fn(Feature) -> Member<T>,
+    convert: fn(String, &Feature) -> Member<T>,
 ) -> Result<BTreeMap<String, Member<T>>, Error> {
     let mut members = BTreeMap::new();
     read(what, input, |feature| {
-        if !feature
-            .properties
-            .ski_areas
-            .iter()
-            .any(|a| a.properties.id == area)
-        {
+        if !feature.belongs_to(area) {
             *others += 1;
             return;
         }
-        let id = feature.properties.id.clone();
-        let member = if is_id(&id) {
-            convert(feature)
-        } else {
-            Err("its id is not an id of the bundle".to_owned())
+        let (id, member) = match feature.id() {
+            Ok(id) if is_id(id) => (id.to_owned(), convert(id.to_owned(), &feature)),
+            Ok(id) => (
+                id.to_owned(),
+                Err("its id is not an id of the bundle".to_owned()),
+            ),
+            Err(json) => (json, Err("its id is not a text".to_owned())),
         };
         match members.entry(id) {
             Entry::Vacant(entry) => {
@@ -406,16 +405,13 @@ fn keep<T>(
     kept
 }
 
-/// A run of `OpenSkiMap` and its line, or why it is left out.
-fn run(feature: Feature) -> Member<Run> {
-    let properties = feature.properties;
-    operating(&properties)?;
-    let uses = &properties.uses;
-    let kind = RUN_KINDS
-        .into_iter()
-        .find(|kind| uses.iter().any(|u| u == kind));
+/// The run `id` of `OpenSkiMap` and its line, or why it is left out.
+fn run(id: String, feature: &Feature) -> Member<Run> {
+    operating(feature)?;
+    let uses = feature.texts("uses")?;
+    let kind = RUN_KINDS.into_iter().find(|kind| uses.contains(kind));
     let kind = kind.ok_or("none of its uses is a kind of run of the bundle")?;
-    let line = line(feature.geometry)?;
+    let line = line(feature.geometry())?;
     let climb = line[line.len() - 1]
         .ele
         .zip(line[0].ele)
@@ -423,13 +419,12 @@ fn run(feature: Feature) -> Member<Run> {
     if matches!(kind, "downhill" | "connection") && climb > MAX_CLIMB {
         return Err(format!("it climbs {climb} m, so it is no descent"));
     }
-    let difficulty = DIFFICULTIES
-        .into_iter()
-        .find(|&d| properties.difficulty.as_deref() == Some(d));
-    let (name, r#ref) = (text(properties.name), text(properties.r#ref));
+    let difficulty = feature.text("difficulty")?;
+    let difficulty = DIFFICULTIES.into_iter().find(|&d| difficulty == Some(d));
+    let (name, r#ref) = (text(feature.text("name")?), text(feature.text("ref")?));
     Ok((
         Run {
-            id: properties.id,
+            id,
             name,
             r#ref,
             kind,
@@ -440,11 +435,10 @@ fn run(feature: Feature) -> Member<Run> {
     ))
 }
 
-/// A lift of `OpenSkiMap` and its line, from its bottom to its top, or why it is left out.
-fn lift(feature: Feature) -> Member<Lift> {
-    let p = feature.properties;
-    operating(&p)?;
-    let mut line = line(feature.geometry)?;
+/// The lift `id` of `OpenSkiMap` and its line, from its bottom to its top, or why it is left out.
+fn lift(id: String, feature: &Feature) -> Member<Lift> {
+    operating(feature)?;
+    let mut line = line(feature.geometry())?;
     // A lift drawn down goes up. Without both elevations, or with equal ones, its direction is
     // unknown: it goes as drawn, as OpenStreetMap draws lifts.
     if line[0]
@@ -454,7 +448,7 @@ fn lift(feature: Feature) -> Member<Lift> {
     {
         line.reverse();
     }
-    let kind = match p.lift_type.as_deref() {
+    let kind = match feature.text("liftType")? {
         Some("t-bar") => "t_bar",
         Some("j-bar") => "j_bar",
         other => LIFT_KINDS
@@ -463,62 +457,76 @@ fn lift(feature: Feature) -> Member<Lift> {
             .unwrap_or("other"),
     };
     let lift = Lift {
-        id: p.id,
-        name: text(p.name),
-        r#ref: text(p.r#ref),
+        id,
+        // Only a lift that OpenStreetMap says is not one-way may be ridden down.
+        allows_descent: feature.boolean("oneway")? == Some(false),
+        occupancy: feature
+            .number("occupancy")?
+            .and_then(serde_json::Number::as_u64)
+            .filter(|n| (1..=500).contains(n)),
+        duration_s: feature
+            .number("duration")?
+            .and_then(serde_json::Number::as_f64)
+            .filter(|&duration| duration > 0.0),
+        bubble: feature.boolean("bubble")?,
+        heated: feature.boolean("heating")?,
+        name: text(feature.text("name")?),
+        r#ref: text(feature.text("ref")?),
         kind,
         from: String::new(),
         to: String::new(),
         line: Vec::new(),
-        // Only a lift that OpenStreetMap says is not one-way may be ridden down.
-        allows_descent: p.oneway == Some(false),
-        occupancy: p
-            .occupancy
-            .and_then(|n| n.as_u64())
-            .filter(|n| (1..=500).contains(n)),
-        duration_s: p.duration.filter(|&duration| duration > 0.0),
-        bubble: p.bubble,
-        heated: p.heating,
         opening_hours: None,
     };
     Ok((lift, line))
 }
 
 /// Why a run or a lift that is not operating is left out.
-fn operating(properties: &Properties) -> Result<(), String> {
-    match properties.status.as_deref() {
+fn operating(feature: &Feature) -> Result<(), String> {
+    match feature.text("status")? {
         Some("operating") => Ok(()),
         status => Err(format!("its status is {}", status.unwrap_or("unknown"))),
     }
 }
 
-/// The line of a geometry, or why it has none the bundle can take.
-fn line(geometry: Option<Geometry>) -> Result<Vec<Pos>, String> {
-    let coordinates = match geometry {
-        Some(Geometry::LineString(line)) => line,
-        Some(Geometry::MultiLineString(lines)) if lines.len() == 1 => {
-            lines.into_iter().flatten().collect()
+/// The line of a `GeoJSON` geometry, or why it has none the bundle can take.
+fn line(geometry: &Value) -> Result<Vec<Pos>, String> {
+    let one = || "its geometry is not one line".to_owned();
+    let coordinates = match (geometry.get("type"), geometry.get("coordinates")) {
+        (Some(kind), Some(Value::Array(line))) if kind == "LineString" => line,
+        (Some(kind), Some(Value::Array(lines)))
+            if kind == "MultiLineString" && lines.len() == 1 =>
+        {
+            lines[0].as_array().ok_or_else(one)?
         }
-        _ => return Err("its geometry is not one line".to_owned()),
+        _ => return Err(one()),
     };
     let within = |value: f64, min: f64, max: f64| (min..=max).contains(&value);
-    let position = |c: &Vec<f64>| {
-        let (lon, lat, ele) = (*c.first()?, *c.get(1)?, c.get(2).copied());
-        let ok = within(lon, -180.0, 180.0)
+    let mut line = Vec::new();
+    for position in coordinates {
+        let numbers: Option<Vec<f64>> = position
+            .as_array()
+            .filter(|numbers| (2..=3).contains(&numbers.len()))
+            .and_then(|numbers| numbers.iter().map(Value::as_f64).collect());
+        let numbers = numbers.ok_or("a position is not two or three numbers")?;
+        let (lon, lat, ele) = (numbers[0], numbers[1], numbers.get(2).copied());
+        if !(within(lon, -180.0, 180.0)
             && within(lat, -90.0, 90.0)
-            && ele.is_none_or(|e| within(e, -500.0, 9000.0));
-        ok.then_some(Pos { lon, lat, ele })
-    };
-    match coordinates.iter().map(position).collect::<Option<Vec<_>>>() {
-        Some(line) if line.len() >= 2 => Ok(line),
-        Some(_) => Err("its line has fewer than two positions".to_owned()),
-        None => Err("a position is out of range".to_owned()),
+            && ele.is_none_or(|e| within(e, -500.0, 9000.0)))
+        {
+            return Err("a position is out of range".to_owned());
+        }
+        line.push(Pos { lon, lat, ele });
     }
+    if line.len() < 2 {
+        return Err("its line has fewer than two positions".to_owned());
+    }
+    Ok(line)
 }
 
 /// A text of `OpenSkiMap` as the bundle shows it: without the spaces of ECMA-262 `\s` around it,
 /// U+FEFF included, or `None` when nothing is left or it holds a control character.
-fn text(text: Option<String>) -> Option<String> {
+fn text(text: Option<&str>) -> Option<String> {
     let text = text?
         .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
         .to_owned();
