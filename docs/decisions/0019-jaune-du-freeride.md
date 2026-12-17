@@ -38,10 +38,12 @@ tritanopie seulement, avec un plancher de 15.
 - il échoue si l'écart passe sous 15 en tritanopie, ou sous 20 ailleurs ;
 - il refuse une exception sans sa raison et sans le lien vers cette note.
 
-**L'orange du SOS** n'apparaît jamais sur la carte ([identité](../identite.md)). Le test ajoute la
-paire orange du SOS / couleurs de piste :
-- en vision normale, au seuil de 20 ;
-- les valeurs en daltonisme sont mesurées et notées dans la PR du couloir design.
+**L'orange du SOS** n'apparaît jamais sur la carte ([identité](../identite.md)). Le test ajoute
+quand même la paire orange du SOS / couleurs de piste, pour la légende et la fiche piste :
+- en vision normale seulement, au seuil de 15. Ce n'est pas la règle de l'accent, qui vit sur la
+  carte : ce seuil garde deux couleurs nettement distinctes ;
+- la paire la plus proche est l'orange sombre `#FF7A2E` face au rouge sombre `#E84547`, à 19,99 ;
+- les valeurs en daltonisme sont mesurées et notées dans la PR du couloir design, sans seuil.
 
 ## Conséquences
 
