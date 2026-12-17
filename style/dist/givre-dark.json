@@ -836,19 +836,19 @@
               "difficulty"
             ],
             "novice",
-            "difficulty-circle",
+            "run_green",
             "easy",
-            "difficulty-square",
+            "run_blue",
             "intermediate",
-            "difficulty-triangle",
+            "run_red",
             "advanced",
-            "difficulty-diamond",
+            "run_black",
             "expert",
-            "difficulty-double-diamond",
+            "run_double_black",
             "freeride",
-            "difficulty-freeride",
+            "run_freeride",
             "extreme",
-            "difficulty-extreme",
+            "run_extreme",
             ""
           ],
           "north_america",
@@ -859,19 +859,19 @@
               "difficulty"
             ],
             "novice",
-            "difficulty-circle",
+            "run_green",
             "easy",
-            "difficulty-circle",
+            "run_green",
             "intermediate",
-            "difficulty-square",
+            "run_blue",
             "advanced",
-            "difficulty-diamond",
+            "run_black",
             "expert",
-            "difficulty-double-diamond",
+            "run_double_black",
             "freeride",
-            "difficulty-freeride",
+            "run_freeride",
             "extreme",
-            "difficulty-extreme",
+            "run_extreme",
             ""
           ],
           "japan",
@@ -882,257 +882,24 @@
               "difficulty"
             ],
             "novice",
-            "difficulty-circle",
+            "run_green",
             "easy",
-            "difficulty-circle",
+            "run_green",
             "intermediate",
-            "difficulty-triangle",
+            "run_red",
             "advanced",
-            "difficulty-diamond",
+            "run_black",
             "expert",
-            "difficulty-double-diamond",
+            "run_double_black",
             "freeride",
-            "difficulty-freeride",
+            "run_freeride",
             "extreme",
-            "difficulty-extreme",
+            "run_extreme",
             ""
           ],
           ""
         ],
         "icon-rotation-alignment": "viewport"
-      },
-      "paint": {
-        "icon-color": [
-          "match",
-          [
-            "get",
-            "convention"
-          ],
-          "europe",
-          [
-            "match",
-            [
-              "get",
-              "difficulty"
-            ],
-            "novice",
-            "#199540",
-            "easy",
-            "#207ff4",
-            "intermediate",
-            "#e84547",
-            "advanced",
-            "#0a0b0d",
-            "expert",
-            "#0a0b0d",
-            "freeride",
-            "#0a0b0d",
-            "extreme",
-            "#0a0b0d",
-            "#9cadba"
-          ],
-          "north_america",
-          [
-            "match",
-            [
-              "get",
-              "difficulty"
-            ],
-            "novice",
-            "#199540",
-            "easy",
-            "#199540",
-            "intermediate",
-            "#207ff4",
-            "advanced",
-            "#0a0b0d",
-            "expert",
-            "#0a0b0d",
-            "freeride",
-            "#0a0b0d",
-            "extreme",
-            "#0a0b0d",
-            "#9cadba"
-          ],
-          "japan",
-          [
-            "match",
-            [
-              "get",
-              "difficulty"
-            ],
-            "novice",
-            "#199540",
-            "easy",
-            "#199540",
-            "intermediate",
-            "#e84547",
-            "advanced",
-            "#0a0b0d",
-            "expert",
-            "#0a0b0d",
-            "freeride",
-            "#0a0b0d",
-            "extreme",
-            "#0a0b0d",
-            "#9cadba"
-          ],
-          "#9cadba"
-        ],
-        "icon-halo-color": [
-          "match",
-          [
-            "get",
-            "convention"
-          ],
-          "europe",
-          [
-            "match",
-            [
-              "get",
-              "difficulty"
-            ],
-            "novice",
-            "#000000",
-            "easy",
-            "#000000",
-            "intermediate",
-            "#000000",
-            "advanced",
-            "#848b94",
-            "expert",
-            "#848b94",
-            "freeride",
-            "#848b94",
-            "extreme",
-            "#848b94",
-            "#9cadba"
-          ],
-          "north_america",
-          [
-            "match",
-            [
-              "get",
-              "difficulty"
-            ],
-            "novice",
-            "#000000",
-            "easy",
-            "#000000",
-            "intermediate",
-            "#000000",
-            "advanced",
-            "#848b94",
-            "expert",
-            "#848b94",
-            "freeride",
-            "#848b94",
-            "extreme",
-            "#848b94",
-            "#9cadba"
-          ],
-          "japan",
-          [
-            "match",
-            [
-              "get",
-              "difficulty"
-            ],
-            "novice",
-            "#000000",
-            "easy",
-            "#000000",
-            "intermediate",
-            "#000000",
-            "advanced",
-            "#848b94",
-            "expert",
-            "#848b94",
-            "freeride",
-            "#848b94",
-            "extreme",
-            "#848b94",
-            "#9cadba"
-          ],
-          "#9cadba"
-        ],
-        "icon-halo-width": [
-          "match",
-          [
-            "get",
-            "convention"
-          ],
-          "europe",
-          [
-            "match",
-            [
-              "get",
-              "difficulty"
-            ],
-            "novice",
-            1,
-            "easy",
-            1,
-            "intermediate",
-            1,
-            "advanced",
-            2,
-            "expert",
-            2,
-            "freeride",
-            2,
-            "extreme",
-            2,
-            1
-          ],
-          "north_america",
-          [
-            "match",
-            [
-              "get",
-              "difficulty"
-            ],
-            "novice",
-            1,
-            "easy",
-            1,
-            "intermediate",
-            1,
-            "advanced",
-            2,
-            "expert",
-            2,
-            "freeride",
-            2,
-            "extreme",
-            2,
-            1
-          ],
-          "japan",
-          [
-            "match",
-            [
-              "get",
-              "difficulty"
-            ],
-            "novice",
-            1,
-            "easy",
-            1,
-            "intermediate",
-            1,
-            "advanced",
-            2,
-            "expert",
-            2,
-            "freeride",
-            2,
-            "extreme",
-            2,
-            1
-          ],
-          1
-        ]
       }
     },
     {
@@ -1220,7 +987,7 @@
         "text-size": 13,
         "icon-image": [
           "concat",
-          "poi-",
+          "place_",
           [
             "get",
             "kind"

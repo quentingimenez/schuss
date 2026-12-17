@@ -1,8 +1,9 @@
 // The review page (review.html): the reference resort drawn by the four styles, side by side, each
 // with the legend of its difficulties, to look at in a browser. MapLibre GL JS comes from unpkg,
-// pinned by its hash. The glyphs of Archivo and the sprite come with J1 (decision 0016): until then
-// the page reads the glyphs of the demo server of MapLibre, and draws the pictograms itself, as
-// simple shapes. A box shows the pictograms on the maps, as the option of the apps does.
+// pinned by its hash. The glyphs of Archivo come with J1 and the pictograms with design/dist
+// (decision 0016): until then the page reads the glyphs of the demo server of MapLibre, and draws
+// the pictograms itself, as stand-in shapes. A box shows the pictograms of the levels on the maps,
+// as the option of the apps does.
 
 const MAPLIBRE = 'https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl';
 const SCRIPT = 'sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF';
@@ -10,45 +11,74 @@ const SHEET = 'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7
 const CAPTIONS = { 'givre-light': 'Givre clair', 'givre-dark': 'Givre sombre', 'poudreuse-light': 'Poudreuse clair', 'poudreuse-dark': 'Poudreuse sombre' };
 
 // The script of the page: each map gets the features, the glyphs of the demo server and the
-// pictograms it asks for, drawn as signed distance fields that the style colours and outlines.
+// pictograms it asks for: those of the places as signed distance fields that the style colours,
+// those of the levels drawn in their colours, as the drawings of design/dist/pictograms will be.
 const SCRIPT_BODY = `const data = JSON.parse(document.getElementById('data').textContent);
-// Each pictogram in a square of 48 pixels of its image, 16 on the map, drawn smaller by SHRINK to
-// leave room around it for an outline of 2 pixels of the map: the square is also what MapLibre
-// keeps clear of other symbols.
+// Each pictogram in a square of 48 pixels of its image, 16 on the map, drawn smaller by SHRINK: the
+// square is also what MapLibre keeps clear of other symbols.
 const RATIO = 3;
 const SHRINK = 0.85;
+// The pictograms of the levels, until the drawings of design/dist/pictograms: the shape of each,
+// and the mark drawn on it in the casing of its run, a track in S for the freeride, a "!" for the
+// extreme.
+const diamond = (c, x, rx, ry) => { c.moveTo(x, 24 - ry); c.lineTo(x + rx, 24); c.lineTo(x, 24 + ry); c.lineTo(x - rx, 24); c.closePath(); };
 const SHAPES = {
-  'difficulty-circle': (c) => c.arc(24, 24, 15, 0, 2 * Math.PI),
-  'difficulty-square': (c) => c.rect(10, 10, 28, 28),
-  'difficulty-triangle': (c) => { c.moveTo(24, 7); c.lineTo(41, 38); c.lineTo(7, 38); },
-  'difficulty-diamond': (c) => { c.moveTo(24, 5); c.lineTo(43, 24); c.lineTo(24, 43); c.lineTo(5, 24); },
-  'difficulty-double-diamond': (c) => { for (const x of [14, 34]) { c.moveTo(x, 12); c.lineTo(x + 10, 24); c.lineTo(x, 36); c.lineTo(x - 10, 24); c.closePath(); } },
-  'difficulty-freeride': (c) => { c.moveTo(24, 5); c.lineTo(43, 24); c.lineTo(24, 43); c.lineTo(5, 24); c.closePath(); },
-  'difficulty-extreme': (c) => { for (const x of [14, 34]) { c.moveTo(x, 12); c.lineTo(x + 10, 24); c.lineTo(x, 36); c.lineTo(x - 10, 24); c.closePath(); } },
+  run_green: (c) => c.arc(24, 24, 15, 0, 2 * Math.PI),
+  run_blue: (c) => c.rect(10, 10, 28, 28),
+  run_red: (c) => { c.moveTo(24, 7); c.lineTo(41, 38); c.lineTo(7, 38); c.closePath(); },
+  run_black: (c) => diamond(c, 24, 19, 19),
+  run_double_black: (c) => { diamond(c, 14, 10, 12); diamond(c, 34, 10, 12); },
+  run_freeride: (c) => diamond(c, 24, 19, 19),
+  run_extreme: (c) => { diamond(c, 14, 10, 12); diamond(c, 34, 10, 12); },
 };
-// The pictograms drawn as outlines, to tell them from the filled ones.
-const HOLLOW = { 'difficulty-freeride': 6, 'difficulty-extreme': 4 };
-// The names of the ratings in the legend.
+const MARKS = {
+  run_freeride: (c) => { c.moveTo(29, 13); c.bezierCurveTo(12, 17, 36, 31, 19, 35); },
+  run_extreme: (c) => { for (const x of [14, 34]) { c.moveTo(x, 16); c.lineTo(x, 25); c.moveTo(x, 31); c.lineTo(x, 31.5); } },
+};
+// The names of the levels in the legend.
 const NAMES = { green: 'Verte', blue: 'Bleue', red: 'Rouge', black: 'Noire', doubleBlack: 'Double noire', freeride: 'Freeride', extreme: 'Extrême' };
-// The pictogram as MapLibre reads a signed distance field (that of TinySDF, radius 8, cutoff
-// 0.25): 192 on its edge, 32 more or less for each pixel of the map inside or outside it, so that
-// an outline of 2 pixels is 2 pixels wide on the map.
-function image(id) {
+// The pictogram of a level of the legend, in its colour, with the inner outline it carries in the
+// casing of its run: 2 pixels of the map are 2 × RATIO of the image.
+function level(entry) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 48;
+  const c = canvas.getContext('2d');
+  c.translate(24, 24);
+  c.scale(SHRINK, SHRINK);
+  c.translate(-24, -24);
+  c.beginPath();
+  SHAPES[entry.pictogram](c);
+  c.fillStyle = entry.colour;
+  c.fill();
+  if (entry.outline > 0) {
+    c.save();
+    c.clip();
+    c.strokeStyle = entry.casing;
+    c.lineWidth = (2 * entry.outline * RATIO) / SHRINK;
+    c.stroke();
+    c.restore();
+  }
+  if (MARKS[entry.pictogram]) {
+    c.beginPath();
+    MARKS[entry.pictogram](c);
+    c.strokeStyle = entry.casing;
+    c.lineWidth = 6;
+    c.lineCap = 'round';
+    c.stroke();
+  }
+  return canvas;
+}
+// The pictogram of a place as MapLibre reads a signed distance field (that of TinySDF, radius 8,
+// cutoff 0.25): 192 on its edge, 32 more or less for each pixel of the map inside or outside it.
+// Until the sprite, every place has the same dot.
+function image() {
   const size = 48;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const c = canvas.getContext('2d');
-  c.translate(size / 2, size / 2);
-  c.scale(SHRINK, SHRINK);
-  c.translate(-size / 2, -size / 2);
   c.beginPath();
-  (SHAPES[id] ?? ((c) => c.arc(24, 24, 11, 0, 2 * Math.PI)))(c);
-  if (HOLLOW[id]) {
-    c.lineWidth = HOLLOW[id];
-    c.stroke();
-  } else {
-    c.fill();
-  }
+  c.arc(24, 24, 11 * SHRINK, 0, 2 * Math.PI);
+  c.fill();
   const shape = c.getImageData(0, 0, size, size).data;
   const inside = (x, y) => x >= 0 && y >= 0 && x < size && y < size && shape[(y * size + x) * 4 + 3] >= 128;
   // The pixels of each side of the edge: outside, then inside.
@@ -80,7 +110,11 @@ for (const [name, style] of Object.entries(data.styles)) {
   const map = new maplibregl.Map({ container: name, style, bounds: data.bbox, fitBoundsOptions: { padding: 24 }, attributionControl: { compact: false, customAttribution: data.attribution } });
   // Each map by its palette, for a script that renders the page and checks what it draws.
   (window.schussMaps ??= {})[name] = map;
-  map.on('styleimagemissing', ({ id }) => map.addImage(id, image(id), { sdf: true, pixelRatio: RATIO }));
+  map.on('styleimagemissing', ({ id }) => {
+    const entry = data.legends[name].find((found) => found.pictogram === id);
+    if (entry === undefined) map.addImage(id, image(), { sdf: true, pixelRatio: RATIO });
+    else map.addImage(id, level(entry).getContext('2d').getImageData(0, 0, 48, 48), { pixelRatio: RATIO });
+  });
   document.getElementById(name).after(legend(style, data.legends[name]));
 }
 document.getElementById('pictograms').addEventListener('change', ({ target }) => {
@@ -96,8 +130,8 @@ function canvas(width, height, draw) {
   draw(c);
   return found;
 }
-// The legend of a map: for each rating, its line as the map draws it, its pictogram on its outline,
-// its name and the difficulties it gives; on the background and in the names of the map.
+// The legend of a map: for each level, its line as the map draws it, its pictogram, its name and
+// the difficulties it gives; on the background and in the names of the map.
 function legend(style, entries) {
   const paint = (id) => style.layers.find((layer) => layer.id === id).paint;
   const list = document.createElement('ul');
@@ -118,28 +152,9 @@ function legend(style, entries) {
         c.stroke();
       }
     }));
-    item.append(canvas(24, 24, (c) => {
-      if (entry.pictogram === null) return;
-      c.scale(0.5 * SHRINK, 0.5 * SHRINK);
-      c.translate(24 / SHRINK - 24, 24 / SHRINK - 24);
-      c.beginPath();
-      SHAPES[entry.pictogram](c);
-      c.closePath();
-      // The outline as MapLibre draws a halo: round at the corners.
-      c.lineJoin = 'round';
-      const hollow = HOLLOW[entry.pictogram];
-      c.strokeStyle = entry.casing;
-      c.lineWidth = (hollow ?? 0) + (4 * entry.outline) / SHRINK;
-      c.stroke();
-      if (hollow) {
-        c.strokeStyle = entry.colour;
-        c.lineWidth = hollow;
-        c.stroke();
-      } else {
-        c.fillStyle = entry.colour;
-        c.fill();
-      }
-    }));
+    const picture = entry.pictogram === null ? Object.assign(document.createElement('canvas'), { width: 48, height: 48 }) : level(entry);
+    picture.style.width = picture.style.height = '32px';
+    item.append(picture);
     const name = document.createElement('span');
     name.textContent = (NAMES[entry.rating] ?? 'Difficulté inconnue') + (entry.difficulties.length > 0 ? ' (' + entry.difficulties.join(', ') + ')' : '');
     item.append(name);
@@ -176,7 +191,7 @@ figcaption { font-weight: 600; padding: 0 0 0.4rem; }
 <body>
 <header>
 <h1>Pralouvet 1850, dans les quatre palettes</h1>
-<p>Les styles de <code>style/dist/</code> tels quels, sur la station de référence, sans relief ni fond de carte (J1). Pour cette page seulement : les noms sont en Open Sans, servie par MapLibre, en attendant les glyphes d’Archivo, et les pictogrammes sont des formes simples en attendant le sprite. Sur la carte, la couleur d’une piste donne sa difficulté, et son pictogramme est dans la légende ; l’option d’accessibilité des apps le montre aussi sur la carte.</p>
+<p>Les styles de <code>style/dist/</code> tels quels, sur la station de référence, sans relief ni fond de carte (J1). Pour cette page seulement : les noms sont en Open Sans, servie par MapLibre, en attendant les glyphes d’Archivo, et les pictogrammes sont des formes provisoires en attendant les dessins de <code>design/dist/</code>. Sur la carte, la couleur d’une piste donne sa difficulté, et son pictogramme est dans la légende ; l’option d’accessibilité des apps le montre aussi sur la carte.</p>
 <p><label><input type="checkbox" id="pictograms"> Pictogrammes des difficultés sur la carte (l’option d’accessibilité)</label></p>
 </header>
 <main>

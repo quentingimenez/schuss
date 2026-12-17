@@ -39,22 +39,24 @@ const CONVENTIONS = {
   north_america: { novice: 'green', easy: 'green', intermediate: 'blue', advanced: 'black', ...HARD },
   japan: { novice: 'green', easy: 'green', intermediate: 'red', advanced: 'black', ...HARD },
 };
-// The colour, casing and pictogram of each rating. The pictogram goes with the colour
-// (docs/identite.md): a round, a square, a triangle, a diamond, and two for the double black.
+// The colour, casing and pictogram of each rating (the levels of contracts/README.md). The
+// pictogram is the drawing of the level in design/dist/pictograms, named without its scheme: a
+// style is one palette, and the app gives it the drawing of its scheme (decision 0018).
 const RATINGS = {
-  green: { colour: 'runGreen', casing: 'runCasing', pictogram: 'difficulty-circle' },
-  blue: { colour: 'runBlue', casing: 'runCasing', pictogram: 'difficulty-square' },
-  red: { colour: 'runRed', casing: 'runCasing', pictogram: 'difficulty-triangle' },
-  black: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'difficulty-diamond' },
-  doubleBlack: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'difficulty-double-diamond' },
-  freeride: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'difficulty-freeride', dashed: true },
-  extreme: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'difficulty-extreme', dashed: true },
+  green: { colour: 'runGreen', casing: 'runCasing', pictogram: 'run_green' },
+  blue: { colour: 'runBlue', casing: 'runCasing', pictogram: 'run_blue' },
+  red: { colour: 'runRed', casing: 'runCasing', pictogram: 'run_red' },
+  black: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_black' },
+  doubleBlack: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_double_black' },
+  freeride: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_freeride', dashed: true },
+  extreme: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_extreme', dashed: true },
 };
 
-// The width of the outline of the pictogram of a rating. In the dark, the black pictogram of a
-// black run reads on its outline: 2 px of the casing of the black run, which stands out from the
-// background (the choice of the user, decision 0016).
-const outlineOf = (scheme, rating) => (scheme === 'dark' && rating.colour === 'runBlack' ? 2 : 1);
+// The width of the inner outline that the drawing of a level carries, in the casing of its run.
+// As on the sheet the user chose (decision 0018): in the dark, the black pictogram of a black run
+// reads on 2 px of the casing of the black run, which stands out from the background; in the light,
+// no pictogram has an outline.
+const outlineOf = (scheme, rating) => (scheme === 'dark' && rating.colour === 'runBlack' ? 2 : 0);
 
 // The token of `name` in `palette`.
 const tokenOf = (palette, name, where) => palette[name] ?? fail(`${where}: no token ${name} in design/dist`);
@@ -75,7 +77,7 @@ export function legend(scheme, palette, convention) {
     const { pictogram, colour, casing, dashed } = RATINGS[rating];
     entries.push({ rating, difficulties: [difficulty], pictogram, colour: token(colour), casing: token(casing), outline: outlineOf(scheme, RATINGS[rating]), dashed: dashed === true });
   }
-  return [...entries, { rating: null, difficulties: [], pictogram: null, colour: token('text2'), casing: token('runCasing'), outline: 1, dashed: true }];
+  return [...entries, { rating: null, difficulties: [], pictogram: null, colour: token('text2'), casing: token('runCasing'), outline: 0, dashed: true }];
 }
 
 // An expression that gives `pick(rating)` for a run rated in the convention of its resort, and
@@ -119,7 +121,6 @@ export function style(theme, scheme, palette) {
   const isRated = rated(() => true, false);
   const drawn = (filter) => ['all', alpine, filter];
   const colour = rated((r) => token(r.colour), neutral);
-  const outline = scheme === 'dark' ? rated((r) => outlineOf(scheme, r), 1) : 1;
   const name = ['coalesce', ['get', 'name'], ['get', 'ref']];
   return {
     version: 8,
@@ -140,14 +141,14 @@ export function style(theme, scheme, palette) {
       { id: 'pois', type: 'circle', source: 'pois', paint: { 'circle-color': token('poiBg'), 'circle-radius': 11, 'circle-stroke-color': token('poiFg'), 'circle-stroke-width': 1 } },
       // The pictograms of the difficulties, hidden: on the map, the colour of a run gives its
       // difficulty, and the pictogram goes to the legend. An option of the apps, off by default,
-      // shows this layer for those who do not tell the colours apart (decision 0016).
+      // shows this layer for those who do not tell the colours apart (decisions 0016 and 0018).
+      // The drawings carry their colours and outlines: the style neither colours nor outlines them.
       {
         id: 'runs-difficulty',
         type: 'symbol',
         source: 'runs',
         filter: drawn(isRated),
         layout: { visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 180, 'icon-image': rated((r) => r.pictogram, ''), 'icon-rotation-alignment': 'viewport' },
-        paint: { 'icon-color': colour, 'icon-halo-color': rated((r) => token(r.casing), neutral), 'icon-halo-width': outline },
       },
       { id: 'run-labels', type: 'symbol', source: 'runs', filter: alpine, ...label(name, along) },
       { id: 'lift-labels', type: 'symbol', source: 'lifts', ...label(name, along) },
@@ -157,7 +158,7 @@ export function style(theme, scheme, palette) {
         source: 'pois',
         ...label(
           ['get', 'name'],
-          { 'icon-image': ['concat', 'poi-', ['get', 'kind']], 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-optional': true },
+          { 'icon-image': ['concat', 'place_', ['get', 'kind']], 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-optional': true },
           { 'icon-color': token('poiFg') },
         ),
       },

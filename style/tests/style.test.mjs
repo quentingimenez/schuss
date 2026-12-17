@@ -28,27 +28,28 @@ const KINDS = SCHEMA.run.properties.kind.enum;
 // walking, play areas) wait for J4 (docs/cadrage.md).
 const ALPINE = ['downhill', 'connection', 'snow_park'];
 
-// Decision 0016, after decision 0005: the European green, blue, red and black; the green circle,
-// blue square, black diamond and double black diamond of North America; Japan's green, red and
-// black. The pictogram goes with the colour: round, square, triangle, diamond (docs/identite.md).
-const GREEN = ['runGreen', 'runCasing', 'difficulty-circle'];
-const BLUE = ['runBlue', 'runCasing', 'difficulty-square'];
-const RED = ['runRed', 'runCasing', 'difficulty-triangle'];
-const BLACK = ['runBlack', 'runCasingBlack', 'difficulty-diamond'];
-const DOUBLE_BLACK = ['runBlack', 'runCasingBlack', 'difficulty-double-diamond'];
+// Decision 0016, after decision 0005 and the levels of contracts/README.md: the European green,
+// blue, red and black; the green, blue, black and double black of North America; Japan's green,
+// red and black. Each level has its pictogram, a drawing of design/dist/pictograms named without
+// its scheme (decision 0018).
+const GREEN = ['runGreen', 'runCasing', 'run_green'];
+const BLUE = ['runBlue', 'runCasing', 'run_blue'];
+const RED = ['runRed', 'runCasing', 'run_red'];
+const BLACK = ['runBlack', 'runCasingBlack', 'run_black'];
+const DOUBLE_BLACK = ['runBlack', 'runCasingBlack', 'run_double_black'];
 // A known hard difficulty never looks like an unknown one: expert is a double black everywhere,
 // freeride and extreme are black and dashed, each with a pictogram of its own.
 const HARD = {
   expert: DOUBLE_BLACK,
-  freeride: ['runBlack', 'runCasingBlack', 'difficulty-freeride'],
-  extreme: ['runBlack', 'runCasingBlack', 'difficulty-extreme'],
+  freeride: ['runBlack', 'runCasingBlack', 'run_freeride'],
+  extreme: ['runBlack', 'runCasingBlack', 'run_extreme'],
 };
 const RATED = {
   europe: { novice: GREEN, easy: BLUE, intermediate: RED, advanced: BLACK, ...HARD },
   north_america: { novice: GREEN, easy: GREEN, intermediate: BLUE, advanced: BLACK, ...HARD },
   japan: { novice: GREEN, easy: GREEN, intermediate: RED, advanced: BLACK, ...HARD },
 };
-const DASHED = ['difficulty-freeride', 'difficulty-extreme'];
+const DASHED = ['run_freeride', 'run_extreme'];
 // A downhill run with `properties`.
 const downhill = (properties) => ({ kind: 'downhill', ...properties });
 const ALL_RATED = CONVENTIONS.flatMap((convention) => Object.keys(RATED[convention]).map((difficulty) => downhill({ convention, difficulty })));
@@ -161,8 +162,8 @@ test('a place shows its pastille and its pictogram, with its name below, which g
     const l = layer(s, 'poi-labels');
     const restaurant = { kind: 'restaurant', name: 'Le Comptoir des Louves' };
     assert.equal(value(l, 'text-field', restaurant).toString(), 'Le Comptoir des Louves', name);
-    assert.equal(value(l, 'icon-image', restaurant), 'poi-restaurant', name);
-    assert.equal(value(l, 'icon-image', { kind: 'first_aid' }), 'poi-first_aid', name);
+    assert.equal(value(l, 'icon-image', restaurant), 'place_restaurant', name);
+    assert.equal(value(l, 'icon-image', { kind: 'first_aid' }), 'place_first_aid', name);
     assert.equal(value(l, 'icon-color', restaurant), palette.poiFg, name);
     assert.equal(l.layout['text-anchor'], 'top', name);
     const [x, y] = l.layout['text-offset'];
@@ -219,8 +220,6 @@ test('a run takes the colour, the casing and the pictogram of its difficulty in 
         assert.equal(value(line(s, run), 'line-color', run), palette[colour], at);
         assert.equal(value(layer(s, 'run-casings'), 'line-color', run), palette[casing], at);
         assert.equal(value(layer(s, 'runs-difficulty'), 'icon-image', run), pictogram, at);
-        assert.equal(value(layer(s, 'runs-difficulty'), 'icon-color', run), palette[colour], at);
-        assert.equal(value(layer(s, 'runs-difficulty'), 'icon-halo-color', run), palette[casing], at);
       }
     }
   }
@@ -247,32 +246,32 @@ test('a known hard difficulty never looks like an unknown one', () => {
   }
 });
 
-// The choice of the user, on 16 December 2026: in the dark, the pictogram of a black run stays
-// black, outlined with 2 px of the casing of the black run (#848B94 in design/dist/).
-test('in the dark palettes, the pictogram of a black run stays black, outlined with 2 px of its casing', () => {
+// The choices of the user, on the sheet of the pictograms (decision 0018): in the dark, the
+// pictogram of a black level stays black, with an inner outline of 2 px in the casing of the black
+// run (#848B94 in design/dist/); in the light, no pictogram has an outline. The drawings come from
+// design/dist: the legend says what each carries.
+test('in the dark palettes, the pictogram of a black level keeps an inner outline of 2 px in its casing', () => {
   for (const { name, palette, style: s } of STYLES.filter((found) => found.name.endsWith('-dark'))) {
     const background = layer(s, 'background').paint['background-color'];
     assert.equal(palette.runCasingBlack, '#848b94', name);
     assert.ok(contrastRatio(palette.runCasingBlack, background) >= 3, name);
     for (const convention of CONVENTIONS) {
-      for (const [difficulty, [colour]] of Object.entries(RATED[convention])) {
-        const run = downhill({ convention, difficulty });
-        const at = `${name}, ${convention}, ${difficulty}`;
-        const black = colour === 'runBlack';
-        assert.equal(value(layer(s, 'runs-difficulty'), 'icon-halo-width', run), black ? 2 : 1, at);
-        if (black) {
-          assert.equal(value(layer(s, 'runs-difficulty'), 'icon-color', run), palette.runBlack, at);
-          assert.equal(value(layer(s, 'runs-difficulty'), 'icon-halo-color', run), palette.runCasingBlack, at);
-        }
+      for (const entry of legend('dark', palette, convention)) {
+        const at = `${name}, ${convention}, ${entry.rating}`;
+        const black = entry.pictogram !== null && entry.colour === palette.runBlack;
+        assert.equal(entry.outline, black ? 2 : 0, at);
+        if (black) assert.equal(entry.casing, palette.runCasingBlack, at);
       }
     }
   }
 });
 
-test('in the light palettes, every pictogram keeps its outline of 1 px', () => {
+test('in the light palettes, no pictogram has an outline', () => {
   const light = STYLES.filter((found) => found.name.endsWith('-light'));
   assert.equal(light.length, 2);
-  for (const { name, style: s } of light) assert.equal(layer(s, 'runs-difficulty').paint['icon-halo-width'], 1, name);
+  for (const { name, palette } of light) {
+    for (const convention of CONVENTIONS) assert.deepEqual(legend('light', palette, convention).map((entry) => entry.outline), legend('light', palette, convention).map(() => 0), name);
+  }
 });
 
 // The choice of the user, on 16 December 2026: on the map, the colour of a run gives its
@@ -289,9 +288,9 @@ test('with the option off, the map draws no pictogram but those of the places an
   const kinds = (of) => SCHEMA[of].properties.kind.enum;
   const ALLOWED = {
     runs: [runs, []],
-    lifts: [kinds('lift').map((kind) => ({ kind, name: 'Télésiège du Bois' })), kinds('lift').map((kind) => `lift-${kind}`)],
+    lifts: [kinds('lift').map((kind) => ({ kind, name: 'Télésiège du Bois' })), kinds('lift').map((kind) => `lift_${kind}`)],
     stations: [[{ id: 'n-1', name: null }], []],
-    pois: [kinds('poi').map((kind) => ({ kind, name: 'Le Comptoir des Louves' })), kinds('poi').map((kind) => `poi-${kind}`)],
+    pois: [kinds('poi').map((kind) => ({ kind, name: 'Le Comptoir des Louves' })), kinds('poi').map((kind) => `place_${kind}`)],
   };
   for (const { name, style: s } of STYLES) {
     const visible = s.layers.filter((l) => l.layout?.visibility !== 'none' && imageKeys(l).length > 0);
@@ -312,8 +311,10 @@ test('the pictograms of the difficulties wait in the layer runs-difficulty, hidd
   for (const { name, style: s } of STYLES) {
     const l = layer(s, 'runs-difficulty');
     assert.equal(l.layout.visibility, 'none', name);
-    // Shown, it draws the pictogram of every rated run, and of no other.
-    for (const run of ALL_RATED) assert.ok(passes(l, run) && String(value(l, 'icon-image', run)).startsWith('difficulty-'), `${name}: ${JSON.stringify(run)}`);
+    // Shown, it draws the pictogram of every rated run, and of no other, as design/dist draws it:
+    // the style neither colours nor outlines it.
+    for (const run of ALL_RATED) assert.ok(passes(l, run) && String(value(l, 'icon-image', run)).startsWith('run_'), `${name}: ${JSON.stringify(run)}`);
+    assert.equal(l.paint, undefined, name);
     for (const run of UNRATED) assert.ok(!passes(l, run), `${name}: ${JSON.stringify(run)}`);
     // Only the slots and this layer start hidden.
     assert.deepEqual(s.layers.filter((found) => found.layout?.visibility === 'none').map((found) => found.id), ['slot-relief', 'slot-basemap', 'runs-difficulty'], name);
@@ -333,8 +334,8 @@ test('the legend gives each difficulty of a convention as the map draws it, from
           const run = downhill({ convention, difficulty });
           const pictograms = layer(s, 'runs-difficulty');
           assert.deepEqual(
-            [entry.pictogram, entry.colour, entry.casing, entry.outline, entry.dashed],
-            [value(pictograms, 'icon-image', run), value(line(s, run), 'line-color', run), value(layer(s, 'run-casings'), 'line-color', run), value(pictograms, 'icon-halo-width', run), line(s, run).id === 'runs-dashed'],
+            [entry.pictogram, entry.colour, entry.casing, entry.dashed],
+            [value(pictograms, 'icon-image', run), value(line(s, run), 'line-color', run), value(layer(s, 'run-casings'), 'line-color', run), line(s, run).id === 'runs-dashed'],
             `${at}, ${difficulty}`,
           );
         }
@@ -348,7 +349,7 @@ test('the legend gives each difficulty of a convention as the map draws it, from
         pictogram: null,
         colour: value(line(s, unknown), 'line-color', unknown),
         casing: value(layer(s, 'run-casings'), 'line-color', unknown),
-        outline: 1,
+        outline: 0,
         dashed: true,
       }, at);
     }
@@ -373,7 +374,6 @@ test('a run of no difficulty known in its convention is neutral, never in the co
       }
       // Past their filters too, the layers of rated runs give it no colour of a run.
       for (const id of ['runs', 'runs-dashed']) assert.equal(value(layer(s, id), 'line-color', run), palette.text2, `${at}: ${id}`);
-      assert.equal(value(layer(s, 'runs-difficulty'), 'icon-color', run), palette.text2, at);
       assert.equal(value(layer(s, 'runs-difficulty'), 'icon-image', run), null, at);
     }
     assert.equal(layer(s, 'runs-unrated').paint['line-color'], palette.text2, name);
@@ -434,12 +434,33 @@ test('runs, lifts and stations stand out from the background, in the four palett
 test('every pictogram of a difficulty, or its outline of 2 px, stands out from the background, in the four palettes', () => {
   // 3 for a graphic, as above. A pictogram that does not reach it on its own does on an outline of
   // 2 px at least: 1 px does not carry its shape.
-  for (const { name, style: s } of STYLES) {
+  for (const { name, palette, style: s } of STYLES) {
     const background = layer(s, 'background').paint['background-color'];
+    for (const convention of CONVENTIONS) {
+      for (const entry of legend(name.split('-')[1], palette, convention).filter((found) => found.pictogram !== null)) {
+        const stands = (colour) => contrastRatio(colour, background) >= 3;
+        assert.ok(stands(entry.colour) || (entry.outline >= 2 && stands(entry.casing)), `${name}: ${convention}, ${entry.pictogram}`);
+      }
+    }
+  }
+});
+
+test('every difficulty takes the level that contracts/README.md gives it in each convention', () => {
+  const [, header, rows] = read('../../contracts/README.md').match(/^(\| `difficulty` \|.*)\n\|[-|]+\|\n((?:\|.*\n)+)/m) ?? assert.fail('no table of the levels');
+  const cells = (row) => row.split('|').slice(1, -1).map((cell) => cell.trim());
+  assert.deepEqual(cells(header).slice(1), CONVENTIONS.map((convention) => `\`${convention}\``));
+  // The levels of the table, by the pictogram of each.
+  const LEVELS = { vert: 'run_green', bleu: 'run_blue', rouge: 'run_red', noir: 'run_black', 'double noir': 'run_double_black', freeride: 'run_freeride', extrême: 'run_extreme', aucun: null };
+  const table = rows.trim().split('\n').map(cells);
+  assert.deepEqual(table.map(([difficulty]) => difficulty), DIFFICULTIES.map((difficulty) => `\`${difficulty}\``));
+  for (const { name, style: s } of STYLES) {
     const l = layer(s, 'runs-difficulty');
-    for (const run of ALL_RATED) {
-      const stands = (key) => contrastRatio(value(l, key, run), background) >= 3;
-      assert.ok(stands('icon-color') || (value(l, 'icon-halo-width', run) >= 2 && stands('icon-halo-color')), `${name}: ${JSON.stringify(run)}`);
+    for (const [index, [, ...levels]] of table.entries()) {
+      for (const [column, level] of levels.entries()) {
+        const run = downhill({ convention: CONVENTIONS[column], difficulty: DIFFICULTIES[index] });
+        assert.ok(Object.hasOwn(LEVELS, level), level);
+        assert.equal(passes(l, run) ? value(l, 'icon-image', run) : null, LEVELS[level], `${name}: ${JSON.stringify(run)}`);
+      }
     }
   }
 });
@@ -500,7 +521,6 @@ test('a run sits on a wider casing, a dash has its gap, a symbol its halo, a sta
       const [dash, gap] = layer(s, id).paint['line-dasharray'];
       assert.ok(dash > 0 && gap > 0, `${name}: ${id}`);
     }
-    for (const run of ALL_RATED) assert.ok(value(layer(s, 'runs-difficulty'), 'icon-halo-width', run) >= 1, `${name}: ${JSON.stringify(run)}`);
     // The identity asks for large texts; its type scale comes with wave 1: 13 px until then.
     for (const id of LABELLED) {
       assert.ok(value(layer(s, id), 'text-halo-width') >= 1, `${name}: ${id}`);
