@@ -22,9 +22,14 @@ let tools;
 // command line of the build does without them when it refuses its arguments.
 function load() {
   tools ??= (async () => {
-    const [{ initWasm, Resvg }, { decode, encode }, { create }] = await Promise.all([import('@resvg/resvg-wasm'), import('fast-png'), import('fontkit')]);
+    const [{ initWasm, Resvg }, { decode, encode }, { create }, { default: woff2 }] = await Promise.all([
+      import('@resvg/resvg-wasm'),
+      import('fast-png'),
+      import('fontkit'),
+      import('wawoff2'),
+    ]);
     await initWasm(readFileSync(require.resolve('@resvg/resvg-wasm/index_bg.wasm')));
-    return { Resvg, decode, encode, create };
+    return { Resvg, decode, encode, create, woff2 };
   })();
   return tools;
 }
@@ -43,16 +48,25 @@ const monogram = ({ ink, inside }, { dot, radius, ring } = WHOLE) =>
   `<path d="M73,17 C47,6 19,21 31,40 C40,54 67,47 73,63 C80,84 52,94 27,84" fill="none" stroke="${ink}" stroke-width="${dot}" stroke-linecap="round" stroke-dasharray="0 11.2"/>\n` +
   `<circle cx="73" cy="17" r="${radius}" fill="${inside}" stroke="${ink}" stroke-width="${ring}"/>\n`;
 
+let truetype;
+// Archivo at the coordinates of its axes. fontkit varies the advances of a WOFF2 (HVAR) but not
+// its outlines (gvar): it reads its glyphs decoded in advance. So the WOFF2 goes back to the
+// TrueType it was made from (wawoff2, the woff2 of Google), whose coordinates, set before any
+// glyph is read, vary both.
+export async function archivo(axes) {
+  const { create, woff2 } = await load();
+  truetype ??= woff2.decompress(readFileSync(require.resolve('@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2')));
+  const font = create(Buffer.from(await truetype));
+  font.variationCoords = font.fvar.axis.map((axis) => axes[axis.axisTag]);
+  return font;
+}
+
 // "Schuss" as one path: Archivo at width 75 and weight 800 (the titles of Givre) and their
 // tracking of -0.005 em, set as on the board, at 84/112 of the monogram and 22/112 from it, its
-// capitals centred on it. fontkit cannot make a variation of a WOFF2 font (getVariation reads it
-// as TTF): its coordinates, set before any glyph is read, do the same. Archivo is a TrueType
-// font: its outlines are lines and quadratic curves only.
+// capitals centred on it. Archivo is a TrueType font: its outlines are lines and quadratic curves
+// only.
 async function wordmark() {
-  const { create } = await load();
-  const font = create(readFileSync(require.resolve('@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2')));
-  const axes = { wght: 800, wdth: 75 };
-  font.variationCoords = font.fvar.axis.map((axis) => axes[axis.axisTag]);
+  const font = await archivo({ wght: 800, wdth: 75 });
   const size = (100 * 84) / 112;
   const scale = size / font.unitsPerEm;
   const tracking = -0.005 * size;
@@ -67,7 +81,23 @@ async function wordmark() {
       .map(({ command, args }) => LETTERS[command] + args.map((value, at) => n(at % 2 === 0 ? left + value * scale : baseline - value * scale)).join(' '))
       .join('');
   });
-  return { d: d.join(''), width: x - tracking };
+  return d.join('');
+}
+
+// The logo, drawn once to be measured: resvg draws it at 4 px per unit in a frame far too wide,
+// and the frame ends past the word by the room that the monogram leaves on its left, its dots
+// included.
+async function logo() {
+  const { Resvg } = await load();
+  const d = await wordmark();
+  const body = (paint) => `${monogram(paint)}<path d="${d}" fill="${paint.ink}"/>\n`;
+  const { pixels, width } = render(Resvg, svg(1000, 100, body({ ink: BLACK, inside: BLACK })), 4000);
+  // resvg premultiplies its pixels by their alpha: a clear pixel is 0 in each of its 4 bytes.
+  const columns = new Set();
+  pixels.forEach((value, at) => {
+    if (value > 0) columns.add(Math.floor(at / 4) % width);
+  });
+  return { body, width: (Math.min(...columns) + Math.max(...columns) + 1) / 4 };
 }
 
 // A mark made once, the first time it is asked for.
@@ -79,7 +109,7 @@ function once(make) {
 // The logo in each palette, then in currentColor: the text, with the accent inside the ring. The
 // monogram comes alone, whole and small.
 function logos() {
-  const word = once(wordmark);
+  const word = once(logo);
   const paints = [
     ...THEMES.flatMap((theme) =>
       SCHEMES.map((scheme) => {
@@ -94,8 +124,8 @@ function logos() {
     ...paints.map(([name, paint]) => [
       `logo/schuss_${name}.svg`,
       async () => {
-        const { d, width } = await word();
-        return svg(width, 100, `${monogram(paint)}<path d="${d}" fill="${paint.ink}"/>\n`, label);
+        const { body, width } = await word();
+        return svg(width, 100, body(paint), label);
       },
     ]),
     ...paints.map(([name, paint]) => [`logo/monogram_${name}.svg`, () => svg(100, 100, monogram(paint), label)]),

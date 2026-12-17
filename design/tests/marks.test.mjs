@@ -8,7 +8,7 @@ import { decode } from 'fast-png';
 
 import { contrastRatio } from '../color.mjs';
 import { resolve } from '../gate.mjs';
-import { assets, icon, pictures, png, rasterize } from '../marks.mjs';
+import { archivo, assets, icon, pictures, png, rasterize } from '../marks.mjs';
 import { ASSETS, DENSITIES, PALETTES, RGB, RGBA } from './expected.mjs';
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../${name}`, import.meta.url), 'utf8'));
@@ -276,11 +276,18 @@ test('the logo is the dotted S of Poudreuse, with Schuss in Archivo beside it, i
   // The word, about 3.9 times as wide as its capitals are tall, ends before 360: checked before
   // the logo is drawn, so that a logo far too wide fails at once.
   assert.ok(width > 119.6 && width < 360, width);
-  // It ends where the advance of its last letter does: 100 + 22/112 × 100 + 75 × 2.885, less 5
-  // trackings of 0.005 × 75 between its 6 letters, is 334.14. The word is closed outlines only:
-  // each starts at M, goes by lines and quadratic curves, and closes at Z.
-  assert.ok(Math.abs(width - 334.14) < 0.05, width);
-  assert.match(shapes(svg).at(-1).d, /^(M[-\d. LQ]+Z)+$/);
+  // The word is closed outlines only, one per letter: each starts at M, goes by lines and
+  // quadratic curves and closes at Z, and ends before the next begins.
+  const word = shapes(svg).at(-1).d;
+  assert.match(word, /^(M[-\d. LQ]+Z)+$/);
+  const xs = word.split('M').slice(1).map((letter) => letter.match(/[-\d.]+/g).map(Number).filter((_, at) => at % 2 === 0));
+  assert.equal(xs.length, 6);
+  for (let at = 1; at < 6; at += 1) assert.ok(Math.max(...xs[at - 1]) < Math.min(...xs[at]), `letter ${at + 1} runs into the one before`);
+  // In Archivo at 800/75 (gvar and HVAR, read from the TrueType inside its WOFF2), the S begins
+  // 32/1000 em into its advance, the five letters before the last s advance 2438.67/1000 em, less
+  // 5 trackings of 5/1000, and that s ends 420/1000 into its own: the word is 75 × 2.80167 wide.
+  const [start, end] = [Math.min(...xs.flat()), Math.max(...xs.flat())];
+  assert.ok(Math.abs(end - start - 210.13) < 0.05, `${start} ${end}`);
   const scale = 2;
   const drawn = await ink(svg, Math.round(width * scale));
   const columns = Math.round(width * scale);
@@ -298,8 +305,57 @@ test('the logo is the dotted S of Poudreuse, with Schuss in Archivo beside it, i
   assert.deepEqual(rows(83, 119.5), [Infinity, -Infinity]);
   const [top, bottom] = rows(119.5, Number(width));
   assert.ok(top > 20 && top <= 24.3 && bottom >= 75.7 && bottom < 78, `${top} ${bottom}`);
-  const ratio = (width - 119.6) / (bottom - top);
+  const ratio = (end - start) / (bottom - top);
   assert.ok(ratio > 3.5 && ratio < 4.3, `${ratio}`);
+  // The frame leaves as much room right of the word as left of the monogram, its dots included:
+  // within a pixel at this scale, and the quarter of a unit to which the build measures.
+  let [first, last] = [Infinity, -Infinity];
+  drawn.forEach((on, index) => {
+    if (on) [first, last] = [Math.min(first, index % columns), Math.max(last, index % columns)];
+  });
+  const [left, right] = [first / scale, width - (last + 1) / scale];
+  assert.ok(left > 20 && Math.abs(left - right) <= 1 / scale + 0.25, `${left} ${right}`);
+});
+
+test('the word is drawn in Archivo at weight 800 and width 75: its outlines as well as its advances', async () => {
+  // fontkit varies the advances of a WOFF2 (HVAR) but not its outlines (gvar), so the S must be
+  // measured in both. In the font file, the S spans 52 to 619/1000 em and advances 672.5 at weight
+  // 400 and width 100, and spans 32 to 512 and advances 537 at weight 800 and width 75.
+  const measure = async (axes) => {
+    const S = (await archivo(axes)).glyphForCodePoint(0x53);
+    return [S.path.bbox.minX, S.path.bbox.maxX, Math.round(S.advanceWidth * 10) / 10];
+  };
+  assert.deepEqual(await measure({ wght: 400, wdth: 100 }), [52, 619, 672.5]);
+  assert.deepEqual(await measure({ wght: 800, wdth: 75 }), [32, 512, 537]);
+});
+
+test('everything a logo or an icon draws lies inside its frame, half of each stroke included', () => {
+  // A path by its points and control points (a Bézier curve stays inside them), a circle by its
+  // radius, a rect by its sides; in a group, through its translate and its scale.
+  const svgs = [...[...FILES].filter(([name]) => /^(logo|icons)\/.+\.svg$/.test(name)).map(([name]) => [name, text(name)]), ...[...PICTURES].map(([name, { svg }]) => [name, svg])];
+  // 15 logos and the favicon, then the SVG of each of the 18 PNG icons.
+  assert.equal(svgs.length, 16 + 18);
+  for (const [name, svg] of svgs) {
+    const [, width, height] = /^<svg [^>]*viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg).map(Number);
+    let [dx, dy, k] = [0, 0, 1];
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [, close, tag, body] of svg.matchAll(/<(\/?)(g|path|circle|rect)\b([^>]*)>/g)) {
+      const at = Object.fromEntries([...body.matchAll(/([a-z-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
+      if (tag === 'g') {
+        [dx, dy, k] = close ? [0, 0, 1] : /^translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)$/.exec(at.transform).slice(1).map(Number);
+        continue;
+      }
+      const pad = at.stroke === undefined || at.stroke === 'none' ? 0 : Number(at['stroke-width']) / 2;
+      const r = Number(at.r ?? 0);
+      const points = { path: () => at.d.match(/[-\d.]+/g).map(Number), circle: () => [at.cx - r, at.cy - r, +at.cx + r, +at.cy + r], rect: () => [+(at.x ?? 0), +(at.y ?? 0), +(at.x ?? 0) + +at.width, +(at.y ?? 0) + +at.height] }[tag]();
+      if (tag === 'path') assert.match(at.d, /^[MLQCZ\d., -]+$/, name);
+      for (let index = 0; index < points.length; index += 2) {
+        const [x, y] = [points[index], points[index + 1]];
+        box.splice(0, 4, Math.min(box[0], dx + k * (x - pad)), Math.min(box[1], dy + k * (y - pad)), Math.max(box[2], dx + k * (x + pad)), Math.max(box[3], dy + k * (y + pad)));
+      }
+    }
+    assert.ok(box[0] >= 0 && box[1] >= 0 && box[2] <= width && box[3] <= height, `${name}: ${box.map((value) => value.toFixed(2))} in ${width} × ${height}`);
+  }
 });
 
 test('for 32 px and less, the monogram is small: its beads touch and each line is a pixel wide at 16 px', async () => {

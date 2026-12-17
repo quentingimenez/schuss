@@ -19,7 +19,8 @@
     "@stryker-mutator/core": "10.1.1",
     "fast-png": "8.0.0",
     "fontkit": "2.0.4",
-    "style-dictionary": "5.8.0"
+    "style-dictionary": "5.8.0",
+    "wawoff2": "2.0.1"
   },
   "overrides": {
     "@stryker-mutator/core": {
