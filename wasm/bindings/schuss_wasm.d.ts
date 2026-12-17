@@ -96,7 +96,7 @@ export class Connectivity {
 }
 
 /**
- * A bundle the core has read and checked. None exists until the core reads bundles.
+ * A bundle the core has read and checked.
  */
 export class Resort {
     private constructor();
@@ -104,6 +104,10 @@ export class Resort {
     [Symbol.dispose](): void;
     /**
      * The connectivity of the resort.
+     *
+     * # Panics
+     *
+     * Always, until the core computes the connectivity (its task of wave 1).
      */
     connectivity(): Connectivity;
     /**
@@ -175,8 +179,7 @@ export class ResortSummary {
 export function coreVersion(): string;
 
 /**
- * Reads a resort bundle from the bytes of its JSON file. Until the core reads bundles, throws
- * `Malformed` for every one.
+ * Reads a resort bundle from the bytes of its JSON file, as the core does.
  *
  * @throws {BundleError} Why the bundle could not be read.
  *
