@@ -168,6 +168,17 @@ pub fn bundle(
         .collect();
     report.left_out.sort();
     let bbox = bbox(&runs, &lifts);
+    // A box wider than half the Earth is smaller the other way round, across ±180°: the bbox of
+    // the contract goes from west to east and never wraps.
+    if bbox[2] - bbox[0] > 180.0 {
+        return Err(Error {
+            reason: format!(
+                "the runs and lifts of the ski area {} cross the antimeridian, which the bbox of \
+                 a bundle does not wrap",
+                options.area
+            ),
+        });
+    }
     let bundle = Bundle {
         format: "schuss.bundle",
         format_version: FORMAT_VERSION,

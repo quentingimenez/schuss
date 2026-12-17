@@ -415,11 +415,47 @@ fn a_run_longer_than_15_metres_keeps_two_nodes_when_ends_between_its_ends_chain_
 }
 
 #[test]
+fn a_resort_across_the_antimeridian_is_refused_and_one_beside_it_is_not() {
+    let bundle = |lines: &[[[f64; 3]; 2]]| {
+        let lifts: Vec<Value> = lines
+            .iter()
+            .enumerate()
+            .map(|(i, line)| feature(json!({"id": format!("l{i}"), "liftType": "gondola"}), line))
+            .collect();
+        let lifts = json!({"type": "FeatureCollection", "features": lifts}).to_string();
+        let inputs = [station("ski_areas"), b"{\"features\":[]}".to_vec()];
+        make([&inputs[0], &inputs[1], lifts.as_bytes()], &OPTIONS)
+            .map(|(bytes, _)| {
+                serde_json::from_slice::<Value>(&bytes).unwrap()["resort"]["bbox"].clone()
+            })
+            .map_err(|error| error.reason)
+    };
+    let refused = Err(
+        "the runs and lifts of the ski area a1 cross the antimeridian, which the bbox of a bundle \
+         does not wrap"
+            .to_owned(),
+    );
+    // One lift across ±180°, then two lifts whose box is smaller across ±180° than without.
+    let across = [[179.9995, 0.0, 100.0], [-179.9995, 0.001, 200.0]];
+    assert_eq!(bundle(&[across]), refused);
+    let (west, east) = (
+        [[-90.0, 0.0, 100.0], [-90.0, 0.001, 200.0]],
+        [[90.000_001, 0.0, 100.0], [90.000_001, 0.001, 200.0]],
+    );
+    assert_eq!(bundle(&[west, east]), refused);
+    // As small either way, or beside ±180° without crossing it: the box goes from west to east.
+    let half = [[90.0, 0.0, 100.0], [90.0, 0.001, 200.0]];
+    assert_eq!(bundle(&[west, half]), Ok(json!([-90.0, 0.0, 90.0, 0.001])));
+    let beside = [[179.999, 0.0, 100.0], [180.0, 0.001, 200.0]];
+    assert_eq!(bundle(&[beside]), Ok(json!([179.999, 0.0, 180.0, 0.001])));
+}
+
+#[test]
 fn positions_at_the_limits_of_the_contract_are_kept_and_beyond_them_left_out() {
     let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["nordic"]}), line);
     let (bundle, report) = small(
         &[
-            run("in", &[[-180.0, -90.0, -500.0], [180.0, 90.0, 9000.0]]),
+            run("in", &[[-180.0, -90.0, -500.0], [-179.0, 90.0, 9000.0]]),
             run("west", &[[-180.000_001, 0.0, 0.0], [0.0, 0.0, 0.0]]),
             run("east", &[[180.000_001, 0.0, 0.0], [0.0, 0.0, 0.0]]),
             run("south", &[[0.0, -90.000_001, 0.0], [0.0, 0.0, 0.0]]),
@@ -432,9 +468,15 @@ fn positions_at_the_limits_of_the_contract_are_kept_and_beyond_them_left_out() {
     );
     assert_eq!(
         bundle["resort"]["bbox"],
-        json!([-180.0, -90.0, 180.0, 90.0])
+        json!([-180.0, -90.0, -179.0, 90.0])
     );
     assert_eq!(bundle["runs"].as_array().unwrap().len(), 1);
+    // The east limit, in a resort of its own: one across ±180° is refused.
+    let (east, _) = small(
+        &[run("in", &[[179.0, -90.0, -500.0], [180.0, 90.0, 9000.0]])],
+        &[],
+    );
+    assert_eq!(east["resort"]["bbox"], json!([179.0, -90.0, 180.0, 90.0]));
     let left_out = ["east", "high", "low", "north", "one", "south", "west"].map(|id| {
         let why = if id == "one" {
             "its line has fewer than two positions"
