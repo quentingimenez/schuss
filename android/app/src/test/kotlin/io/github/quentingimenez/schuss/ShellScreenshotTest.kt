@@ -30,4 +30,14 @@ class ShellScreenshotTest {
     fun givreDark() {
         snapshot(SchussTokens.givreDark)
     }
+
+    @Test
+    fun poudreuseLight() {
+        snapshot(SchussTokens.poudreuseLight)
+    }
+
+    @Test
+    fun poudreuseDark() {
+        snapshot(SchussTokens.poudreuseDark)
+    }
 }

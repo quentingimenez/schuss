@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The window under the views, light or dark with the system: Compose draws every colour. -->
+<!-- The window under the views, light or dark with the system, in the background of Givre
+     (window_background, which the build writes from design/dist/SchussTokens.kt): the system
+     draws it before the first frame of Compose, which draws the rest. -->
 <resources>
-    <style name="Theme.Schuss" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Schuss.Base" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.Schuss" parent="Theme.Schuss.Base">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
 </resources>

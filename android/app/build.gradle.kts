@@ -2,6 +2,10 @@
 // turns into string resources at each build, and the colours of design/dist/SchussTokens.kt,
 // compiled as a source. The Rust core is libschuss_ffi.so for each ABI, which cargo-ndk builds at
 // each build, called through :bindings and JNA. A debug build only: no signing key.
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.variant.BuiltArtifactsLoader
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import javax.inject.Inject
 
 plugins {
@@ -16,6 +20,21 @@ val minSdkLevel =
         .get()
         .toInt()
 val workspace: File = rootDir.parentFile
+
+/**
+ * The version of the workspace, in the root Cargo.toml, which the core gives as its own: the
+ * instrumented tests expect it on screen, read here rather than from the core they test.
+ */
+val workspaceVersion: String =
+    providers
+        .fileContents(layout.projectDirectory.file("../../Cargo.toml"))
+        .asText
+        .get()
+        .substringAfter("[workspace.package]")
+        .let { Regex("""(?m)^version = "([^"]+)"""").find(it) }
+        ?.groupValues
+        ?.get(1)
+        ?: throw GradleException("Cargo.toml has no version in [workspace.package]")
 
 android {
     namespace = "io.github.quentingimenez.schuss"
@@ -43,6 +62,7 @@ android {
         versionCode = 1
         versionName = "0.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunnerArguments["coreVersion"] = workspaceVersion
         ndk {
             // The 64-bit phones, and the emulators and Chromebooks of x86_64. Written out, so
             // that Lint reads them.
@@ -159,6 +179,126 @@ abstract class CargoNdk : DefaultTask() {
     }
 }
 
+/**
+ * Checks the APK of a variant: the core and the dispatcher of JNA for each ABI of [abis], stored
+ * without compression, and the archive aligned on pages of 16 KB, as zipalign checks it.
+ */
+abstract class CheckApk : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val apks: DirectoryProperty
+
+    @get:Internal
+    abstract val loader: Property<BuiltArtifactsLoader>
+
+    @get:Input
+    abstract val abis: ListProperty<String>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val zipalign: RegularFileProperty
+
+    @get:OutputFile
+    abstract val report: RegularFileProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @TaskAction
+    fun check() {
+        val artifacts =
+            loader.get().load(apks.get())
+                ?: throw GradleException("no APK in ${apks.get().asFile}")
+        val problems = ArrayList<String>()
+        for (artifact in artifacts.elements) {
+            val apk = File(artifact.outputFile)
+            ZipFile(apk).use { zip ->
+                for (abi in abis.get()) {
+                    for (library in listOf("libschuss_ffi.so", "libjnidispatch.so")) {
+                        val name = "lib/$abi/$library"
+                        val entry = zip.getEntry(name)
+                        if (entry == null) {
+                            problems.add("${apk.name} has no $name")
+                        } else if (entry.method != ZipEntry.STORED) {
+                            problems.add("${apk.name} compresses $name")
+                        }
+                    }
+                }
+            }
+            val aligned =
+                exec.exec {
+                    commandLine(zipalign.get().asFile.path, "-c", "-P", "16", "-v", "4", apk.path)
+                    isIgnoreExitValue = true
+                }
+            if (aligned.exitValue != 0) {
+                problems.add("${apk.name} is not aligned on pages of 16 KB (zipalign -c -P 16)")
+            }
+        }
+        if (problems.isNotEmpty()) {
+            throw GradleException(problems.joinToString("; "))
+        }
+        report.get().asFile.writeText("${artifacts.elements.size} APK checked\n")
+    }
+}
+
+/**
+ * Runs :strings on design/dist/SchussTokens.kt: the colours of the window, light in `values/` and
+ * dark in `values-night/`, never committed.
+ */
+abstract class GenerateColors : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val tokens: RegularFileProperty
+
+    @get:Classpath
+    abstract val generator: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:Inject
+    abstract val exec: ExecOperations
+
+    @TaskAction
+    fun generate() {
+        val output = outputDirectory.get().asFile
+        exec.javaexec {
+            classpath = generator
+            mainClass = "io.github.quentingimenez.schuss.strings.colors.MainKt"
+            args(
+                tokens.get().asFile.path,
+                File(output, "values/colors.xml").path,
+                File(output, "values-night/colors.xml").path,
+            )
+        }
+    }
+}
+
+/**
+ * The files the JVM tests of a variant read, as system properties: its merged manifest, the
+ * resources of the lane, and the generated colours of the window.
+ */
+abstract class TestFiles : CommandLineArgumentProvider {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val manifest: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val resources: DirectoryProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val windowColors: DirectoryProperty
+
+    override fun asArguments(): List<String> =
+        listOf(
+            "-Dschuss.manifest=${manifest.get().asFile.path}",
+            "-Dschuss.resources=${resources.get().asFile.path}",
+            "-Dschuss.windowColors=${windowColors.get().asFile.path}",
+        )
+}
+
 val stringsGenerator = configurations.dependencyScope("stringsGenerator")
 val stringsGeneratorClasspath =
     configurations.resolvable("stringsGeneratorClasspath") {
@@ -178,6 +318,13 @@ val generateStrings =
         texts = layout.projectDirectory.file("../../strings/fr.json")
         generator.from(stringsGeneratorClasspath)
         outputDirectory = layout.buildDirectory.dir("generated/strings")
+    }
+
+val generateColors =
+    tasks.register<GenerateColors>("generateColors") {
+        tokens = layout.projectDirectory.file("../../design/dist/SchussTokens.kt")
+        generator.from(stringsGeneratorClasspath)
+        outputDirectory = layout.buildDirectory.dir("generated/colors")
     }
 
 val cargoNdk =
@@ -209,7 +356,32 @@ androidComponents {
             generateStrings,
             GenerateStrings::outputDirectory,
         )
+        variant.sources.res?.addGeneratedSourceDirectory(
+            generateColors,
+            GenerateColors::outputDirectory,
+        )
         variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoNdk, CargoNdk::outputDirectory)
+        val variantName = variant.name.replaceFirstChar(Char::uppercaseChar)
+        val buildTools = android.buildToolsVersion
+        // The phones of 64 bits and the emulators of x86_64, whatever abiFilters says.
+        tasks.register<CheckApk>("check${variantName}Apk") {
+            apks = variant.artifacts.get(SingleArtifact.APK)
+            loader = variant.artifacts.getBuiltArtifactsLoader()
+            abis = listOf("arm64-v8a", "x86_64")
+            zipalign =
+                androidComponents.sdkComponents.sdkDirectory.map {
+                    it.file("build-tools/$buildTools/zipalign")
+                }
+            report = layout.buildDirectory.file("reports/apk/${variant.name}.txt")
+        }
+        val files = objects.newInstance<TestFiles>()
+        files.manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
+        files.resources = layout.projectDirectory.dir("src/main/res")
+        files.windowColors = generateColors.flatMap { it.outputDirectory }
+        // testDebugUnitTest, and the tasks of Paparazzi for the variant.
+        tasks.withType<Test>().matching { it.name.contains(variantName) }.configureEach {
+            jvmArgumentProviders.add(files)
+        }
     }
 }
 

@@ -98,7 +98,8 @@ tasks.register("checkPatchedVersions") {
 tasks.register("verify") {
     group = "verification"
     description =
-        "What CI checks: ktlint, Lint, the JVM and screenshot tests, the debug build, the patches."
+        "What CI checks: ktlint, Lint, the JVM and screenshot tests, the debug build and its " +
+        "ABIs, the instrumented tests built, the patches."
     dependsOn(
         ":ktlintCheck",
         ":core:check",
@@ -108,6 +109,8 @@ tasks.register("verify") {
         ":app:lintDebug",
         ":app:verifyPaparazziDebug",
         ":app:assembleDebug",
+        ":app:checkDebugApk",
+        ":app:assembleDebugAndroidTest",
         ":checkPatchedVersions",
     )
 }
