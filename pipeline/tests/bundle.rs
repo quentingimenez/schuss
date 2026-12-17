@@ -195,6 +195,79 @@ fn the_fields_of_the_station_come_from_openskimap_and_the_options() {
     assert_eq!(lift("l7"), json!(["other", false, null, 90.0, null, null]));
 }
 
+#[test]
+fn each_difficulty_of_openskimap_is_kept_and_any_other_is_unknown() {
+    let difficulties = [
+        "novice",
+        "easy",
+        "intermediate",
+        "advanced",
+        "expert",
+        "freeride",
+        "extreme",
+    ];
+    let given = difficulties
+        .map(Some)
+        .into_iter()
+        .chain([Some("black"), None]);
+    let runs: Vec<Value> = given
+        .zip(0_u32..)
+        .map(|(difficulty, i)| {
+            let lon = f64::from(i) * 0.01;
+            feature(
+                json!({"id": format!("r{i}"), "uses": ["downhill"], "difficulty": difficulty}),
+                &[[lon, 0.0, 200.0], [lon, 0.001, 100.0]],
+            )
+        })
+        .collect();
+    let (bundle, report) = small(&runs, &[]);
+    assert_eq!(report.left_out, Vec::<(String, String)>::new());
+    let kept: Vec<Value> = (0..9)
+        .map(|i| item(&bundle, "runs", &format!("r{i}"))["difficulty"].clone())
+        .collect();
+    let expected: Vec<Value> = difficulties.iter().map(|d| json!(d)).collect();
+    assert_eq!(kept, [expected, vec![Value::Null, Value::Null]].concat());
+}
+
+#[test]
+fn an_occupancy_from_1_to_500_is_kept_and_any_other_is_unknown() {
+    let given = [
+        json!(0),
+        json!(1),
+        json!(500),
+        json!(501),
+        json!(2.5),
+        json!(-1),
+    ];
+    let lifts: Vec<Value> = given
+        .into_iter()
+        .zip(0_u32..)
+        .map(|(occupancy, i)| {
+            let lon = f64::from(i) * 0.01;
+            feature(
+                json!({"id": format!("l{i}"), "liftType": "chair_lift", "occupancy": occupancy}),
+                &[[lon, 0.0, 100.0], [lon, 0.001, 200.0]],
+            )
+        })
+        .collect();
+    let (bundle, _) = small(&[], &lifts);
+    let kept: Vec<Value> = (0..6)
+        .map(|i| item(&bundle, "lifts", &format!("l{i}"))["occupancy"].clone())
+        .collect();
+    let null = Value::Null;
+    assert_eq!(
+        kept,
+        [
+            null.clone(),
+            json!(1),
+            json!(500),
+            null.clone(),
+            null.clone(),
+            null
+        ]
+    );
+}
+
 /// An `OpenSkiMap` feature of the ski area `a1`, with these properties and this line.
 fn feature(properties: Value, line: &[[f64; 3]]) -> Value {
     let mut feature =

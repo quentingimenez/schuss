@@ -27,49 +27,102 @@ fn collection(features: &[Value]) -> Vec<u8> {
         .into_bytes()
 }
 
-/// A line of two to five positions on a grid of about 5.5 m, in a square of `size` steps: ends
-/// meet, touch within the tolerance, or not, and lines cross. In a small square, ends chain:
-/// two of them closer than 15 m to a third, but not to each other. An elevation may be missing.
-fn line(size: u32) -> impl Strategy<Value = Vec<Value>> {
-    let step = |i: u32| f64::from(i) * 0.000_05;
-    let position =
-        (0..size, 0..size, prop::option::of(1000..1100_u32)).prop_map(move |(x, y, ele)| {
-            ele.map_or(json!([step(x), step(y)]), |e| json!([step(x), step(y), e]))
+/// Where the lines of one case lie: a corner (longitude, latitude), the signs of the steps east
+/// and north from it, and whether a 0 there may be written -0. Near the poles and on ±180°, west
+/// of Greenwich and south of the equator; no case crosses ±180°.
+const PLACES: [(f64, f64, f64, f64, bool); 10] = [
+    (0.0, 0.0, 1.0, 1.0, true),
+    (6.9, 45.3, 1.0, 1.0, false),
+    (-122.9, 50.1, -1.0, 1.0, false),
+    (179.99, 10.0, 1.0, 1.0, false),
+    (180.0, 0.0, -1.0, 1.0, false),
+    (-180.0, -0.5, 1.0, -1.0, false),
+    (-179.99, -10.0, -1.0, -1.0, false),
+    (25.0, 78.2, 1.0, 1.0, false),
+    (0.0, 89.99, 1.0, -1.0, false),
+    (-60.0, -89.99, -1.0, 1.0, false),
+];
+
+/// A line of two to five positions on a grid of about 5.5 m from the corner of `place`, in a
+/// square of `size` steps: ends meet, touch within the tolerance, or not, and lines cross. In a
+/// small square, ends chain: two of them closer than 15 m to a third, but not to each other. An
+/// elevation may be missing.
+fn line(size: u32, place: (f64, f64, f64, f64, bool)) -> impl Strategy<Value = Vec<Value>> {
+    let (lon, lat, east, north, zero) = place;
+    // About 5.5 m east as north, whatever the latitude.
+    let (dx, dy) = (0.000_05 / lat.to_radians().cos(), 0.000_05);
+    let at = move |corner: f64, sign: f64, step: f64, i: u32, minus: bool| {
+        if zero && i == 0 && minus {
+            -0.0
+        } else {
+            corner + sign * step * f64::from(i)
+        }
+    };
+    let position = (
+        0..size,
+        0..size,
+        prop::option::of(1000..1100_u32),
+        any::<(bool, bool)>(),
+    )
+        .prop_map(move |(x, y, ele, (west, south))| {
+            let (x, y) = (at(lon, east, dx, x, west), at(lat, north, dy, y, south));
+            ele.map_or(json!([x, y]), |e| json!([x, y, e]))
         });
     prop::collection::vec(position, 2..6)
 }
 
-/// Runs and lifts of the ski area `a1`, their lines in a square of 6 or 40 steps, as features.
+/// Runs and lifts, their lines in a square of 6 or 40 steps at one of the places, as features:
+/// most of the ski area `a1`, some of another; some lines are a `MultiLineString`.
 fn runs_and_lifts() -> impl Strategy<Value = (Vec<Value>, Vec<Value>)> {
-    prop_oneof![Just(6_u32), Just(40_u32)].prop_flat_map(|size| {
+    let cases = (
+        prop_oneof![Just(6_u32), Just(40_u32)],
+        prop::sample::select(&PLACES[..]),
+    );
+    cases.prop_flat_map(|(size, place)| {
         let kinds = prop::sample::select(&["downhill", "connection", "nordic"][..]);
-        let runs = prop::collection::vec((line(size), kinds), 0..6);
-        let lifts = prop::collection::vec((line(size), any::<Option<bool>>()), 0..4);
+        let how = || (any::<bool>(), prop::bool::weighted(0.2));
+        let runs = prop::collection::vec((line(size, place), kinds, how()), 0..6);
+        let lifts = prop::collection::vec((line(size, place), any::<Option<bool>>(), how()), 0..4);
         (runs, lifts).prop_map(|(runs, lifts)| {
-            let runs = runs
+            let runs = runs.into_iter().enumerate().map(|(i, (line, kind, how))| {
+                feature(format!("r{i}"), json!({"uses": [kind]}), line, how)
+            });
+            let lifts = lifts
                 .into_iter()
                 .enumerate()
-                .map(|(i, (line, kind))| feature(format!("r{i}"), json!({"uses": [kind]}), line));
-            let lifts = lifts.into_iter().enumerate().map(|(i, (line, oneway))| {
-                let properties = json!({"liftType": "chair_lift", "oneway": oneway});
-                feature(format!("l{i}"), properties, line)
-            });
+                .map(|(i, (line, oneway, how))| {
+                    let properties = json!({"liftType": "chair_lift", "oneway": oneway});
+                    feature(format!("l{i}"), properties, line, how)
+                });
             (runs.collect(), lifts.collect())
         })
     })
 }
 
-/// A run or a lift of the ski area `a1`.
-fn feature(id: String, properties: Value, line: Vec<Value>) -> Value {
-    let mut feature = json!({"type": "Feature", "geometry": {"type": "LineString"}});
-    feature["geometry"]["coordinates"] = Value::Array(line);
-    feature["properties"] = properties;
+/// A run or a lift: of the ski area `a1`, or of `a2` when `other`, its line a `MultiLineString`
+/// when `multi`.
+fn feature(id: String, properties: Value, line: Vec<Value>, (multi, other): (bool, bool)) -> Value {
+    let line = Value::Array(line);
+    let geometry = if multi {
+        json!({"type": "MultiLineString", "coordinates": [line]})
+    } else {
+        json!({"type": "LineString", "coordinates": line})
+    };
+    let area = if other { "a2" } else { "a1" };
     let area =
-        json!({"type": "Feature", "properties": {"type": "skiArea", "id": "a1"}, "geometry": null});
+        json!({"type": "Feature", "properties": {"type": "skiArea", "id": area}, "geometry": null});
+    let mut feature = json!({"type": "Feature", "geometry": geometry});
+    feature["properties"] = properties;
     feature["properties"]["id"] = Value::String(id);
     feature["properties"]["skiAreas"] = json!([area]);
     feature["properties"]["status"] = json!("operating");
     feature
+}
+
+/// How many of these features are of the ski area `a1`.
+fn of_a1(features: &[Value]) -> usize {
+    let a1 = |f: &&Value| f.pointer("/properties/skiAreas/0/properties/id") == Some(&json!("a1"));
+    features.iter().filter(a1).count()
 }
 
 proptest! {
@@ -94,13 +147,14 @@ proptest! {
 
     #[test]
     fn any_runs_and_lifts_give_a_bundle_that_follows_the_contract((runs, lifts) in runs_and_lifts()) {
-        let total = runs.len() + lifts.len();
+        let total = of_a1(&runs) + of_a1(&lifts);
         match make([&station("ski_areas"), &collection(&runs), &collection(&lifts)], &OPTIONS) {
             Ok((bytes, report)) => {
                 prop_assert_eq!(check(&bytes), Ok(()));
                 let bundle: Value = serde_json::from_slice(&bytes).unwrap();
                 let kept = bundle["runs"].as_array().unwrap().len() + bundle["lifts"].as_array().unwrap().len();
                 prop_assert_eq!(kept + report.left_out.len(), total);
+                prop_assert_eq!(report.other_areas, runs.len() + lifts.len() - total);
             }
             Err(error) => prop_assert_eq!(error.reason, "the ski area a1 has no run nor lift to bundle"),
         }
