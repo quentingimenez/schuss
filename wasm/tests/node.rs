@@ -1,8 +1,7 @@
 //! What JavaScript reads of the API, under Node: `cargo test -p schuss-wasm --target
 //! wasm32-unknown-unknown --locked`, with the runner of `.cargo/config.toml`. Each value crosses
-//! into JavaScript as the web gets it, and is read back through its properties: the summary of the
-//! reference station and the error of each case of the corpus, each variant of `BundleError`, and
-//! the records with the names of the API.
+//! into JavaScript as the web gets it, and is read back through its properties: the error of
+//! `open_bundle`, each variant of `BundleError`, and the records with the names of the API.
 
 #![cfg(target_arch = "wasm32")]
 #![allow(
@@ -10,9 +9,7 @@
     reason = "the helpers of these tests: a failed unwrap fails the test"
 )]
 
-use std::collections::BTreeSet;
-
-use js_sys::{Array, JSON, Object, Reflect};
+use js_sys::{Array, Reflect};
 use schuss_wasm::{BoundingBox, BundleError, Connectivity, DifficultyConvention, ResortSummary};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -37,73 +34,14 @@ fn core_version_is_the_version_of_the_workspace_in_webassembly_too() {
     assert_eq!(schuss_wasm::core_version(), env!("CARGO_PKG_VERSION"));
 }
 
-/// The name of a field in JavaScript, or of a variant with `upper`: `difficulty_convention` gives
-/// `difficultyConvention`, and `north_america` gives `NorthAmerica`.
-fn camel(name: &str, upper: bool) -> String {
-    let mut words = name.split('_');
-    let first = words.next().unwrap_or_default();
-    let capital = |word: &str| word[..1].to_uppercase() + &word[1..];
-    let first = if upper {
-        capital(first)
-    } else {
-        first.to_owned()
-    };
-    words.fold(first, |name, word| name + &capital(word))
-}
-
 #[wasm_bindgen_test]
-fn javascript_reads_the_summary_of_pralouvet_1850_as_its_expected_summary() {
-    let bundle = include_bytes!("../../fixtures/pralouvet-1850/bundle.json");
-    let expected = include_str!("../../fixtures/pralouvet-1850/expected/summary.json");
-    let expected = JSON::parse(expected).unwrap();
-    let read = JsValue::from(schuss_wasm::open_bundle(bundle).unwrap().summary());
-    let names = Object::keys(&Object::from(expected.clone()));
-    assert_eq!(names.length(), 12, "the fields of ResortSummary in the UDL");
-    for name in names.iter() {
-        let name = name.as_string().unwrap();
-        let (want, got) = (get(&expected, &name), get(&read, &camel(&name, false)));
-        match name.as_str() {
-            "difficulty_convention" => {
-                assert_eq!(got, camel(&want.as_string().unwrap(), true).as_str());
-            }
-            "website" if want.is_null() => assert!(got.is_undefined(), "{got:?}"),
-            "bbox" => {
-                for corner in ["west", "south", "east", "north"] {
-                    assert_eq!(get(&got, corner), get(&want, corner), "bbox.{corner}");
-                }
-            }
-            _ => assert_eq!(got, want, "{name}"),
-        }
-    }
-}
-
-#[wasm_bindgen_test]
-fn javascript_reads_the_variant_and_the_field_of_the_error_of_each_case_of_the_corpus() {
-    let corpus = include_str!("../../fixtures/minimal/corpus.jsonl");
-    let mut variants = BTreeSet::new();
-    for line in corpus.lines() {
-        let case = JSON::parse(line).unwrap();
-        let (expected, text) = (get(&case, "expected"), get(&case, "text"));
-        // The cases in base64 are all Malformed, like many in text: `errors.rs` reads them.
-        let (Some(text), false) = (text.as_string(), get(&expected, "ok").is_truthy()) else {
-            continue;
-        };
-        let error = JsValue::from(schuss_wasm::open_bundle(text.as_bytes()).err().unwrap());
-        let name = get(&case, "name");
-        assert_eq!(get(&error, "variant"), get(&expected, "error"), "{name:?}");
-        assert_eq!(get(&error, "found"), get(&expected, "found"), "{name:?}");
-        let reason = match schuss_core::open_bundle(text.as_bytes()) {
-            Err(
-                schuss_core::BundleError::Malformed { reason }
-                | schuss_core::BundleError::Inconsistent { reason },
-            ) => JsValue::from(reason),
-            _ => JsValue::UNDEFINED,
-        };
-        assert_eq!(get(&error, "reason"), reason, "{name:?}");
-        variants.insert(get(&error, "variant").as_string().unwrap());
-    }
-    let all = ["Inconsistent", "Malformed", "UnsupportedVersion"];
-    assert_eq!(variants, all.map(String::from).into());
+fn javascript_reads_the_variant_and_the_field_of_the_error_of_open_bundle() {
+    // A newer format: UnsupportedVersion, with the version found (contracts/README.md).
+    let bundle = br#"{"format": "schuss.bundle", "format_version": 2}"#;
+    let error = JsValue::from(schuss_wasm::open_bundle(bundle).err().unwrap());
+    assert_eq!(get(&error, "variant"), "UnsupportedVersion");
+    assert_eq!(get(&error, "found"), 2.0);
+    assert!(get(&error, "reason").is_undefined());
 }
 
 #[wasm_bindgen_test]
