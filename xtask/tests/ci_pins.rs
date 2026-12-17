@@ -22,6 +22,7 @@ const ANDROID_YML: &str = include_str!("../../.github/workflows/android.yml");
 const ANDROID_EMULATOR_YML: &str = include_str!("../../.github/workflows/android-emulator.yml");
 const CATALOG: &str = include_str!("../../android/gradle/libs.versions.toml");
 const WRAPPER: &str = include_str!("../../android/gradle/wrapper/gradle-wrapper.properties");
+const APP_BUILD: &str = include_str!("../../android/app/build.gradle.kts");
 
 /// The text of the nightly workflow.
 fn nightly_yml() -> String {
@@ -289,6 +290,50 @@ fn the_packages_of_the_android_sdk_are_the_ones_of_the_gradle_build() {
         catalog("ndk")
     );
     assert_eq!(value(DOCKERFILE, "ARG ANDROID_PACKAGES="), packages);
+}
+
+/// cargo-ndk builds the core with the NDK of the catalog wherever it runs. The runners of GitHub
+/// come with other NDKs, which their environment names: the Gradle task that runs cargo-ndk sets
+/// each variable cargo-ndk 4 reads, in the order it reads them, to the NDK of the build; the
+/// workflows and the image set the two that the runners set, to the NDK they install.
+#[test]
+fn cargo_ndk_builds_with_the_ndk_of_the_gradle_build_everywhere() {
+    let ndk = catalog("ndk");
+    let mut at = 0;
+    for variable in [
+        "ANDROID_NDK_HOME",
+        "ANDROID_NDK_ROOT",
+        "ANDROID_NDK_PATH",
+        "NDK_HOME",
+    ] {
+        let line = format!("environment(\"{variable}\", ");
+        assert_eq!(value(APP_BUILD, &line), "ndkPath)", "{variable}");
+        let found = APP_BUILD.find(&line).unwrap();
+        assert!(found > at, "{variable} is out of the order of cargo-ndk");
+        at = found;
+    }
+    let runner = format!("/usr/local/lib/android/sdk/ndk/{ndk}");
+    for (name, workflow) in [
+        ("android.yml", ANDROID_YML),
+        ("android-emulator.yml", ANDROID_EMULATOR_YML),
+    ] {
+        for variable in ["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"] {
+            assert_eq!(
+                value(workflow, &format!("{variable}: ")),
+                runner,
+                "{name}: {variable}"
+            );
+        }
+    }
+    let image = format!("/opt/android-sdk/ndk/{ndk}");
+    assert_eq!(
+        instruction(DOCKERFILE, "ENV ANDROID_NDK_HOME="),
+        [image.clone(), format!("ANDROID_NDK_ROOT={image}")]
+    );
+    assert_eq!(
+        value(DOCKERFILE, "ENV JAVA_HOME="),
+        "/opt/jdk ANDROID_HOME=/opt/android-sdk"
+    );
 }
 
 /// The emulator tests run on the oldest API the app supports and on the one it targets, in its

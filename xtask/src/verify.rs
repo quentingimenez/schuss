@@ -1052,7 +1052,7 @@ sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstr
     /// The environment the workflows may set, and why none of it changes a verdict: tool pins
     /// (checked by `ci_pins`), the commit range, the colour of cargo's output, and CI builds
     /// from scratch (`CARGO_INCREMENTAL`).
-    const ALLOWED_ENV: [&str; 20] = [
+    const ALLOWED_ENV: [&str; 22] = [
         "CARGO_TERM_COLOR",
         "CARGO_INCREMENTAL",
         "CARGO_NEXTEST",
@@ -1065,6 +1065,8 @@ sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstr
         "ANDROID_CMDLINE_TOOLS",
         "ANDROID_CMDLINE_TOOLS_SHA256",
         "ANDROID_PACKAGES",
+        "ANDROID_NDK_HOME",
+        "ANDROID_NDK_ROOT",
         "OSV_SCANNER_VERSION",
         "OSV_SCANNER_SHA256",
         "ACTIONLINT_VERSION",

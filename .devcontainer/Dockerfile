@@ -67,6 +67,9 @@ RUN curl -sSfL -o /tmp/jdk.tgz \
         "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64" \
     && echo "${OSV_SCANNER_SHA256}  /usr/local/bin/osv-scanner" | sha256sum -c - \
     && chmod 755 /usr/local/bin/osv-scanner
+# The NDK of the packages, for a build of the core run by hand (checked by xtask/tests/ci_pins.rs).
+ENV ANDROID_NDK_HOME=/opt/android-sdk/ndk/28.2.13676358 \
+    ANDROID_NDK_ROOT=/opt/android-sdk/ndk/28.2.13676358
 # Builds the .so of the app for each ABI, as .github/workflows/android.yml installs it.
 RUN cargo install --locked cargo-ndk@4.1.2 \
     && rm -rf /usr/local/cargo/registry /usr/local/cargo/git

@@ -80,7 +80,10 @@ ABI. cargo-ndk construit `libschuss_ffi.so` à chaque build, pour l'API 26, en `
 --locked`. Le chemin du registre de Cargo, que gardent les messages de panique, est réécrit en
 `/cargo` : les mêmes sources donnent les mêmes octets, quels que soient la machine, le dossier
 du dépôt et le home de Cargo. Le test JVM de `bindings` appelle le cœur de l'hôte
-(`target/debug`) par les mêmes liaisons : toute la chaîne est testée sans émulateur.
+(`target/debug`) par les mêmes liaisons : toute la chaîne est testée sans émulateur. Les runners
+de GitHub nomment d'autres NDK dans leur environnement (`ANDROID_NDK_ROOT` en 27.3) : la tâche
+Gradle donne le NDK du catalogue à chaque variable que lit cargo-ndk, et les workflows et l'image
+fixent `ANDROID_NDK_HOME` et `ANDROID_NDK_ROOT` au NDK qu'ils installent (`ci_pins`).
 
 **Rien ne quitte le téléphone.** `allowBackup="false"` jusqu'à Android 11, et des règles
 d'extraction qui excluent tout, de la sauvegarde dans le cloud comme du transfert vers un nouveau

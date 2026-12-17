@@ -140,7 +140,13 @@ abstract class CargoNdk : DefaultTask() {
         val targets = abis.get().flatMap { listOf("--target", it) }
         exec.exec {
             workingDir = workspace.get().asFile
-            environment("ANDROID_NDK_HOME", ndk.get().asFile.path)
+            // The runners of GitHub name other NDKs. cargo-ndk 4 reads the first of these that is
+            // set: each one names the NDK of the build (xtask/tests/ci_pins.rs).
+            val ndkPath = ndk.get().asFile.path
+            environment("ANDROID_NDK_HOME", ndkPath)
+            environment("ANDROID_NDK_ROOT", ndkPath)
+            environment("ANDROID_NDK_PATH", ndkPath)
+            environment("NDK_HOME", ndkPath)
             environment("CARGO_NET_OFFLINE", offline.get().toString())
             environment("CARGO_ENCODED_RUSTFLAGS", "--remap-path-prefix=${cargoHome.get()}=/cargo")
             commandLine(
