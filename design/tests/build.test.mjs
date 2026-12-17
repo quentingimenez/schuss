@@ -315,6 +315,15 @@ test('the fonts and the touch target are constants of every platform', async () 
   }
 });
 
+test('the web quotes every family but a generic one, a keyword in lower case', async () => {
+  // A family can begin in lower case and still be a name: iA Writer Quattro. CSS reads a bare
+  // keyword as the generic family, so only those stay bare (CSS Fonts 4, generic families).
+  const tokens = structuredClone(TOKENS);
+  tokens.font.text.$value = ['iA Writer Quattro', 'system ui', 'system-ui', 'sans-serif'];
+  const css = (await outputs(tokens)).get('schuss-theme.css');
+  assert.ok(css.includes('\n  --schuss-font-text: "iA Writer Quattro", "system ui", system-ui, sans-serif;\n'), css);
+});
+
 test('the type scale, the spacing and the radii are constants of every platform', async () => {
   // design/directions.html: the question of a screen in Archivo 800 at width 75 % (Givre), 36 pt
   // with a line height of 1.02 and a tracking of -0.005 em; the names on the map at 11.5 pt; the
