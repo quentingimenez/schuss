@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { features } from './features.mjs';
 import { review } from './review.mjs';
-import { palettes, style } from './style.mjs';
+import { legend, palettes, style } from './style.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -21,9 +21,10 @@ export function outputs() {
   const found = palettes(read('../design/dist/schuss-theme.css'));
   const bundle = JSON.parse(read('../fixtures/pralouvet-1850/bundle.json'));
   const styles = Object.fromEntries(PALETTES.map((name) => [name, style(...name.split('-'), found[name])]));
+  const legends = Object.fromEntries(PALETTES.map((name) => [name, legend(name.split('-')[1], found[name], bundle.resort.difficulty_convention)]));
   return {
     ...Object.fromEntries(PALETTES.map((name) => [`dist/${name}.json`, `${JSON.stringify(styles[name], null, 2)}\n`])),
-    'review.html': review(styles, features(bundle), bundle, found['givre-light']),
+    'review.html': review(styles, features(bundle), bundle, found['givre-light'], legends),
   };
 }
 

@@ -1,5 +1,6 @@
 // The MapLibre style of the map (style spec v8), for one palette: a theme, Givre or Poudreuse, in a
-// scheme, light or dark. Every colour is a token of design/dist/schuss-theme.css (decision 0016).
+// scheme, light or dark, and the legend of its difficulties. Every colour is a token of
+// design/dist/schuss-theme.css (decision 0016).
 
 // The rule of each palette in schuss-theme.css (decision 0010): Givre on :root, Poudreuse by
 // data-theme, the dark scheme forced by data-scheme. The rules under prefers-color-scheme, indented,
@@ -50,6 +51,33 @@ const RATINGS = {
   extreme: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'difficulty-extreme', dashed: true },
 };
 
+// The width of the outline of the pictogram of a rating. In the dark, the black pictogram of a
+// black run reads on its outline: 2 px of the casing of the black run, which stands out from the
+// background (the choice of the user, decision 0016).
+const outlineOf = (scheme, rating) => (scheme === 'dark' && rating.colour === 'runBlack' ? 2 : 1);
+
+// The token of `name` in `palette`.
+const tokenOf = (palette, name, where) => palette[name] ?? fail(`${where}: no token ${name} in design/dist`);
+
+// The legend of the difficulties of a convention, easiest first: for each rating, the difficulties
+// it gives, and its pictogram, colours, outline and dash as the map draws them; then the runs of no
+// difficulty known in the convention, all of them for a convention the style does not know.
+export function legend(scheme, palette, convention) {
+  const token = (name) => tokenOf(palette, name, `${scheme} legend`);
+  const ratings = Object.hasOwn(CONVENTIONS, convention) ? CONVENTIONS[convention] : {};
+  const entries = [];
+  for (const [difficulty, rating] of Object.entries(ratings)) {
+    const found = entries.find((entry) => entry.rating === rating);
+    if (found !== undefined) {
+      found.difficulties.push(difficulty);
+      continue;
+    }
+    const { pictogram, colour, casing, dashed } = RATINGS[rating];
+    entries.push({ rating, difficulties: [difficulty], pictogram, colour: token(colour), casing: token(casing), outline: outlineOf(scheme, RATINGS[rating]), dashed: dashed === true });
+  }
+  return [...entries, { rating: null, difficulties: [], pictogram: null, colour: token('text2'), casing: token('runCasing'), outline: 1, dashed: true }];
+}
+
 // An expression that gives `pick(rating)` for a run rated in the convention of its resort, and
 // `otherwise` for any other.
 const rated = (pick, otherwise) => [
@@ -80,7 +108,7 @@ const DASHES = [2, 1.5];
 const alpine = ['match', ['get', 'kind'], ['downhill', 'connection', 'snow_park'], true, false];
 
 export function style(theme, scheme, palette) {
-  const token = (name) => palette[name] ?? fail(`${theme} ${scheme}: no token ${name} in design/dist`);
+  const token = (name) => tokenOf(palette, name, `${theme} ${scheme}`);
   const neutral = token('text2');
   const label = (field, layout, paint) => ({
     layout: { 'text-field': field, 'text-font': [`${token('fontText')} SemiBold`], 'text-size': 13, ...layout },
@@ -91,9 +119,7 @@ export function style(theme, scheme, palette) {
   const isRated = rated(() => true, false);
   const drawn = (filter) => ['all', alpine, filter];
   const colour = rated((r) => token(r.colour), neutral);
-  // In the dark, the black pictogram of a black run reads on its outline: 2 px of the casing of the
-  // black run, which stands out from the background (the choice of the user, decision 0016).
-  const outline = scheme === 'dark' ? rated((r) => (r.colour === 'runBlack' ? 2 : 1), 1) : 1;
+  const outline = scheme === 'dark' ? rated((r) => outlineOf(scheme, r), 1) : 1;
   const name = ['coalesce', ['get', 'name'], ['get', 'ref']];
   return {
     version: 8,
@@ -112,12 +138,15 @@ export function style(theme, scheme, palette) {
       { id: 'lifts', type: 'line', source: 'lifts', paint: { 'line-color': token('lift'), 'line-width': width(LIFT) } },
       { id: 'stations', type: 'circle', source: 'stations', paint: { 'circle-color': token('lift'), 'circle-radius': 3.5, 'circle-stroke-color': token('halo'), 'circle-stroke-width': 1.5 } },
       { id: 'pois', type: 'circle', source: 'pois', paint: { 'circle-color': token('poiBg'), 'circle-radius': 11, 'circle-stroke-color': token('poiFg'), 'circle-stroke-width': 1 } },
+      // The pictograms of the difficulties, hidden: on the map, the colour of a run gives its
+      // difficulty, and the pictogram goes to the legend. An option of the apps, off by default,
+      // shows this layer for those who do not tell the colours apart (decision 0016).
       {
-        id: 'run-pictograms',
+        id: 'runs-difficulty',
         type: 'symbol',
         source: 'runs',
         filter: drawn(isRated),
-        layout: { 'symbol-placement': 'line', 'symbol-spacing': 180, 'icon-image': rated((r) => r.pictogram, ''), 'icon-rotation-alignment': 'viewport' },
+        layout: { visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 180, 'icon-image': rated((r) => r.pictogram, ''), 'icon-rotation-alignment': 'viewport' },
         paint: { 'icon-color': colour, 'icon-halo-color': rated((r) => token(r.casing), neutral), 'icon-halo-width': outline },
       },
       { id: 'run-labels', type: 'symbol', source: 'runs', filter: alpine, ...label(name, along) },

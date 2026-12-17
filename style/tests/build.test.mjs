@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { main, outputs } from '../build.mjs';
 import { features } from '../features.mjs';
 import { review } from '../review.mjs';
-import { palettes } from '../style.mjs';
+import { legend, palettes } from '../style.mjs';
 
 const STYLE = fileURLToPath(new URL('..', import.meta.url));
 const NAMES = ['givre-light', 'givre-dark', 'poudreuse-light', 'poudreuse-dark'];
@@ -82,16 +82,20 @@ test('importing the build runs nothing', () => {
   assert.deepEqual(command(['--input-type=module', '-e', script, pathToFileURL(BUILD).href, '--write']), [0, '', '', []]);
 });
 
-test('the review page shows the four styles of dist/, as they are, on the reference resort', () => {
+test('the review page shows the four styles of dist/, as they are, on the reference resort, each with its legend', () => {
   const files = outputs();
   const page = files['review.html'];
   const bundle = JSON.parse(readFileSync(new URL('../../fixtures/pralouvet-1850/bundle.json', import.meta.url), 'utf8'));
+  const found = palettes(readFileSync(new URL('../../design/dist/schuss-theme.css', import.meta.url), 'utf8'));
   const [, json] = page.match(/<script type="application\/json" id="data">(.*?)<\/script>/s) ?? assert.fail('no data');
+  assert.equal(bundle.resort.difficulty_convention, 'europe');
   assert.deepEqual(JSON.parse(json), {
     styles: Object.fromEntries(NAMES.map((name) => [name, JSON.parse(files[`dist/${name}.json`])])),
     features: features(bundle),
     bbox: bundle.resort.bbox,
     attribution: bundle.attribution,
+    // The legend of the convention of the resort, in the palette of each map.
+    legends: Object.fromEntries(NAMES.map((name) => [name, legend(name.split('-')[1], found[name], 'europe')])),
   });
   const captions = ['Givre clair', 'Givre sombre', 'Poudreuse clair', 'Poudreuse sombre'];
   const maps = NAMES.map((name, index) => `<figure><figcaption>${captions[index]}</figcaption><div class="map" id="${name}"></div></figure>`);
@@ -116,8 +120,9 @@ test('the review page takes its own colours from the tokens of Givre clair', () 
 
 test('the review page keeps its data out of the markup', () => {
   const bundle = { resort: { bbox: [0, 0, 1, 1] }, attribution: '<b>' };
-  const page = review({ 'givre-light': { name: '</script><script>alert(1)</script>' } }, {}, bundle, { bg: '#ffffff', text: '#000000' });
+  const legends = { 'givre-light': [{ rating: '</script>' }] };
+  const page = review({ 'givre-light': { name: '</script><script>alert(1)</script>' } }, {}, bundle, { bg: '#ffffff', text: '#000000' }, legends);
   const [, json] = page.match(/<script type="application\/json" id="data">(.*?)<\/script>/s);
-  assert.deepEqual(JSON.parse(json), { styles: { 'givre-light': { name: '</script><script>alert(1)</script>' } }, features: {}, bbox: [0, 0, 1, 1], attribution: '<b>' });
+  assert.deepEqual(JSON.parse(json), { styles: { 'givre-light': { name: '</script><script>alert(1)</script>' } }, features: {}, bbox: [0, 0, 1, 1], attribution: '<b>', legends });
   assert.doesNotMatch(json, /</);
 });

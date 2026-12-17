@@ -1,7 +1,8 @@
 // The map style (style.mjs) in its four palettes: valid for MapLibre, coloured with the tokens of
-// design/dist/ only, a run coloured and marked by its difficulty in the convention of its resort,
-// a known hard difficulty never like an unknown one, anything else neutral, lifts thin and never
-// in the colour of a run, and the whole readable on the background of the map.
+// design/dist/ only, a run coloured by its difficulty in the convention of its resort, its
+// pictogram in the legend and in a hidden layer that an option of the apps shows, a known hard
+// difficulty never like an unknown one, anything else neutral, lifts thin and never in the colour
+// of a run, and the whole readable on the background of the map.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -10,7 +11,7 @@ import { Color, createPropertyExpression, featureFilter, latest, validateStyleMi
 
 import { contrastRatio } from '../../design/color.mjs';
 import { features } from '../features.mjs';
-import { palettes, style } from '../style.mjs';
+import { legend, palettes, style } from '../style.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const PALETTES = palettes(read('../../design/dist/schuss-theme.css'));
@@ -106,7 +107,9 @@ test('palettes reads the four palettes of design/dist/schuss-theme.css', () => {
   assert.equal(PALETTES['poudreuse-dark'].mapBase, '#0b0a10');
   assert.equal(PALETTES['poudreuse-dark'].fontText, 'Archivo');
   assert.throws(() => palettes(':root {\n  --schuss-bg: #000000;\n}\n\n:root[data-theme="heure-rose"] {\n  --schuss-bg: #000000;\n}\n'), /heure-rose/);
-  assert.throws(() => style('givre', 'light', { ...PALETTES['givre-light'], mapBase: undefined }), /mapBase/);
+  // A token missing from a palette stops the build, which names the palette and the token.
+  assert.throws(() => style('givre', 'light', { ...PALETTES['givre-light'], mapBase: undefined }), { message: 'givre light: no token mapBase in design/dist' });
+  assert.throws(() => legend('dark', { ...PALETTES['poudreuse-dark'], text2: undefined }, 'europe'), { message: 'dark legend: no token text2 in design/dist' });
 });
 
 test('each style is valid for the style spec of MapLibre', () => {
@@ -134,7 +137,7 @@ test('a style draws the features of the resort on its background, with empty slo
       'lifts',
       'stations',
       'pois',
-      'run-pictograms',
+      'runs-difficulty',
       'run-labels',
       'lift-labels',
       'poi-labels',
@@ -142,10 +145,10 @@ test('a style draws the features of the resort on its background, with empty slo
     assert.equal(layer(s, 'background').paint['background-color'], palette.mapBase, name);
     for (const slot of ['slot-relief', 'slot-basemap']) assert.deepEqual(layer(s, slot), { id: slot, type: 'background', layout: { visibility: 'none' } });
     // A name along the middle of its line, away from the stations where names and places crowd;
-    // the pictograms all along it, upright.
+    // the pictograms, when shown, all along it, upright.
     for (const id of ['run-labels', 'lift-labels']) assert.equal(layer(s, id).layout['symbol-placement'], 'line-center', id);
-    assert.equal(layer(s, 'run-pictograms').layout['symbol-placement'], 'line');
-    assert.equal(layer(s, 'run-pictograms').layout['icon-rotation-alignment'], 'viewport');
+    assert.equal(layer(s, 'runs-difficulty').layout['symbol-placement'], 'line');
+    assert.equal(layer(s, 'runs-difficulty').layout['icon-rotation-alignment'], 'viewport');
     assert.equal(value(layer(s, 'run-labels'), 'text-field', { name: 'La Combe', ref: '7' }).toString(), 'La Combe');
     assert.equal(value(layer(s, 'run-labels'), 'text-field', { name: null, ref: '7' }).toString(), '7');
     assert.equal(value(layer(s, 'lift-labels'), 'text-field', { name: 'Télésiège du Bois', ref: 'B' }).toString(), 'Télésiège du Bois');
@@ -212,12 +215,12 @@ test('a run takes the colour, the casing and the pictogram of its difficulty in 
         const run = downhill({ convention, difficulty, name: 'La Combe' });
         const at = `${name}, ${convention}, ${difficulty}`;
         assert.equal(line(s, run).id, DASHED.includes(pictogram) ? 'runs-dashed' : 'runs', at);
-        assert.ok(passes(layer(s, 'run-pictograms'), run), at);
+        assert.ok(passes(layer(s, 'runs-difficulty'), run), at);
         assert.equal(value(line(s, run), 'line-color', run), palette[colour], at);
         assert.equal(value(layer(s, 'run-casings'), 'line-color', run), palette[casing], at);
-        assert.equal(value(layer(s, 'run-pictograms'), 'icon-image', run), pictogram, at);
-        assert.equal(value(layer(s, 'run-pictograms'), 'icon-color', run), palette[colour], at);
-        assert.equal(value(layer(s, 'run-pictograms'), 'icon-halo-color', run), palette[casing], at);
+        assert.equal(value(layer(s, 'runs-difficulty'), 'icon-image', run), pictogram, at);
+        assert.equal(value(layer(s, 'runs-difficulty'), 'icon-color', run), palette[colour], at);
+        assert.equal(value(layer(s, 'runs-difficulty'), 'icon-halo-color', run), palette[casing], at);
       }
     }
   }
@@ -238,7 +241,7 @@ test('a known hard difficulty never looks like an unknown one', () => {
         assert.notDeepEqual(look(s, run), unknown, at);
         assert.notEqual(line(s, run).id, 'runs-unrated', at);
         assert.equal(value(line(s, run), 'line-color', run), palette.runBlack, at);
-        assert.ok(passes(layer(s, 'run-pictograms'), run), at);
+        assert.ok(passes(layer(s, 'runs-difficulty'), run), at);
       }
     }
   }
@@ -256,10 +259,10 @@ test('in the dark palettes, the pictogram of a black run stays black, outlined w
         const run = downhill({ convention, difficulty });
         const at = `${name}, ${convention}, ${difficulty}`;
         const black = colour === 'runBlack';
-        assert.equal(value(layer(s, 'run-pictograms'), 'icon-halo-width', run), black ? 2 : 1, at);
+        assert.equal(value(layer(s, 'runs-difficulty'), 'icon-halo-width', run), black ? 2 : 1, at);
         if (black) {
-          assert.equal(value(layer(s, 'run-pictograms'), 'icon-color', run), palette.runBlack, at);
-          assert.equal(value(layer(s, 'run-pictograms'), 'icon-halo-color', run), palette.runCasingBlack, at);
+          assert.equal(value(layer(s, 'runs-difficulty'), 'icon-color', run), palette.runBlack, at);
+          assert.equal(value(layer(s, 'runs-difficulty'), 'icon-halo-color', run), palette.runCasingBlack, at);
         }
       }
     }
@@ -269,7 +272,94 @@ test('in the dark palettes, the pictogram of a black run stays black, outlined w
 test('in the light palettes, every pictogram keeps its outline of 1 px', () => {
   const light = STYLES.filter((found) => found.name.endsWith('-light'));
   assert.equal(light.length, 2);
-  for (const { name, style: s } of light) assert.equal(layer(s, 'run-pictograms').paint['icon-halo-width'], 1, name);
+  for (const { name, style: s } of light) assert.equal(layer(s, 'runs-difficulty').paint['icon-halo-width'], 1, name);
+});
+
+// The choice of the user, on 16 December 2026: on the map, the colour of a run gives its
+// difficulty, and its pictogram goes to the legend. An option of the apps, off by default, shows
+// the pictograms on the map, for those who do not tell the colours apart: it shows the layer
+// runs-difficulty (decision 0016). With the option off, no pictogram is drawn that the map does
+// not need: those of the places, the one cue of what a place is, and, with the sprite of J1, those
+// of the types of lifts, so that a skier sees at once what a lift is.
+test('with the option off, the map draws no pictogram but those of the places and of the types of lifts', () => {
+  // The keys of `l` that draw an image: its icon, its patterns.
+  const imageKeys = (l) => [...Object.keys(l.layout ?? {}), ...Object.keys(l.paint ?? {})].filter((key) => key === 'icon-image' || key.endsWith('-pattern'));
+  // For each source, the features to try, and the images a visible layer may draw for them.
+  const runs = [...CONVENTIONS, 'mars'].flatMap((convention) => [...DIFFICULTIES, 'Easy'].map((difficulty) => downhill({ convention, difficulty })));
+  const kinds = (of) => SCHEMA[of].properties.kind.enum;
+  const ALLOWED = {
+    runs: [runs, []],
+    lifts: [kinds('lift').map((kind) => ({ kind, name: 'Télésiège du Bois' })), kinds('lift').map((kind) => `lift-${kind}`)],
+    stations: [[{ id: 'n-1', name: null }], []],
+    pois: [kinds('poi').map((kind) => ({ kind, name: 'Le Comptoir des Louves' })), kinds('poi').map((kind) => `poi-${kind}`)],
+  };
+  for (const { name, style: s } of STYLES) {
+    const visible = s.layers.filter((l) => l.layout?.visibility !== 'none' && imageKeys(l).length > 0);
+    assert.ok(visible.some((l) => l.id === 'poi-labels'), name);
+    for (const l of visible) {
+      const [features, images] = ALLOWED[l.source] ?? assert.fail(`${name}: ${l.id} draws images from ${l.source}`);
+      for (const key of imageKeys(l)) {
+        for (const properties of features) {
+          const image = value(l, key, properties);
+          assert.ok(images.includes(image), `${name}: ${l.id} draws ${image} for ${JSON.stringify(properties)}`);
+        }
+      }
+    }
+  }
+});
+
+test('the pictograms of the difficulties wait in the layer runs-difficulty, hidden until an app shows it', () => {
+  for (const { name, style: s } of STYLES) {
+    const l = layer(s, 'runs-difficulty');
+    assert.equal(l.layout.visibility, 'none', name);
+    // Shown, it draws the pictogram of every rated run, and of no other.
+    for (const run of ALL_RATED) assert.ok(passes(l, run) && String(value(l, 'icon-image', run)).startsWith('difficulty-'), `${name}: ${JSON.stringify(run)}`);
+    for (const run of UNRATED) assert.ok(!passes(l, run), `${name}: ${JSON.stringify(run)}`);
+    // Only the slots and this layer start hidden.
+    assert.deepEqual(s.layers.filter((found) => found.layout?.visibility === 'none').map((found) => found.id), ['slot-relief', 'slot-basemap', 'runs-difficulty'], name);
+  }
+});
+
+test('the legend gives each difficulty of a convention as the map draws it, from the easiest, then the unknown one', () => {
+  for (const { name, palette, style: s } of STYLES) {
+    const scheme = name.split('-')[1];
+    for (const convention of CONVENTIONS) {
+      const entries = legend(scheme, palette, convention);
+      const at = `${name}, ${convention}`;
+      // Every rated difficulty once, in the order of the bundle, easiest first.
+      assert.deepEqual(entries.flatMap((entry) => entry.difficulties), DIFFICULTIES.filter((difficulty) => Object.hasOwn(RATED[convention], difficulty)), at);
+      for (const entry of entries.slice(0, -1)) {
+        for (const difficulty of entry.difficulties) {
+          const run = downhill({ convention, difficulty });
+          const pictograms = layer(s, 'runs-difficulty');
+          assert.deepEqual(
+            [entry.pictogram, entry.colour, entry.casing, entry.outline, entry.dashed],
+            [value(pictograms, 'icon-image', run), value(line(s, run), 'line-color', run), value(layer(s, 'run-casings'), 'line-color', run), value(pictograms, 'icon-halo-width', run), line(s, run).id === 'runs-dashed'],
+            `${at}, ${difficulty}`,
+          );
+        }
+      }
+      // A rating once: North America and Japan give novice and easy one green.
+      assert.equal(new Set(entries.map((entry) => entry.rating)).size, entries.length, at);
+      const unknown = downhill({ convention, difficulty: null });
+      assert.deepEqual(entries.at(-1), {
+        rating: null,
+        difficulties: [],
+        pictogram: null,
+        colour: value(line(s, unknown), 'line-color', unknown),
+        casing: value(layer(s, 'run-casings'), 'line-color', unknown),
+        outline: 1,
+        dashed: true,
+      }, at);
+    }
+  }
+});
+
+test('the legend of a convention the style does not know is the unknown difficulty alone, as the map draws its runs', () => {
+  for (const { name, palette } of STYLES) {
+    const [unknown] = legend(name.split('-')[1], palette, 'europe').slice(-1);
+    for (const convention of ['mars', 'constructor', '__proto__', null, undefined]) assert.deepEqual(legend(name.split('-')[1], palette, convention), [unknown], `${name}, ${convention}`);
+  }
 });
 
 test('a run of no difficulty known in its convention is neutral, never in the colour of a run', () => {
@@ -277,27 +367,27 @@ test('a run of no difficulty known in its convention is neutral, never in the co
     const reserved = RUN_COLOURS.map((key) => palette[key]);
     for (const run of UNRATED) {
       const at = `${name}, ${JSON.stringify(run)}`;
-      assert.deepEqual([...RUN_LINES, 'run-pictograms'].map((id) => passes(layer(s, id), run)), [false, false, true, false], at);
+      assert.deepEqual([...RUN_LINES, 'runs-difficulty'].map((id) => passes(layer(s, id), run)), [false, false, true, false], at);
       for (const l of s.layers.filter((found) => found.source === 'runs' && passes(found, run))) {
         for (const key of colourKeys(l)) assert.ok(!reserved.includes(value(l, key, run)), `${at}: ${l.id} ${key}`);
       }
       // Past their filters too, the layers of rated runs give it no colour of a run.
       for (const id of ['runs', 'runs-dashed']) assert.equal(value(layer(s, id), 'line-color', run), palette.text2, `${at}: ${id}`);
-      assert.equal(value(layer(s, 'run-pictograms'), 'icon-color', run), palette.text2, at);
-      assert.equal(value(layer(s, 'run-pictograms'), 'icon-image', run), null, at);
+      assert.equal(value(layer(s, 'runs-difficulty'), 'icon-color', run), palette.text2, at);
+      assert.equal(value(layer(s, 'runs-difficulty'), 'icon-image', run), null, at);
     }
     assert.equal(layer(s, 'runs-unrated').paint['line-color'], palette.text2, name);
   }
 });
 
-test('the difficulty reads without colour: one pictogram for each difficulty of a run, a dashed line without one', () => {
+test('the pictograms tell every difficulty apart without colour: one for each difficulty of a run, a dashed line without one', () => {
   for (const { name, palette, style: s } of STYLES) {
     const pictograms = new Map();
     for (const convention of [...CONVENTIONS, 'mars']) {
       for (const difficulty of DIFFICULTIES) {
         const run = downhill({ convention, difficulty });
         const colour = value(line(s, run), 'line-color', run);
-        const pictogram = passes(layer(s, 'run-pictograms'), run) ? value(layer(s, 'run-pictograms'), 'icon-image', run) : null;
+        const pictogram = passes(layer(s, 'runs-difficulty'), run) ? value(layer(s, 'runs-difficulty'), 'icon-image', run) : null;
         assert.equal(pictogram !== null, RUN_COLOURS.some((key) => palette[key] === colour), `${name}, ${convention}, ${difficulty}`);
         if (pictogram !== null) pictograms.set(pictogram, [...(pictograms.get(pictogram) ?? []), colour]);
       }
@@ -346,7 +436,7 @@ test('every pictogram of a difficulty, or its outline of 2 px, stands out from t
   // 2 px at least: 1 px does not carry its shape.
   for (const { name, style: s } of STYLES) {
     const background = layer(s, 'background').paint['background-color'];
-    const l = layer(s, 'run-pictograms');
+    const l = layer(s, 'runs-difficulty');
     for (const run of ALL_RATED) {
       const stands = (key) => contrastRatio(value(l, key, run), background) >= 3;
       assert.ok(stands('icon-color') || (value(l, 'icon-halo-width', run) >= 2 && stands('icon-halo-color')), `${name}: ${JSON.stringify(run)}`);
@@ -410,7 +500,7 @@ test('a run sits on a wider casing, a dash has its gap, a symbol its halo, a sta
       const [dash, gap] = layer(s, id).paint['line-dasharray'];
       assert.ok(dash > 0 && gap > 0, `${name}: ${id}`);
     }
-    for (const run of ALL_RATED) assert.ok(value(layer(s, 'run-pictograms'), 'icon-halo-width', run) >= 1, `${name}: ${JSON.stringify(run)}`);
+    for (const run of ALL_RATED) assert.ok(value(layer(s, 'runs-difficulty'), 'icon-halo-width', run) >= 1, `${name}: ${JSON.stringify(run)}`);
     // The identity asks for large texts; its type scale comes with wave 1: 13 px until then.
     for (const id of LABELLED) {
       assert.ok(value(layer(s, id), 'text-halo-width') >= 1, `${name}: ${id}`);

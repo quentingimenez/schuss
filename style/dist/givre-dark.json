@@ -721,7 +721,7 @@
       }
     },
     {
-      "id": "run-pictograms",
+      "id": "runs-difficulty",
       "type": "symbol",
       "source": "runs",
       "filter": [
@@ -819,6 +819,7 @@
         ]
       ],
       "layout": {
+        "visibility": "none",
         "symbol-placement": "line",
         "symbol-spacing": 180,
         "icon-image": [
