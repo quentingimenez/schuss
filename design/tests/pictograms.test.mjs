@@ -123,6 +123,9 @@ test('the levels read without colour: a circle, a square, a triangle, a diamond,
       assert.equal((right - left).toFixed(2), (bottom - top).toFixed(2), look);
     }
   }
+  // A level is its shapes and nothing else, in light and in dark.
+  const root = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">\n</svg>\n';
+  for (const look of RUNS) for (const scheme of ['light', 'dark']) assert.equal(run(look, scheme).replace(/<(?:circle|rect|polygon|path)\b[^>]*\/>\n/g, ''), root, `${look} ${scheme}`);
 });
 
 test('in dark, a level keeps the silhouette of light: the casing of a black run is inside its edge', async () => {
@@ -147,17 +150,16 @@ test('each level takes the run colours of its scheme; in dark, a black run has i
     // The bang of the extreme is in the black of light, and in the casing in dark.
     const bang = scheme === 'dark' ? own('casingBlack') : own('black');
     assert.deepEqual(paints('extreme'), [...black, ...black, [bang, undefined], [bang, undefined]], `extreme ${scheme}`);
-    if (scheme === 'dark') {
-      for (const look of ['black', 'double_black', 'extreme']) {
-        const diamonds = shapes(run(look, scheme)).filter(({ tag }) => tag === 'polygon');
-        for (let index = 0; index < diamonds.length; index += 2) {
-          const top = (shape) => Number(shape.points.split(' ')[0].split(',')[1]);
-          assert.equal((top(diamonds[index + 1]) - top(diamonds[index])).toFixed(2), (2 * Math.SQRT2).toFixed(2), look);
-        }
-      }
+    const top = (shape) => Number(shape.points.split(' ')[0].split(',')[1]);
+    for (const look of scheme === 'dark' ? ['black', 'double_black', 'extreme'] : []) {
+      const diamonds = shapes(run(look, scheme)).filter(({ tag }) => tag === 'polygon');
+      for (let index = 0; index < diamonds.length; index += 2) assert.equal((top(diamonds[index + 1]) - top(diamonds[index])).toFixed(2), (2 * Math.SQRT2).toFixed(2), look);
     }
-    // The freeride: its yellow, with an outline and a track in the black of the scheme.
+    // The freeride: its yellow, with an outline and a track in the black of the scheme, 2 units
+    // wide, the outline joined round and the track ended round, as on the sheet.
     assert.deepEqual(paints('freeride'), [[own('freeride'), own('black')], ['none', own('black')]], `freeride ${scheme}`);
+    const strokes = shapes(run('freeride', scheme)).map((shape) => [shape['stroke-width'], shape['stroke-linejoin'], shape['stroke-linecap']]);
+    assert.deepEqual(strokes, [['2', 'round', undefined], ['2', undefined, 'round']], `freeride ${scheme}`);
   }
 });
 
