@@ -190,8 +190,8 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
     ([décision 0011](decisions/0011-couloir-web.md)) ; Bombadil, en avertissement, à la
     vague 1 ;
   - android (`android.yml`, `android-emulator.yml`) : la tâche `verify` de Gradle (ktlint,
-    Android Lint, tests JVM, captures de Paparazzi, build debug, contrôle des versions corrigées
-    des outils du build), puis
+    Android Lint, tests JVM, captures de Paparazzi, build debug et ses ABI, tests instrumentés
+    compilés, contrôle des versions corrigées des outils du build), puis
     ([décision 0013](decisions/0013-couloir-android.md)) :
     - OSV-Scanner (épinglé par SHA-256) sur les lockfiles ;
     - sur une PR, Pitest sur les lignes changées d'`android/core` et d'`android/strings`, à tuer

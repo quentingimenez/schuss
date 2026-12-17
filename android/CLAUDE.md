@@ -9,10 +9,13 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
 Un build Gradle en Kotlin DSL. Les versions exactes sont dans `gradle/libs.versions.toml`. Le
 wrapper est vérifié par sa somme, et chaque dépendance est verrouillée (`*.lockfile`) et vérifiée
 (`gradle/verification-metadata.xml`). Il a quatre modules :
-- `core/` : la logique, en Kotlin sans Android. `appearance()` choisit la palette (Givre ou
-  Poudreuse, clair ou sombre) depuis la préférence enregistrée et le mode du système.
-- `strings/` : le générateur des ressources de textes, en Kotlin sans Android. Il fait
-  `values/strings.xml` depuis `strings/fr.json` à chaque build ; le fichier n'est jamais committé.
+- `core/` : la logique, en Kotlin sans Android. `appearance()` choisit l'apparence (Givre ou
+  Poudreuse, clair ou sombre) depuis la préférence enregistrée et le mode du système, et
+  `Palettes.of()` la palette de cette apparence.
+- `strings/` : le générateur des ressources, en Kotlin sans Android. À chaque build, il fait
+  `values/strings.xml` depuis `strings/fr.json`, et la couleur de la fenêtre
+  (`values/colors.xml` et `values-night/colors.xml`, le fond de Givre) depuis
+  `design/dist/SchussTokens.kt`. Ces fichiers ne sont jamais committés.
 - `bindings/` : les liaisons Kotlin du cœur Rust (`ffi/bindings/kotlin`, écrites par le couloir
   ffi), compilées telles quelles. Son test JVM appelle par JNA le cœur de l'hôte
   (`target/debug/libschuss_ffi.so`) : toute la chaîne, sans émulateur.
@@ -33,7 +36,9 @@ dans le rapport de fin.
   `app_name`). Aucun texte n'est écrit dans une vue, une ressource ou le manifeste. Un texte
   manque : demande-le.
 - **Les couleurs viennent seulement de `SchussTokens`**, par la `SchussPalette` du thème. Pas de
-  `Color(…)` écrite dans `app/src`, pas de couleur dans les ressources.
+  `Color(…)` écrite dans `app/src`, pas de couleur écrite dans les ressources : la seule,
+  `window_background`, que le système peint avant la première image de Compose et sous l'écran
+  de démarrage, est générée depuis `SchussTokens.kt`.
 - **La logique va dans `core/`, sans Android.** C'est un module JVM, donc le compilateur refuse
   un import d'Android. Ce qui vient du système (mode sombre, préférences) arrive en paramètre.
   Les vues appellent `core/` et dessinent.
@@ -47,9 +52,10 @@ dans le rapport de fin.
   `settings.gradle.kts`, avec ses alertes en commentaire. La tâche `checkPatchedVersions`, dans
   `verify`, échoue quand une de ces versions ne monte plus rien : retire-la alors. Si une version
   corrigée casse un outil, arrête-toi et demande.
-- **Pitest mute les lignes changées de `core/` et `strings/`**, avec les mutateurs `STRONGER` et
-  `NON_VOID_METHOD_CALLS`. Chaque mutant manqué est tué par un test, ou justifié juste au-dessus
-  de sa ligne par `// Pitest disable next-line <Mutateur>: <catégorie et risque résiduel>`
+- **Pitest mute les lignes changées de `core/` et `strings/`**, avec les mutateurs `STRONGER`,
+  `REMOVE_SWITCH` et `NON_VOID_METHOD_CALLS`. Chaque mutant manqué est tué par un test, ou
+  justifié juste au-dessus de sa ligne par
+  `// Pitest disable next-line <Mutateur>: <catégorie et risque résiduel>`
   ([vérification](../docs/verification.md#mutants-justifiés)). Rien d'autre ne l'écarte :
   `cargo xtask pitest` refuse `excludedMethods`, `excludedClasses`, `avoidCallsTo`, un autre
   `targetClasses` ou d'autres mutateurs, et `@Generated`, `@DoNotMutate` ou `@CoverageIgnore`.
@@ -82,8 +88,8 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
   `projet run --copy <id> 'git add -N . && cargo xtask verify --mutants'`.
 
 `verify` rejoue `.github/workflows/android.yml` : `android` (la tâche `verify` de Gradle : ktlint,
-Android Lint avec les avertissements en erreurs, les tests JVM, Paparazzi, le build debug et
-`checkPatchedVersions`),
+Android Lint avec les avertissements en erreurs, les tests JVM, Paparazzi, le build debug,
+`checkDebugApk`, les tests instrumentés compilés et `checkPatchedVersions`),
 `android-audit` (OSV-Scanner sur les lockfiles), et avec `--mutants`, `android-mutation`.
 
 ## Ce qui ne tourne que dans la CI
@@ -101,6 +107,9 @@ Framework. Lis ses journaux avec `gh`. Sous Windows, l'utilisateur peut aussi la
   jamais recopié.
 - `bindings/` : JUnit Jupiter, sur le cœur de l'hôte. La version attendue se lit dans le
   `Cargo.toml` de la racine.
-- `app/src/test` : JUnit 4, avec la palette de chaque apparence et les captures de Paparazzi
-  (`src/test/snapshots/`), en clair et en sombre.
-- `app/src/androidTest` : sur l'émulateur, dans la CI seulement.
+- `app/src/test` : JUnit 4, avec la palette de chaque apparence, le manifeste fusionné et les
+  règles de sauvegarde (rien ne quitte le téléphone), la couleur de la fenêtre, et les captures
+  de Paparazzi (`src/test/snapshots/`) des quatre palettes.
+- `app/src/androidTest` : sur l'émulateur, dans la CI seulement. `verify` les compile. La
+  version attendue à l'écran vient du `Cargo.toml` de la racine, par l'argument `coreVersion`
+  que le build donne au runner.

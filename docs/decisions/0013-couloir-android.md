@@ -87,7 +87,16 @@ fixent `ANDROID_NDK_HOME` et `ANDROID_NDK_ROOT` au NDK qu'ils installent (`ci_pi
 
 **Rien ne quitte le téléphone.** `allowBackup="false"` jusqu'à Android 11, et des règles
 d'extraction qui excluent tout, de la sauvegarde dans le cloud comme du transfert vers un nouveau
-téléphone, à partir d'Android 12. Les traces viendront ; la règle est posée dès maintenant.
+téléphone, à partir d'Android 12, le stockage protégé par l'appareil (`device_root`,
+`device_file`, `device_database`, `device_sharedpref`) compris. Les traces viendront ; la règle
+est posée dès maintenant, et testée : un test JVM lit le manifeste fusionné et les règles,
+domaine par domaine, et un test instrumenté vérifie que le système n'a pas le drapeau
+`FLAG_ALLOW_BACKUP`.
+
+**La fenêtre a déjà les couleurs de Givre.** Avant la première image de Compose, et sous
+l'écran de démarrage à partir d'Android 12, le système peint la fenêtre. Son fond est
+`window_background`, que `strings` écrit à chaque build depuis `design/dist/SchussTokens.kt` (le
+`bg` de Givre, clair et sombre), jamais le fond Material du système.
 
 **Les étapes, dans `verify` et `android.yml`.**
 - `android` : la tâche `verify` de Gradle, c'est-à-dire :
@@ -96,21 +105,27 @@ téléphone, à partir d'Android 12. Les traces viendront ; la règle est posée
     demandent au réseau la dernière version d'une dépendance : une version change par décision,
     et OSV-Scanner lit les alertes ;
   - les tests JVM de `core`, `strings` et `bindings` (JUnit Jupiter, kotest-property) ;
-  - les tests JVM de l'app (JUnit 4), dont les captures de Paparazzi en clair et en sombre ;
-  - le build debug, avec son `.so` ;
+  - les tests JVM de l'app (JUnit 4), dont les captures de Paparazzi des quatre palettes ;
+  - le build debug, avec son `.so`, et `checkDebugApk` : l'APK a `libschuss_ffi.so` et
+    `libjnidispatch.so` pour arm64-v8a et x86_64, non compressées, et `zipalign -c -P 16` le
+    trouve aligné sur des pages de 16 Ko ;
+  - les tests instrumentés compilés (`assembleDebugAndroidTest`), sans émulateur ;
   - `checkPatchedVersions`.
 - `android-audit` : OSV-Scanner sur les lockfiles de Gradle.
 - `android-mutation` (`--mutants`, et sur une PR) : `cargo xtask pitest`, Pitest sur les lignes
   changées de `core` et `strings` depuis la base du diff, à tuer ou justifier. Ses mutateurs sont
-  `STRONGER` (les défauts, plus le retrait de chaque condition et la mutation d'un `when`) et
+  `STRONGER` (les défauts, plus le retrait de chaque condition et la mutation d'un `when`),
+  `REMOVE_SWITCH` (le retrait de chaque cas d'un `when` sur une valeur, tour à tour) et
   `NON_VOID_METHOD_CALLS` (le retrait d'un appel dont le résultat sert) : avec les seuls défauts,
-  l'échappement des textes (un `when` sur le caractère) n'avait aucun mutant. Kotlin écrit une
-  fonction `inline` de la bibliothèque standard (`require`, `firstOrNull`…) à des numéros de
-  ligne après la fin du fichier : un mutant d'un fichier changé à une telle ligne est jugé comme
-  s'il était sur une ligne changée. La logique de ces modules s'écrit quand même avec des `if` et
-  des boucles, dont les mutants se relient à leur ligne. Un fichier changé sans aucun mutant
-  échoue, et un mutant se justifie à côté de sa ligne
-  ([vérification](../verification.md#mutants-justifiés)) : le build ne peut rien exclure. Les
+  l'échappement des textes (un `when` sur le caractère) n'avait qu'un mutant, sur le `%`. Pitest
+  n'a pas de mutateur pour une chaîne écrite : un cas du `when` se teste par son retrait, et ses
+  mutants portent le numéro de la ligne du `when`. Kotlin écrit une fonction `inline` de la
+  bibliothèque standard (`require`, `firstOrNull`…) à des numéros de ligne après la fin du
+  fichier : un mutant d'un fichier changé à une telle ligne est jugé comme s'il était sur une
+  ligne changée. La logique de ces modules s'écrit quand même avec des `if` et des boucles, dont
+  les mutants se relient à leur ligne. Un fichier changé sans aucun mutant échoue, et un mutant
+  se justifie à côté de sa ligne ([vérification](../verification.md#mutants-justifiés)) : le
+  build ne peut rien exclure. Les
   assertions de nullité que Kotlin ajoute pour les appelants Java sont coupées
   (`-Xno-param-assertions` et ses deux voisines) : elles ne feraient que des mutants qu'aucun
   test Kotlin ne voit.
