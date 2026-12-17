@@ -20,13 +20,19 @@ pub(crate) struct Bundle {
     pub(crate) summary: ResortSummary,
     /// The id and the position of each node.
     pub(crate) nodes: Vec<(String, Position)>,
-    /// The id, the kind and the segments of each run.
-    pub(crate) runs: Vec<(String, String, Vec<Edge>)>,
+    pub(crate) runs: Vec<Run>,
     /// The id of each lift, with its ends and its line, and whether it allows descent.
     pub(crate) lifts: Vec<(String, Edge, bool)>,
     pub(crate) pois: Vec<Poi>,
     /// `min_zoom` and `max_zoom` of the tiles, if any.
     pub(crate) zooms: Option<(f64, f64)>,
+}
+
+/// A run: its id, its kind as the bundle writes it (`downhill`, `nordic`…) and its segments.
+pub(crate) struct Run {
+    pub(crate) id: String,
+    pub(crate) kind: String,
+    pub(crate) segments: Vec<Edge>,
 }
 
 /// A segment of a run, or a lift: from the node `from` to the node `to`, along `line`.
@@ -350,7 +356,7 @@ fn node(value: &Value) -> Result<(String, Position), String> {
     Ok((node.get("id", id)?, position))
 }
 
-fn run(value: &Value) -> Result<(String, String, Vec<Edge>), String> {
+fn run(value: &Value) -> Result<Run, String> {
     let run = Object::new(
         value,
         &["id", "name", "ref", "kind", "difficulty", "segments"],
@@ -361,7 +367,11 @@ fn run(value: &Value) -> Result<(String, String, Vec<Edge>), String> {
     run.get("difficulty", |v| nullable(v, |v| one_of(v, &DIFFICULTIES)))?;
     let segment = |v| edge(&Object::new(v, &["from", "to", "line"])?);
     let segments = run.get("segments", |v| list(v, 1, segment))?;
-    Ok((run.get("id", id)?, kind, segments))
+    Ok(Run {
+        id: run.get("id", id)?,
+        kind,
+        segments,
+    })
 }
 
 /// The ends and the line of a segment or a lift.

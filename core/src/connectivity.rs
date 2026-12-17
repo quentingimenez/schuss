@@ -47,11 +47,11 @@ pub(crate) fn connectivity(bundle: &Bundle) -> Connectivity {
     let runs: Vec<_> = bundle
         .runs
         .iter()
-        .filter(|(_, kind, _)| in_graph(kind))
+        .filter(|run| in_graph(&run.kind))
         .collect();
     // The graph: the nodes that each node leads to, by a segment or a lift.
     let mut arcs = vec![Vec::new(); nodes.len()];
-    for segment in runs.iter().flat_map(|(_, _, segments)| segments) {
+    for segment in runs.iter().flat_map(|run| &run.segments) {
         let (from, to) = ends(segment);
         arcs[from].push(to);
     }
@@ -78,8 +78,8 @@ pub(crate) fn connectivity(bundle: &Bundle) -> Connectivity {
     let connected = |segment: &Edge| within(segment).is_some_and(|area| areas.contains(&area));
     let unconnected_runs = sorted(
         runs.iter()
-            .filter(|(_, _, segments)| !segments.iter().all(connected))
-            .map(|(id, _, _)| id),
+            .filter(|run| !run.segments.iter().all(connected))
+            .map(|run| &run.id),
     );
     let unconnected_lifts = sorted(
         bundle
