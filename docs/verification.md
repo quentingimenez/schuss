@@ -318,7 +318,25 @@ Un couloir justifie ses mutants à côté de son code, jamais ici
 ([décision 0006](decisions/0006-ouverture-des-couloirs.md)) : un commentaire donne la catégorie
 et le risque résiduel, juste au-dessus de ce qui écarte le mutant dans l'outil
 (`#[mutants::skip]` en Rust, `// Stryker disable next-line` en TypeScript, `// muter:disable` en
-Swift, une exclusion de Pitest dans le Gradle du couloir).
+Swift, `// Pitest disable next-line` en Kotlin).
+
+En Kotlin, la seule forme admise est `// Pitest disable next-line <Mutateur>: <raison>`, seule sur
+sa ligne, juste au-dessus de la ligne de code du mutant. Le mutateur est la fin de son nom dans
+le rapport de Pitest (`NegateConditionalsMutator`, `RemoveConditionalMutator_EQUAL_ELSE`…) et la
+raison contient au moins une lettre. `cargo xtask pitest` lit ces commentaires dans chaque fichier
+changé : il ne laisse passer que le mutant non détecté de ce mutateur sur cette ligne, et échoue
+sur une directive qu'il ne sait pas lire et sur une qui ne couvre plus aucun mutant survivant. Il
+ferme aussi les autres portes de Pitest, avant de lancer Gradle :
+- un `build.gradle.kts` d'`android/` n'a ni `excludedMethods`, ni `excludedClasses`, ni
+  `avoidCallsTo` ; Pitest ne s'y configure que dans le bloc `pitest { }` de `core` et de
+  `strings`, avec des réglages qui ne cachent rien, `targetClasses` et `mutators` tels que le
+  couloir les a fixés ;
+- aucune source de `core` ou de `strings` ne porte `@Generated`, `@DoNotMutate` ou
+  `@CoverageIgnore`, que Pitest ne mute pas.
+
+Il échoue enfin sur un fichier changé qui n'a aucun mutant, hors de portée de Pitest, et juge
+aussi les mutants que Kotlin numérote après la dernière ligne d'un fichier changé (le code qu'il
+recopie des fonctions `inline`).
 
 En JavaScript et en TypeScript, la seule forme admise est `// Stryker disable next-line
 <Mutateur>: <raison>`, seule sur sa ligne, chaque mutateur un de ceux de Stryker (pas `all`, en

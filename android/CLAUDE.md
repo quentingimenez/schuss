@@ -47,9 +47,13 @@ dans le rapport de fin.
   `settings.gradle.kts`, avec ses alertes en commentaire. La tâche `checkPatchedVersions`, dans
   `verify`, échoue quand une de ces versions ne monte plus rien : retire-la alors. Si une version
   corrigée casse un outil, arrête-toi et demande.
-- **Pitest mute les lignes changées de `core/` et `strings/`.** Chaque mutant manqué est tué par
-  un test, ou justifié à côté du code (catégorie et risque résiduel), puis exclu dans le
-  `build.gradle.kts` de son module (`excludedMethods`). Aucun ne l'est aujourd'hui.
+- **Pitest mute les lignes changées de `core/` et `strings/`**, avec les mutateurs `STRONGER` et
+  `NON_VOID_METHOD_CALLS`. Chaque mutant manqué est tué par un test, ou justifié juste au-dessus
+  de sa ligne par `// Pitest disable next-line <Mutateur>: <catégorie et risque résiduel>`
+  ([vérification](../docs/verification.md#mutants-justifiés)). Rien d'autre ne l'écarte :
+  `cargo xtask pitest` refuse `excludedMethods`, `excludedClasses`, `avoidCallsTo`, un autre
+  `targetClasses` ou d'autres mutateurs, et `@Generated`, `@DoNotMutate` ou `@CoverageIgnore`.
+  Aucun mutant n'est justifié aujourd'hui.
 - **Un build debug seulement**, sans clé de signature.
 - **Rien n'est écrit dans le home de l'espace**, sauf dans `~/.gradle`. JNA écrit dans
   `bindings/build/`.

@@ -98,12 +98,19 @@ téléphone, à partir d'Android 12. Les traces viendront ; la règle est posée
   - `checkPatchedVersions`.
 - `android-audit` : OSV-Scanner sur les lockfiles de Gradle.
 - `android-mutation` (`--mutants`, et sur une PR) : `cargo xtask pitest`, Pitest sur les lignes
-  changées de `core` et `strings` depuis la base du diff, à tuer ou justifier. Kotlin écrit une
+  changées de `core` et `strings` depuis la base du diff, à tuer ou justifier. Ses mutateurs sont
+  `STRONGER` (les défauts, plus le retrait de chaque condition et la mutation d'un `when`) et
+  `NON_VOID_METHOD_CALLS` (le retrait d'un appel dont le résultat sert) : avec les seuls défauts,
+  l'échappement des textes (un `when` sur le caractère) n'avait aucun mutant. Kotlin écrit une
   fonction `inline` de la bibliothèque standard (`require`, `firstOrNull`…) à des numéros de
-  ligne factices, que Pitest ne relie à aucune ligne changée. La logique de ces modules s'écrit
-  donc avec des `if` et des boucles. Les assertions de nullité que Kotlin ajoute pour les
-  appelants Java sont coupées (`-Xno-param-assertions` et ses deux voisines) : elles ne feraient
-  que des mutants qu'aucun test Kotlin ne voit.
+  ligne après la fin du fichier : un mutant d'un fichier changé à une telle ligne est jugé comme
+  s'il était sur une ligne changée. La logique de ces modules s'écrit quand même avec des `if` et
+  des boucles, dont les mutants se relient à leur ligne. Un fichier changé sans aucun mutant
+  échoue, et un mutant se justifie à côté de sa ligne
+  ([vérification](../verification.md#mutants-justifiés)) : le build ne peut rien exclure. Les
+  assertions de nullité que Kotlin ajoute pour les appelants Java sont coupées
+  (`-Xno-param-assertions` et ses deux voisines) : elles ne feraient que des mutants qu'aucun
+  test Kotlin ne voit.
 
 **L'émulateur, dans la CI seulement.** L'espace Coder n'a pas KVM. `android-emulator.yml` lance
 les tests instrumentés sur l'API 26 et l'API 37.0, en clair puis en sombre : la coquille, ses

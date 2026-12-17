@@ -8,10 +8,16 @@
 //! changed, it runs nothing and says so. A changed file sits where its package says, under
 //! `src/main/kotlin/`: a mutant names its class and its file, not its path.
 //!
+//! Kotlin numbers the code it inlines (`require`, `takeIf`, `?.let`…) past the last line of the
+//! file: such a mutant of a changed file is judged too. A changed file that gets no mutant at all
+//! fails, as it is out of Pitest's reach. A mutant no test can detect is justified next to its
+//! line, for its mutator ([`DIRECTIVE`], read by [`justifications`]), never in the Gradle build:
+//! before anything else, [`guard`] refuses what could hide a mutant from Pitest.
+//!
 //! `android.yml` runs it on a PR as `cargo xtask pitest` ([`CI`]); `verify --mutants` runs the
 //! same code as its stage [`NAME`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::verify::{Verdict, git_output, run_command, upstream};
@@ -35,9 +41,57 @@ pub const GRADLE: [&str; 5] = ["sh", "android/gradlew", "-p", "android", "pitest
 const DETECTED: [&str; 4] = ["KILLED", "TIMED_OUT", "MEMORY_ERROR", "RUN_ERROR"];
 const NON_VIABLE: &str = "NON_VIABLE";
 
-/// The changed lines of each file, first and last of each run, by the module it belongs to and its
-/// path under `src/main/kotlin/`.
-pub type Changes = BTreeMap<(String, String), Vec<(u32, u32)>>;
+/// The comment that justifies a mutant of the next line, alone on its line: the mutator, as the
+/// last part of its name in the reports of Pitest, a colon, and the reason (the category and the
+/// residual risk, docs/verification.md). `// Pitest disable next-line NegateConditionalsMutator:
+/// equivalent, …`. Several in a row justify mutants of the same line.
+pub const DIRECTIVE: &str = "// Pitest disable next-line ";
+
+/// The classes Pitest mutates, as the `pitest { }` block of each module of [`MODULES`] writes
+/// them: every class of the app. [`guard`] refuses any other value.
+pub const TARGET_CLASSES: &str = r#"targetClasses = setOf("io.github.quentingimenez.schuss.*")"#;
+
+/// The mutators of Pitest, as the `pitest { }` block of each module of [`MODULES`] writes them:
+/// the defaults, the removal of the conditions of an `if` or a `when`, the mutation of a `when` on
+/// a value, and the removal of the calls whose result is used. [`guard`] refuses any other value.
+pub const MUTATORS: &str = r#"mutators = setOf("STRONGER", "NON_VOID_METHOD_CALLS")"#;
+
+/// The settings a `pitest { }` block may hold: none of them hides a mutant.
+const SETTINGS: [&str; 8] = [
+    "pitestVersion",
+    "junit5PluginVersion",
+    "targetClasses",
+    "mutators",
+    "outputFormats",
+    "timestampedReports",
+    "failWhenNoMutations",
+    "threads",
+];
+
+/// What hides a mutant from Pitest in a Gradle build, anywhere in its text.
+const HIDING: [&str; 3] = ["excludedMethods", "excludedClasses", "avoidCallsTo"];
+
+/// The annotations whose code Pitest leaves alone, by their simple name.
+const IGNORED_ANNOTATIONS: [&str; 3] = ["Generated", "DoNotMutate", "CoverageIgnore"];
+
+/// The mutators a justification names, by the line of the file it covers.
+pub type Justified = BTreeMap<u32, BTreeSet<String>>;
+
+/// A changed Kotlin file: its runs of changed lines, first and last of each; its number of lines;
+/// and the mutants its text justifies.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changed {
+    /// The runs of changed lines.
+    pub runs: Vec<(u32, u32)>,
+    /// The number of lines of the file: a mutant past it comes from inlined code.
+    pub lines: u32,
+    /// The justified mutants, by line.
+    pub justified: Justified,
+}
+
+/// The changed files of [`MODULES`], by the module each belongs to and its path under
+/// `src/main/kotlin/`.
+pub type Changes = BTreeMap<(String, String), Changed>;
 
 /// A mutant of a CSV report of Pitest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +137,9 @@ pub fn report(module: &str) -> String {
 /// The stage, in the repository at `root`.
 #[must_use]
 pub fn step(root: &Path, offline: bool) -> Verdict {
+    if let Err(reason) = guard(root) {
+        return Verdict::Fail(Some(reason));
+    }
     match changes(root) {
         Ok((base, changes)) if changes.is_empty() => Verdict::Pass(Some(format!(
             "nothing to mutate: no line of android/core or android/strings changed since {base}"
@@ -127,12 +184,264 @@ fn changes(root: &Path) -> Result<(String, Changes), String> {
     diff.extend(sources.iter().map(String::as_str));
     let diff = git_output(root, &diff)?;
     let mut changes = Changes::new();
-    for (path, lines) in changed_lines(&diff)? {
+    for (path, runs) in changed_lines(&diff)? {
         let source = std::fs::read_to_string(root.join(&path))
             .map_err(|error| format!("could not read {path}: {error}"))?;
-        changes.insert(place(&path, &source)?, lines);
+        let justified = justifications(&source).map_err(|reason| format!("{path}:{reason}"))?;
+        let lines = u32::try_from(source.lines().count())
+            .map_err(|_| format!("{path} has too many lines"))?;
+        changes.insert(
+            place(&path, &source)?,
+            Changed {
+                runs,
+                lines,
+                justified,
+            },
+        );
     }
     Ok((base, changes))
+}
+
+/// Refuses, in the repository at `root`, what could hide a mutant from Pitest: in each Gradle
+/// build of `android/` ([`build_script`]), and in the Kotlin of [`MODULES`] ([`kotlin_source`]).
+///
+/// # Errors
+///
+/// The problems found, or a file that cannot be read.
+pub fn guard(root: &Path) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for path in files(root, "android", ".gradle.kts")? {
+        problems.extend(build_script(&path, &read(root, &path)?));
+    }
+    for module in MODULES {
+        for path in files(root, &format!("android/{module}/src/main"), ".kt")? {
+            problems.extend(kotlin_source(&path, &read(root, &path)?));
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("; "))
+    }
+}
+
+/// The text of the file at `path` in `root`.
+fn read(root: &Path, path: &str) -> Result<String, String> {
+    std::fs::read_to_string(root.join(path))
+        .map_err(|error| format!("could not read {path}: {error}"))
+}
+
+/// The files under `dir` of `root` whose name ends with `suffix`, as paths from `root` with `/`,
+/// in order, outside the directories Gradle and Kotlin write. Nothing when `dir` does not exist.
+fn files(root: &Path, dir: &str, suffix: &str) -> Result<Vec<String>, String> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let entries = match std::fs::read_dir(root.join(&dir)) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("could not read {dir}: {error}")),
+        };
+        for entry in entries {
+            let entry = entry.map_err(|error| format!("could not read {dir}: {error}"))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = format!("{dir}/{name}");
+            let kind = entry
+                .file_type()
+                .map_err(|error| format!("could not read {path}: {error}"))?;
+            if kind.is_dir() {
+                if !matches!(name.as_str(), "build" | ".gradle" | ".kotlin") {
+                    pending.push(path);
+                }
+            } else if name.ends_with(suffix) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// The problems of `text`, the Gradle build at `path`, that could hide a mutant: a setting of
+/// [`HIDING`] anywhere; Pitest configured outside one `pitest { }` block; a setting of that block
+/// outside [`SETTINGS`]; and in the build of a module of [`MODULES`], a block without
+/// [`TARGET_CLASSES`] and [`MUTATORS`] as they are.
+#[must_use]
+pub fn build_script(path: &str, text: &str) -> Vec<String> {
+    let mutated = MODULES
+        .iter()
+        .any(|module| path == format!("android/{module}/build.gradle.kts"));
+    let mut problems = Vec::new();
+    let mut agreed = [(TARGET_CLASSES, false), (MUTATORS, false)];
+    // The depth of braces inside the block, once it is open; whether it was.
+    let mut depth = 0_usize;
+    let mut opened = false;
+    for (index, line) in text.lines().enumerate() {
+        let number = index + 1;
+        let code = line.trim();
+        if code.is_empty() || code.starts_with("//") {
+            continue;
+        }
+        let hiding: Vec<String> = HIDING
+            .iter()
+            .filter(|word| code.contains(**word))
+            .map(|word| format!("{path}:{number}: {word} hides mutants from Pitest"))
+            .collect();
+        if !hiding.is_empty() {
+            problems.extend(hiding);
+            continue;
+        }
+        if depth > 0 {
+            depth = (depth + code.matches('{').count()).saturating_sub(code.matches('}').count());
+            if depth == 0 {
+                continue;
+            }
+            let name = code.split_once(" = ").map_or(code, |(name, _)| name);
+            if !SETTINGS.contains(&name) {
+                problems.push(format!(
+                    "{path}:{number}: {name} is not a setting of the pitest block"
+                ));
+            }
+            for (setting, seen) in &mut agreed {
+                let key = setting.split_once(" = ").map_or(*setting, |(key, _)| key);
+                if name == key {
+                    *seen = true;
+                    if code != *setting {
+                        problems.push(format!("{path}:{number}: {code} is not the agreed one"));
+                    }
+                }
+            }
+        } else if mutated && !opened && code == "pitest {" {
+            opened = true;
+            depth = 1;
+        } else if code
+            .replace("libs.plugins.pitest", "")
+            .to_lowercase()
+            .contains("pitest")
+        {
+            problems.push(format!(
+                "{path}:{number}: Pitest is configured outside the pitest block"
+            ));
+        }
+    }
+    if mutated {
+        for (setting, seen) in agreed {
+            if !seen {
+                let key = setting.split_once(" = ").map_or(setting, |(key, _)| key);
+                problems.push(format!("{path}: the pitest block has no {key}"));
+            }
+        }
+    }
+    problems
+}
+
+/// The problems of `text`, the Kotlin source at `path`: each annotation of [`IGNORED_ANNOTATIONS`],
+/// whose code Pitest would not mutate.
+#[must_use]
+pub fn kotlin_source(path: &str, text: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let code = line.trim();
+        if code.starts_with("//") || code.starts_with('*') || code.starts_with("/*") {
+            continue;
+        }
+        // Each annotation, `@target:a.b.Name(…)`, and each import or declaration of one of these
+        // names, which an alias could hide.
+        let mut names: Vec<&str> = code
+            .split('@')
+            .skip(1)
+            .map(|annotation| {
+                let name = annotation
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.' || c == ':'))
+                    .next()
+                    .unwrap_or("");
+                name.rsplit(['.', ':']).next().unwrap_or(name)
+            })
+            .collect();
+        for keyword in ["import ", "annotation class ", "typealias "] {
+            if let Some(rest) = code.strip_prefix(keyword) {
+                names.extend(
+                    rest.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .filter(|word| !word.is_empty()),
+                );
+            }
+        }
+        for name in IGNORED_ANNOTATIONS {
+            if names.contains(&name) {
+                problems.push(format!(
+                    "{path}:{}: @{name} keeps Pitest away from its code",
+                    index + 1
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// The mutants that `source`, a Kotlin file, justifies with [`DIRECTIVE`], by the line they cover.
+///
+/// # Errors
+///
+/// `<line>: <problem>` for a directive it cannot read, one that is not alone on its line, one
+/// without a reason, or one that no line of code follows.
+pub fn justifications(source: &str) -> Result<Justified, String> {
+    let mut justified = Justified::new();
+    // The mutators of the directives read since the last line of code, and the first one's line.
+    let mut pending: Vec<String> = Vec::new();
+    let mut first = 0_u32;
+    let lines: Vec<&str> = source.lines().collect();
+    for (index, line) in lines.iter().enumerate() {
+        let number = u32::try_from(index + 1).map_err(|_| "too many lines".to_owned())?;
+        let code = line.trim();
+        if let Some(rest) = code.strip_prefix(DIRECTIVE.trim_start()) {
+            let Some((mutator, reason)) = rest.split_once(':') else {
+                return Err(format!(
+                    "{number}: a justification needs `<mutator>: <reason>`"
+                ));
+            };
+            let mutator = mutator.trim();
+            let named = mutator.starts_with(|c: char| c.is_ascii_uppercase())
+                && mutator
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                && mutator.contains("Mutator");
+            if !named {
+                return Err(format!("{number}: `{mutator}` is not a mutator of Pitest"));
+            }
+            if !reason.chars().any(char::is_alphabetic) {
+                return Err(format!("{number}: a justification needs a reason"));
+            }
+            if pending.is_empty() {
+                first = number;
+            }
+            pending.push(mutator.to_owned());
+            continue;
+        }
+        if line.contains("Pitest disable") {
+            return Err(format!(
+                "{number}: a justification is `// Pitest disable next-line <mutator>: <reason>`, \
+                 alone on its line"
+            ));
+        }
+        if pending.is_empty() {
+            continue;
+        }
+        if code.is_empty() || code.starts_with("//") || code.starts_with("/*") {
+            return Err(format!(
+                "{number}: a justification is followed by a line of code, not a blank one or a \
+                 comment"
+            ));
+        }
+        justified
+            .entry(number)
+            .or_default()
+            .extend(pending.drain(..));
+    }
+    if pending.is_empty() {
+        Ok(justified)
+    } else {
+        Err(format!("{first}: a justification at the end of the file"))
+    }
 }
 
 /// Runs Pitest on [`MODULES`] without the reports of an earlier run, then judges their mutants.
@@ -303,45 +612,125 @@ pub fn mutants(csv: &str) -> Result<Vec<Mutant>, String> {
         .collect()
 }
 
-/// The verdict on the mutants of each module, `reports`, for the lines of `changes`: a pass that
-/// counts the mutants of changed lines that ran, or a failure that names those no test detected.
+/// The verdict on the mutants of each module, `reports`, for the changed files of `changes`: a
+/// pass that counts the mutants of changed lines that ran, and those justified; or a failure that
+/// names each mutant of a changed line that no test detected, each changed file without a mutant,
+/// and each justification that matches no undetected mutant. A mutant past the last line of a
+/// changed file comes from the code Kotlin inlined into it: it counts as one of a changed line.
 #[must_use]
 pub fn judge(changes: &Changes, reports: &[(&str, Vec<Mutant>)]) -> Verdict {
     let mut tested = 0_usize;
+    let mut justified = 0_usize;
     let mut missed = Vec::new();
+    let mut mutated = BTreeSet::new();
+    let mut used = BTreeSet::new();
     for (module, mutants) in reports {
         for mutant in mutants {
-            let on_a_changed_line = changes
-                .get(&((*module).to_owned(), mutant.file.clone()))
-                .is_some_and(|runs| {
-                    runs.iter()
-                        .any(|(first, last)| *first <= mutant.line && mutant.line <= *last)
-                });
-            if !on_a_changed_line || mutant.status == NON_VIABLE {
+            let key = ((*module).to_owned(), mutant.file.clone());
+            let Some(touched) = changes.get(&key) else {
+                continue;
+            };
+            mutated.insert(key);
+            if mutant.status == NON_VIABLE {
                 continue;
             }
-            if DETECTED.contains(&mutant.status.as_str()) {
+            let detected = DETECTED.contains(&mutant.status.as_str());
+            let mutator = mutant.mutator.rsplit('.').next().unwrap_or(&mutant.mutator);
+            let past = mutant.line > touched.lines;
+            let on_a_changed_line = past
+                || touched
+                    .runs
+                    .iter()
+                    .any(|(first, last)| *first <= mutant.line && mutant.line <= *last);
+            let excused = !detected
+                && touched
+                    .justified
+                    .get(&mutant.line)
+                    .is_some_and(|mutators| mutators.contains(mutator));
+            if excused {
+                used.insert((*module, mutant.file.as_str(), mutant.line, mutator));
+                if on_a_changed_line {
+                    justified += 1;
+                }
+            } else if on_a_changed_line && detected {
                 tested += 1;
-            } else {
-                let mutator = mutant.mutator.rsplit('.').next().unwrap_or(&mutant.mutator);
+            } else if on_a_changed_line {
+                let past = if past {
+                    format!(", past the last line of the file, {}", touched.lines)
+                } else {
+                    String::new()
+                };
                 missed.push(format!(
-                    "{module} {}:{} {mutator} in {} {}",
+                    "{module} {}:{} {mutator} in {} {}{past}",
                     mutant.file, mutant.line, mutant.method, mutant.status
                 ));
             }
         }
     }
-    let plural = |count: usize| if count == 1 { "mutant" } else { "mutants" };
-    if missed.is_empty() {
-        Verdict::Pass(Some(format!("{tested} {} tested", plural(tested))))
-    } else {
-        Verdict::Fail(Some(format!(
+    let quiet: Vec<String> = changes
+        .keys()
+        .filter(|key| !mutated.contains(*key))
+        .map(|(module, file)| format!("{module} {file}"))
+        .collect();
+    let mut stale = Vec::new();
+    for ((module, file), touched) in changes {
+        for (line, mutators) in &touched.justified {
+            for mutator in mutators {
+                if !used.contains(&(module.as_str(), file.as_str(), *line, mutator.as_str())) {
+                    stale.push(format!("{module} {file}:{line} {mutator}"));
+                }
+            }
+        }
+    }
+    verdict(tested, justified, &missed, &quiet, &stale)
+}
+
+/// The verdict of [`judge`], from what it counted and found.
+fn verdict(
+    tested: usize,
+    justified: usize,
+    missed: &[String],
+    quiet: &[String],
+    stale: &[String],
+) -> Verdict {
+    let plural = |count: usize, one: &'static str, many: &'static str| {
+        if count == 1 { one } else { many }
+    };
+    let mut failures = Vec::new();
+    if !missed.is_empty() {
+        failures.push(format!(
             "{} {} not detected: {}",
             missed.len(),
-            plural(missed.len()),
+            plural(missed.len(), "mutant", "mutants"),
             missed.join("; ")
-        )))
+        ));
     }
+    if !quiet.is_empty() {
+        failures.push(format!(
+            "{} changed {} no mutant (outside the classes Pitest mutates, or nothing it \
+             mutates): {}",
+            quiet.len(),
+            plural(quiet.len(), "file got", "files got"),
+            quiet.join(", ")
+        ));
+    }
+    if !stale.is_empty() {
+        failures.push(format!(
+            "{} {} no undetected mutant: {}",
+            stale.len(),
+            plural(stale.len(), "justification matches", "justifications match"),
+            stale.join("; ")
+        ));
+    }
+    if !failures.is_empty() {
+        return Verdict::Fail(Some(failures.join("; ")));
+    }
+    let tested = format!("{tested} {} tested", plural(tested, "mutant", "mutants"));
+    Verdict::Pass(Some(if justified == 0 {
+        tested
+    } else {
+        format!("{tested}, {justified} justified")
+    }))
 }
 
 #[cfg(test)]
@@ -350,30 +739,68 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
-    use super::{Changes, Mutant, changed_lines, gradle, judge, mutants, place, report, step};
+    use super::{
+        Changed, Changes, DIRECTIVE, Justified, MUTATORS, Mutant, TARGET_CLASSES, build_script,
+        changed_lines, gradle, judge, justifications, kotlin_source, mutants, place, report, step,
+    };
     use crate::verify::{Verdict, upstream};
 
     const APPEARANCE: &str = "android/core/src/main/kotlin/io/github/q/core/Appearance.kt";
+    const NEGATE: &str = "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator";
+    const REMOVE: &str = "org.pitest.mutationtest.engine.gregor.mutators.NonVoidMethodCallMutator";
 
     fn mutant(file: &str, line: u32, status: &str) -> Mutant {
+        mutated(file, line, NEGATE, status)
+    }
+
+    fn mutated(file: &str, line: u32, mutator: &str, status: &str) -> Mutant {
         Mutant {
             file: file.to_owned(),
             line,
-            mutator: "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator"
-                .to_owned(),
+            mutator: mutator.to_owned(),
             method: "appearance".to_owned(),
             status: status.to_owned(),
         }
     }
 
-    /// A module, a file under its `src/main/kotlin/`, and its runs of changed lines.
-    type Change<'a> = (&'a str, &'a str, &'a [(u32, u32)]);
+    /// A module, a file under its `src/main/kotlin/`, its runs of changed lines, its number of
+    /// lines.
+    type Change<'a> = (&'a str, &'a str, &'a [(u32, u32)], u32);
 
     fn changes(entries: &[Change<'_>]) -> Changes {
         entries
             .iter()
-            .map(|(module, file, runs)| (((*module).to_owned(), (*file).to_owned()), runs.to_vec()))
+            .map(|(module, file, runs, lines)| {
+                (
+                    ((*module).to_owned(), (*file).to_owned()),
+                    Changed {
+                        runs: runs.to_vec(),
+                        lines: *lines,
+                        justified: Justified::new(),
+                    },
+                )
+            })
             .collect()
+    }
+
+    /// `changes` with the mutators each line of `justified` names, in the file of `module`.
+    fn justify(
+        mut changes: Changes,
+        module: &str,
+        file: &str,
+        justified: &[(u32, &str)],
+    ) -> Changes {
+        let touched = changes
+            .get_mut(&(module.to_owned(), file.to_owned()))
+            .unwrap();
+        for (line, mutator) in justified {
+            touched
+                .justified
+                .entry(*line)
+                .or_default()
+                .insert((*mutator).to_owned());
+        }
+        changes
     }
 
     #[test]
@@ -643,7 +1070,7 @@ mod tests {
 
     #[test]
     fn judge_counts_the_detected_mutants_of_the_changed_lines() {
-        let changes = changes(&[("core", "a/A.kt", &[(3, 4), (10, 10)])]);
+        let changes = changes(&[("core", "a/A.kt", &[(3, 4), (10, 10)], 20)]);
         let reports = [(
             "core",
             vec![
@@ -673,8 +1100,9 @@ mod tests {
     }
 
     #[test]
-    fn judge_passes_a_change_without_mutants_and_says_so() {
-        let changes = changes(&[("core", "a/A.kt", &[(1, 2)])]);
+    fn judge_passes_a_change_whose_lines_have_no_mutant_and_says_so() {
+        // A comment changed: the mutants of the file are on other lines, inside it.
+        let changes = changes(&[("core", "a/A.kt", &[(1, 2)], 3)]);
         assert_eq!(
             judge(&changes, &[("core", vec![mutant("a/A.kt", 3, "SURVIVED")])]),
             Verdict::Pass(Some("0 mutants tested".to_owned()))
@@ -682,10 +1110,153 @@ mod tests {
     }
 
     #[test]
+    fn judge_fails_on_an_undetected_mutant_past_the_last_line_of_a_changed_file() {
+        // Kotlin numbers the code it inlines past the end of the file: such a mutant belongs to
+        // no line, so the change of any line of the file may have made it.
+        let changes = changes(&[("core", "a/A.kt", &[(1, 1)], 2)]);
+        let reports = [(
+            "core",
+            vec![
+                mutant("a/A.kt", 3, "SURVIVED"),
+                mutant("a/A.kt", 40, "NO_COVERAGE"),
+                mutant("a/A.kt", 41, "KILLED"),
+                // On the last line, which did not change: left out.
+                mutant("a/A.kt", 2, "SURVIVED"),
+            ],
+        )];
+        assert_eq!(
+            judge(&changes, &reports),
+            Verdict::Fail(Some(
+                "2 mutants not detected: core a/A.kt:3 NegateConditionalsMutator in appearance \
+                 SURVIVED, past the last line of the file, 2; core a/A.kt:40 \
+                 NegateConditionalsMutator in appearance NO_COVERAGE, past the last line of the \
+                 file, 2"
+                    .to_owned()
+            ))
+        );
+        let detected = [("core", vec![mutant("a/A.kt", 3, "KILLED")])];
+        assert_eq!(
+            judge(&changes, &detected),
+            Verdict::Pass(Some("1 mutant tested".to_owned()))
+        );
+        // A file that did not change keeps the mutants of its inlined code to itself.
+        let other = [(
+            "core",
+            vec![
+                mutant("a/A.kt", 1, "KILLED"),
+                mutant("a/B.kt", 9, "SURVIVED"),
+            ],
+        )];
+        assert_eq!(
+            judge(&changes, &other),
+            Verdict::Pass(Some("1 mutant tested".to_owned()))
+        );
+    }
+
+    #[test]
+    fn judge_names_each_changed_file_that_got_no_mutant() {
+        // Outside targetClasses, or nothing Pitest knows how to mutate: "0 mutants tested" would
+        // hide it.
+        let three = changes(&[
+            ("core", "a/A.kt", &[(1, 1)], 9),
+            ("core", "a/Quiet.kt", &[(1, 5)], 5),
+            ("strings", "s/S.kt", &[(2, 2)], 9),
+        ]);
+        let reports = [
+            ("core", vec![mutant("a/A.kt", 1, "KILLED")]),
+            // The same path in core does not count for strings.
+            ("strings", vec![mutant("s/Other.kt", 2, "KILLED")]),
+        ];
+        assert_eq!(
+            judge(&three, &reports),
+            Verdict::Fail(Some(
+                "2 changed files got no mutant (outside the classes Pitest mutates, or nothing it \
+                 mutates): core a/Quiet.kt, strings s/S.kt"
+                    .to_owned()
+            ))
+        );
+        let one = changes(&[("core", "a/Quiet.kt", &[(1, 5)], 5)]);
+        assert_eq!(
+            judge(&one, &[("core", vec![mutant("a/A.kt", 1, "KILLED")])]),
+            Verdict::Fail(Some(
+                "1 changed file got no mutant (outside the classes Pitest mutates, or nothing it \
+                 mutates): core a/Quiet.kt"
+                    .to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn judge_passes_a_mutant_justified_for_its_mutator_on_its_line_and_fails_its_neighbours() {
+        let changes = justify(
+            changes(&[("core", "a/A.kt", &[(3, 4)], 9)]),
+            "core",
+            "a/A.kt",
+            &[(3, "NegateConditionalsMutator")],
+        );
+        let justified = [(
+            "core",
+            vec![
+                mutant("a/A.kt", 3, "SURVIVED"),
+                mutant("a/A.kt", 4, "KILLED"),
+            ],
+        )];
+        assert_eq!(
+            judge(&changes, &justified),
+            Verdict::Pass(Some("1 mutant tested, 1 justified".to_owned()))
+        );
+        // Another mutator on the same line, and the same mutator on the next line.
+        let neighbours = [(
+            "core",
+            vec![
+                mutant("a/A.kt", 3, "SURVIVED"),
+                mutated("a/A.kt", 3, REMOVE, "SURVIVED"),
+                mutant("a/A.kt", 4, "NO_COVERAGE"),
+            ],
+        )];
+        assert_eq!(
+            judge(&changes, &neighbours),
+            Verdict::Fail(Some(
+                "2 mutants not detected: core a/A.kt:3 NonVoidMethodCallMutator in appearance \
+                 SURVIVED; core a/A.kt:4 NegateConditionalsMutator in appearance NO_COVERAGE"
+                    .to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn judge_fails_on_a_justification_that_matches_no_undetected_mutant() {
+        // The mutant is killed now, or the mutator is not the one Pitest reports: the comment
+        // would hide the next mutant of that line.
+        let changes = justify(
+            changes(&[("core", "a/A.kt", &[(9, 9)], 9)]),
+            "core",
+            "a/A.kt",
+            &[(3, "NegateConditionalsMutator"), (5, "Negate")],
+        );
+        let reports = [(
+            "core",
+            vec![
+                mutant("a/A.kt", 3, "KILLED"),
+                mutant("a/A.kt", 5, "SURVIVED"),
+                mutant("a/A.kt", 9, "KILLED"),
+            ],
+        )];
+        assert_eq!(
+            judge(&changes, &reports),
+            Verdict::Fail(Some(
+                "2 justifications match no undetected mutant: core a/A.kt:3 \
+                 NegateConditionalsMutator; core a/A.kt:5 Negate"
+                    .to_owned()
+            ))
+        );
+    }
+
+    #[test]
     fn judge_fails_on_each_mutant_of_a_changed_line_that_no_test_detected() {
         let changes = changes(&[
-            ("core", "a/A.kt", &[(3, 3)]),
-            ("strings", "s/S.kt", &[(1, 9)]),
+            ("core", "a/A.kt", &[(3, 3)], 9),
+            ("strings", "s/S.kt", &[(1, 9)], 9),
         ]);
         let reports = [
             (
@@ -717,14 +1288,231 @@ mod tests {
     #[test]
     fn judge_matches_a_mutant_with_the_changes_of_its_own_module() {
         // The same path in two modules: the change of strings does not cover core's mutant.
-        let changes = changes(&[("strings", "a/A.kt", &[(3, 3)])]);
-        let reports = [("core", vec![mutant("a/A.kt", 3, "SURVIVED")])];
+        let changes = changes(&[("strings", "a/A.kt", &[(3, 3)], 9)]);
+        let reports = [
+            ("core", vec![mutant("a/A.kt", 3, "SURVIVED")]),
+            ("strings", vec![mutant("a/A.kt", 4, "SURVIVED")]),
+        ];
         assert_eq!(
             judge(&changes, &reports),
             Verdict::Pass(Some("0 mutants tested".to_owned()))
         );
         let reports = [("strings", vec![mutant("a/A.kt", 3, "SURVIVED")])];
         assert!(matches!(judge(&changes, &reports), Verdict::Fail(_)));
+    }
+
+    #[test]
+    fn justifications_reads_each_directive_for_the_next_line_of_code() {
+        let source = format!(
+            "package a\n\nfun f(x: Int): Int {{\n    {DIRECTIVE}NegateConditionalsMutator: \
+             equivalent, x is never 0 here\n  {DIRECTIVE}RemoveConditionalMutator_EQUAL_ELSE: \
+             equivalent — same\n    return if (x == 0) 1 else x\n}}\n\n\
+             {DIRECTIVE}NonVoidMethodCallMutator: a cache, out of the contract\nval y = f(2)\n"
+        );
+        let mut expected = Justified::new();
+        expected.insert(
+            6,
+            [
+                "NegateConditionalsMutator",
+                "RemoveConditionalMutator_EQUAL_ELSE",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        );
+        expected.insert(
+            10,
+            std::iter::once("NonVoidMethodCallMutator".to_owned()).collect(),
+        );
+        assert_eq!(justifications(&source), Ok(expected));
+        assert_eq!(
+            justifications("package a\n// Pitest mutates this file.\nval a = 1\n"),
+            Ok(Justified::new())
+        );
+    }
+
+    #[test]
+    fn justifications_refuses_a_directive_it_cannot_read_or_that_justifies_nothing() {
+        let cases = [
+            (
+                format!("{DIRECTIVE}NegateConditionalsMutator\nval a = 1\n"),
+                "1: a justification needs `<mutator>: <reason>`",
+            ),
+            (
+                format!("{DIRECTIVE}NegateConditionalsMutator:  \nval a = 1\n"),
+                "1: a justification needs a reason",
+            ),
+            (
+                format!("{DIRECTIVE}NegateConditionalsMutator: 42 —\nval a = 1\n"),
+                "1: a justification needs a reason",
+            ),
+            (
+                format!("{DIRECTIVE}all: everything\nval a = 1\n"),
+                "1: `all` is not a mutator of Pitest",
+            ),
+            (
+                format!("{DIRECTIVE}Negate Conditionals: x\nval a = 1\n"),
+                "1: `Negate Conditionals` is not a mutator of Pitest",
+            ),
+            (
+                format!("val a = 1\n{DIRECTIVE}NegateConditionalsMutator: equivalent\n"),
+                "2: a justification at the end of the file",
+            ),
+            (
+                format!("{DIRECTIVE}NegateConditionalsMutator: equivalent\n\nval a = 1\n"),
+                "2: a justification is followed by a line of code, not a blank one or a comment",
+            ),
+            (
+                format!("{DIRECTIVE}NegateConditionalsMutator: equivalent\n// why\nval a = 1\n"),
+                "2: a justification is followed by a line of code, not a blank one or a comment",
+            ),
+            (
+                format!("val a = 1 {DIRECTIVE}NegateConditionalsMutator: equivalent\n"),
+                "1: a justification is `// Pitest disable next-line <mutator>: <reason>`, alone on \
+                 its line",
+            ),
+            (
+                "/* Pitest disable next-line NegateConditionalsMutator: x */\nval a = 1\n"
+                    .to_owned(),
+                "1: a justification is `// Pitest disable next-line <mutator>: <reason>`, alone on \
+                 its line",
+            ),
+            (
+                "// Pitest disable NegateConditionalsMutator: x\nval a = 1\n".to_owned(),
+                "1: a justification is `// Pitest disable next-line <mutator>: <reason>`, alone on \
+                 its line",
+            ),
+        ];
+        for (source, error) in cases {
+            assert_eq!(justifications(&source), Err(error.to_owned()), "{source}");
+        }
+    }
+
+    /// The `pitest { }` block of a module, as the lane agreed on it.
+    fn agreed_block() -> String {
+        format!(
+            "pitest {{\n    pitestVersion = libs.versions.pitest\n    junit5PluginVersion = \
+             libs.versions.pitestJunit5\n    {TARGET_CLASSES}\n    {MUTATORS}\n    \
+             outputFormats = setOf(\"CSV\", \"HTML\")\n    timestampedReports = false\n    \
+             // No threshold here.\n    failWhenNoMutations = false\n    threads = 4\n}}\n"
+        )
+    }
+
+    const CORE_BUILD: &str = "android/core/build.gradle.kts";
+
+    #[test]
+    fn build_script_passes_the_agreed_block_and_the_plugin() {
+        let core = format!(
+            "// Pitest mutates its changed lines.\nplugins {{\n    alias(libs.plugins.pitest)\n}}\n\n\
+             {}",
+            agreed_block()
+        );
+        assert_eq!(build_script(CORE_BUILD, &core), Vec::<String>::new());
+        let root = "plugins {\n    alias(libs.plugins.pitest) apply false\n}\n";
+        assert_eq!(
+            build_script("android/build.gradle.kts", root),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            build_script("android/app/build.gradle.kts", "plugins {}\n"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn build_script_refuses_what_could_hide_a_mutant() {
+        let block = agreed_block();
+        let with = |line: &str| block.replacen("    threads = 4\n", &format!("    {line}\n"), 1);
+        let cases = [
+            (
+                with("excludedMethods = setOf(\"escaped\")"),
+                "android/core/build.gradle.kts:10: excludedMethods hides mutants from Pitest",
+            ),
+            (
+                format!("{block}pitest.excludedClasses = setOf(\"a.B\")\n"),
+                "android/core/build.gradle.kts:12: excludedClasses hides mutants from Pitest",
+            ),
+            (
+                with("avoidCallsTo = setOf(\"kotlin.jvm.internal\")"),
+                "android/core/build.gradle.kts:10: avoidCallsTo hides mutants from Pitest",
+            ),
+            (
+                with("features = setOf(\"+FNOTNULL\")"),
+                "android/core/build.gradle.kts:10: features is not a setting of the pitest block",
+            ),
+            (
+                block.replace(
+                    TARGET_CLASSES,
+                    "targetClasses = setOf(\"io.github.*.core.*\")",
+                ),
+                "android/core/build.gradle.kts:4: targetClasses = setOf(\"io.github.*.core.*\") \
+                 is not the agreed one",
+            ),
+            (
+                block.replace(MUTATORS, "mutators = setOf(\"DEFAULTS\")"),
+                "android/core/build.gradle.kts:5: mutators = setOf(\"DEFAULTS\") is not the \
+                 agreed one",
+            ),
+            (
+                block.replace(&format!("    {MUTATORS}\n"), ""),
+                "android/core/build.gradle.kts: the pitest block has no mutators",
+            ),
+            (
+                "plugins {}\n".to_owned(),
+                "android/core/build.gradle.kts: the pitest block has no targetClasses",
+            ),
+            (
+                format!("{block}tasks.pitest {{\n    threads = 1\n}}\n"),
+                "android/core/build.gradle.kts:12: Pitest is configured outside the pitest block",
+            ),
+            (
+                format!("{block}pitest {{\n}}\n"),
+                "android/core/build.gradle.kts:12: Pitest is configured outside the pitest block",
+            ),
+            (
+                with("targetClasses.add(\"x\")"),
+                "android/core/build.gradle.kts:10: targetClasses.add(\"x\") is not a setting of \
+                 the pitest block",
+            ),
+        ];
+        for (text, problem) in cases {
+            let problems = build_script(CORE_BUILD, &text);
+            assert!(
+                problems.iter().any(|found| found == problem),
+                "{text}\n{problems:?}"
+            );
+        }
+        // Outside the modules Pitest mutates, a setting that hides mutants is refused as well.
+        assert_eq!(
+            build_script(
+                "android/app/build.gradle.kts",
+                "val x = 1\n// excludedMethods, in a comment\navoidCallsTo(\"a\")\n"
+            ),
+            vec![
+                "android/app/build.gradle.kts:3: avoidCallsTo hides mutants from Pitest".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn kotlin_source_refuses_the_annotations_pitest_does_not_mutate() {
+        let path = "android/core/src/main/kotlin/a/A.kt";
+        let text = "package a\n\n@DoNotMutate\nfun a() = 1\n\n@get:Generated val b = 2\n\
+                    @javax.annotation.processing.Generated(\"x\") class C\n\
+                    @file:CoverageIgnore\n// @Generated, in a comment\nval generated = 3\n";
+        assert_eq!(
+            kotlin_source(path, text),
+            vec![
+                format!("{path}:3: @DoNotMutate keeps Pitest away from its code"),
+                format!("{path}:6: @Generated keeps Pitest away from its code"),
+                format!("{path}:7: @Generated keeps Pitest away from its code"),
+                format!("{path}:8: @CoverageIgnore keeps Pitest away from its code"),
+            ]
+        );
+        assert_eq!(
+            kotlin_source(path, "package a\n\n@JvmName(\"b\")\nfun a() = 1\n"),
+            Vec::<String>::new()
+        );
     }
 
     /// A git repository in a directory of its own, whose upstream (`origin/main`, or the base of
@@ -751,6 +1539,16 @@ mod tests {
             assert!(status.status.success(), "git {args:?}: {status:?}");
         };
         git(&["init", "-q", "-b", "main"]);
+        // The builds of the modules, with the agreed block of Pitest: `files` may replace them.
+        for module in ["core", "strings"] {
+            write(
+                &dir,
+                &[(
+                    &format!("android/{module}/build.gradle.kts"),
+                    &agreed_block(),
+                )],
+            );
+        }
         write(&dir, files);
         git(&["add", "-A"]);
         git(&["commit", "-q", "-m", "base", "--allow-empty"]);
@@ -915,6 +1713,83 @@ mod tests {
                  io.github.q.core"
                     .to_owned()
             ))
+        );
+        assert!(!dir.join("gradle.log").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn step_fails_before_git_and_gradle_on_a_build_or_a_source_that_hides_mutants() {
+        let hiding = agreed_block().replacen(
+            "    threads = 4\n",
+            "    excludedMethods = setOf(\"escaped\")\n",
+            1,
+        );
+        let dir = repository(
+            "hiding-build",
+            &[
+                (APPEARANCE, SOURCE),
+                ("android/gradlew", &wrapper("", 0)),
+                ("android/strings/build.gradle.kts", &hiding),
+            ],
+            &[],
+        );
+        assert_eq!(
+            step(&dir, false),
+            Verdict::Fail(Some(
+                "android/strings/build.gradle.kts:10: excludedMethods hides mutants from Pitest"
+                    .to_owned()
+            ))
+        );
+        assert!(!dir.join("gradle.log").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+        let annotated = "package io.github.q.core\n\n@DoNotMutate\nfun a(x: Int) = x > 0\n";
+        let dir = repository(
+            "hiding-source",
+            &[
+                (APPEARANCE, annotated),
+                ("android/gradlew", &wrapper("", 0)),
+            ],
+            &[],
+        );
+        assert_eq!(
+            step(&dir, false),
+            Verdict::Fail(Some(format!(
+                "{APPEARANCE}:3: @DoNotMutate keeps Pitest away from its code"
+            )))
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn step_passes_a_justified_survivor_and_fails_on_a_justification_it_cannot_read() {
+        let changed = format!(
+            "package io.github.q.core\n\n{DIRECTIVE}ConditionalsBoundaryMutator: equivalent, \
+             a(0) is never asked\nfun a(x: Int) = x >= 0\n"
+        );
+        let csv = "Appearance.kt,io.github.q.core.AppearanceKt,org.pitest.ConditionalsBoundaryMutator\
+                   ,a,4,SURVIVED,none\nAppearance.kt,io.github.q.core.AppearanceKt,m,a,4,KILLED,t\n";
+        let dir = repository(
+            "justified",
+            &[(APPEARANCE, SOURCE), ("android/gradlew", &wrapper(csv, 0))],
+            &[(APPEARANCE, &changed)],
+        );
+        assert_eq!(
+            step(&dir, false),
+            Verdict::Pass(Some("1 mutant tested, 1 justified".to_owned()))
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        let unreadable = format!("package io.github.q.core\n\n{DIRECTIVE}x\nfun a() = 1\n");
+        let dir = repository(
+            "unreadable-justification",
+            &[(APPEARANCE, SOURCE), ("android/gradlew", &wrapper(csv, 0))],
+            &[(APPEARANCE, &unreadable)],
+        );
+        assert_eq!(
+            step(&dir, false),
+            Verdict::Fail(Some(format!(
+                "{APPEARANCE}:3: a justification needs `<mutator>: <reason>`"
+            )))
         );
         assert!(!dir.join("gradle.log").exists());
         std::fs::remove_dir_all(&dir).unwrap();
