@@ -227,7 +227,13 @@ fn merge(ends: &[Pos], apart: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
     (nodes, positions)
 }
 
-/// Whether a distance in metres is within the tolerance.
+/// Whether a distance in metres is within the tolerance, the tolerance included.
+///
+/// No distance of [`metres`] is exactly the tolerance: its last step is a product by
+/// `METRES_PER_DEGREE`, and the doubles around 15 / `METRES_PER_DEGREE` are 2^-65 apart, wider
+/// than the 1.6e-20 that round to 15.0; the two nearest give 14.999999999999998 and
+/// 15.000000000000002. Through the graph, `<` and `<=` thus agree, and the test below pins the
+/// boundary on `within` itself.
 fn within(distance: f64) -> bool {
     distance <= TOLERANCE
 }
@@ -278,5 +284,16 @@ fn at(start: Pos, end: Pos, t: f64) -> Pos {
         lon: mix(start.lon, end.lon),
         lat: mix(start.lat, end.lat),
         ele,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TOLERANCE, within};
+
+    #[test]
+    fn a_distance_of_exactly_the_tolerance_is_within_it_and_the_next_double_is_not() {
+        assert!(within(15.0));
+        assert!(!within(TOLERANCE.next_up()));
     }
 }
