@@ -5,6 +5,10 @@ export default {
   testRunner: 'command',
   commandRunner: { command: 'npm test' },
   coverageAnalysis: 'off',
+  // Four workers, as on the runner of the CI. A run of the suite takes a few seconds; a mutant
+  // that has not finished it 30 s past one and a half times the first run is a timeout.
+  concurrency: 4,
+  timeoutMS: 30000,
   reporters: ['clear-text', 'progress'],
   // Kill or justify: any surviving mutant fails the run. A justified one carries a
   // `// Stryker disable next-line <mutator>: <reason>` comment next to the code.
