@@ -60,8 +60,8 @@ pour la page de revue.
 
 **La difficulté.** Chaque convention donne une couleur, un liseré et un pictogramme. Sur la
 carte, la couleur de la piste donne sa difficulté ; le pictogramme va dans la légende, au choix
-de l'utilisateur le 16 décembre 2026 (`legend` de `style/style.mjs` les donne tels que la carte
-les dessine) :
+de l'utilisateur le 16 décembre 2026 ([décision 0018](0018-pictogrammes-de-la-carte.md)).
+`legend` de `style/style.mjs` les donne tels que la carte les dessine :
 
 | Difficulté OSM | Europe | Amérique du Nord | Japon |
 |---|---|---|---|
@@ -87,7 +87,8 @@ piste classée, dans la couche cachée `runs-difficulty`. Avec eux et les tirets
 lit sans la couleur. Sans l'option, la carte ne dessine que les pictogrammes dont elle a
 besoin : ceux des lieux (`poi-<kind>`), seul indice de ce qu'est un lieu, et, avec le sprite de
 J1, ceux des types de remontées (`lift-<kind>`), pour voir tout de suite quelle remontée c'est.
-Un test le garde : toute autre image d'une couche visible le fait échouer.
+Un test le garde : toute autre image d'une couche visible le fait échouer. La
+[décision 0018](0018-pictogrammes-de-la-carte.md) fixe ces règles pour toute la carte.
 
 **Les pistes dessinées.** Celles du domaine alpin : `kind` vaut `downhill`, `connection` ou
 `snow_park`. Les autres (`nordic`, `skitour`, `sled`, `hike`, `playground`) ne sont pas
