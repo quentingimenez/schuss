@@ -126,7 +126,10 @@ test('a distance pair with schemes or visions is measured in those only, against
     { pair: 'accent / green run', a: '{color.$theme.$scheme.accent}', b: '{color.run.$scheme.green}' },
     { pair: 'sos / green level', a: '{color.sos.$scheme.bg}', b: '{color.run.$scheme.green}', visions: ['normal'], min: 15 },
   ];
-  const results = gate(TOKENS, { ...CHECKS, contrast: [], deltaE: { ...CHECKS.deltaE, pairs, exceptions: [] } });
+  // Checks without exceptions measure every pair at its own floor, or at the common one.
+  const { exceptions, ...deltaE } = CHECKS.deltaE;
+  assert.equal(exceptions.length, 1);
+  const results = gate(TOKENS, { ...CHECKS, contrast: [], deltaE: { ...deltaE, pairs } });
   const measured = (pair) => [...new Set(results.filter((result) => result.pair === pair).map((result) => result.palette))];
   assert.deepEqual(measured('accent / black run casing'), ['givre dark', 'poudreuse dark']);
   assert.deepEqual(measured('accent / green run'), PALETTES);
@@ -167,11 +170,14 @@ test('the one exception is the accent of Poudreuse against the freeride yellow i
   assert.ok(reason.length >= 40, reason);
   assert.ok(upwards(exception.decision), exception.decision);
   const results = gate(TOKENS, CHECKS);
-  const required = (palette, vision) => results.filter((result) => result.palette === palette && result.pair === 'accent / freeride level' && result.vision === vision).map((result) => result.required);
+  const required = (palette, vision, pair = 'accent / freeride level') =>
+    results.filter((result) => result.palette === palette && result.pair === pair && result.vision === vision).map((result) => result.required);
   assert.deepEqual(required('poudreuse light', 'tritanopia'), [15]);
   assert.deepEqual(required('poudreuse dark', 'tritanopia'), [15]);
   assert.deepEqual(required('poudreuse dark', 'deuteranopia'), [20]);
   assert.deepEqual(required('givre dark', 'tritanopia'), [20]);
+  // It keeps to its pair: the accent of Poudreuse against the red is still held to 20.
+  assert.deepEqual(required('poudreuse dark', 'tritanopia', 'accent / red run'), [20]);
 });
 
 test('a pair under the floor of its exception still fails, named with its value', () => {
