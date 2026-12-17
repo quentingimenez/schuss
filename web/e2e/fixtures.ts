@@ -26,28 +26,35 @@ const SELECTORS = {
   },
 } as const;
 
+type Token = 'bg' | 'card' | 'text' | 'accent' | 'on-accent' | 'map-base';
+
 // The colour that the contract gives `token` in a palette, as the browser computes it.
-export function colour({ theme, scheme }: Appearance, token: 'bg' | 'text'): string {
+export function colour({ theme, scheme }: Appearance, token: Token): string {
   const body = BLOCKS.filter(({ selector }) => selector === SELECTORS[theme][scheme])
     .map((block) => block.body)
     .join(';');
-  const hex = new RegExp(`--schuss-${token}:\\s*#([\\da-f]{6});`).exec(body)?.[1];
+  const hex = new RegExp(`--schuss-${token}:\\s*(#[\\da-f]{6});`).exec(body)?.[1];
   if (hex === undefined) throw new Error(`no --schuss-${token} for ${theme} ${scheme}`);
-  const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return rgb(hex);
+}
+
+// A colour `#rrggbb` as the browser computes it.
+export function rgb(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
   return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
 }
 
 // Every test fails on an error of the page or of its console, and on a request that leaves the
-// preview of the app: the tests never reach the network.
+// preview of the app, from the page or from its service worker: the tests never reach the network.
 export const test = base.extend<{ errors: string[] }>({
   errors: [
-    async ({ page, baseURL }, use) => {
+    async ({ page, context, baseURL }, use) => {
       const errors: string[] = [];
       page.on('console', (message) => {
         if (message.type() === 'error') errors.push(message.text());
       });
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.route('**/*', async (route) => {
+      await context.route('**/*', async (route) => {
         const url = route.request().url();
         if (baseURL !== undefined && inPreview(url, baseURL)) return route.continue();
         errors.push(`request outside the preview: ${url}`);
