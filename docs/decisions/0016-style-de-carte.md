@@ -22,21 +22,22 @@ rejouent (`style-npm`, `style-tests`, `style-dist`, `style-audit`, et `style-mut
 
 **`style/dist/` est un contrat.** Les apps lisent ces fichiers comme `design/dist/` : les noms
 des sources, des couches `slot-*`, de la couche `runs-difficulty` (l'option d'accessibilité,
-plus bas), des images (`difficulty-*`, `poi-<kind>`) et de la police en font partie. Le couloir
-design les régénère dans sa propre PR, qui le signale ; renommer ou retirer l'un de ces noms
-demande une note de décision.
+plus bas), des images (`run_<niveau>`, `place_<kind>`, et `lift_<kind>` à venir) et de la police
+en font partie. Le couloir design les régénère dans sa propre PR, qui le signale ; renommer ou
+retirer l'un de ces noms demande une note de décision.
 
 **Comment une app le charge.**
 - Elle choisit le fichier de son thème et de son schéma, et change de fichier avec eux.
 - Elle remplit chaque source GeoJSON avec `setData` : les sources sont vides dans le fichier.
 - Elle remplace l'URL de `glyphs` (`glyphs/{fontstack}/{range}.pbf`, relative) par celle de ses
   glyphes. Le style demande `Archivo SemiBold`.
-- Elle ajoute les images que le style nomme (`addImage`, en SDF : le style les colore), tant
-  qu'il n'a pas de sprite : `poi-<kind>` pour chaque type de lieu du paquet, et, pour l'option
-  d'accessibilité, `difficulty-circle`, `difficulty-square`, `difficulty-triangle`,
-  `difficulty-diamond`, `difficulty-double-diamond`, `difficulty-freeride` et
-  `difficulty-extreme`. Ces dernières servent aussi à la légende, à la fiche d'une piste et aux
-  listes.
+- Elle ajoute les images que le style nomme (`addImage`), tant qu'il n'a pas de sprite. Ce sont
+  les dessins de `design/dist/pictograms`, sous leur nom sans le schéma : un style est une seule
+  palette, et l'app lui donne le dessin de son schéma.
+  - `place_<kind>` pour chaque type de lieu du paquet, en SDF : le style le colore (`poiFg`).
+  - Pour l'option d'accessibilité : `run_green`, `run_blue`, `run_red`, `run_black`,
+    `run_double_black`, `run_freeride` et `run_extreme`, dans leurs couleurs : le style ne les
+    colore ni ne les cerne. Ils servent aussi à la légende, à la fiche d'une piste et aux listes.
 - Pour l'option d'accessibilité, désactivée par défaut, elle montre la couche
   `runs-difficulty` : `setLayoutProperty('runs-difficulty', 'visibility', 'visible')`, et
   `'none'` pour la cacher. Le réglage et son texte viennent avec J1, dans les apps.
@@ -65,29 +66,40 @@ de l'utilisateur le 16 décembre 2026 ([décision 0018](0018-pictogrammes-de-la-
 
 | Difficulté OSM | Europe | Amérique du Nord | Japon |
 |---|---|---|---|
-| `novice` | verte, rond | verte, rond | verte, rond |
-| `easy` | bleue, carré | verte, rond | verte, rond |
-| `intermediate` | rouge, triangle | bleue, carré | rouge, triangle |
-| `advanced` | noire, losange | noire, losange | noire, losange |
-| `expert` | double noire, double losange | double noire, double losange | double noire, double losange |
-| `freeride` | noire en tirets, losange creux | noire en tirets, losange creux | noire en tirets, losange creux |
-| `extreme` | noire en tirets, double losange creux | noire en tirets, double losange creux | noire en tirets, double losange creux |
+| `novice` | verte, `run_green` | verte, `run_green` | verte, `run_green` |
+| `easy` | bleue, `run_blue` | verte, `run_green` | verte, `run_green` |
+| `intermediate` | rouge, `run_red` | bleue, `run_blue` | rouge, `run_red` |
+| `advanced` | noire, `run_black` | noire, `run_black` | noire, `run_black` |
+| `expert` | double noire, `run_double_black` | double noire, `run_double_black` | double noire, `run_double_black` |
+| `freeride` | noire en tirets, `run_freeride` | noire en tirets, `run_freeride` | noire en tirets, `run_freeride` |
+| `extreme` | noire en tirets, `run_extreme` | noire en tirets, `run_extreme` | noire en tirets, `run_extreme` |
+
+Ce sont les niveaux de [`contracts/README.md`](../../contracts/README.md#la-difficulté) : un
+test du style lit ce tableau et vérifie que chaque difficulté y prend son niveau.
+
+Les dessins viennent de `design/dist/pictograms`, tels que l'utilisateur les a choisis sur la
+planche ([décision 0018](0018-pictogrammes-de-la-carte.md)) : le freeride est un losange jaune
+avec une trace en S et un contour d'encre ([décision 0019](0019-jaune-du-freeride.md)),
+l'extrême deux losanges avec un « ! ». En clair, aucun pictogramme n'a de contour ; en sombre,
+le losange noir garde un contour intérieur de 2 px de `runCasingBlack` (#848B94), qui le détache
+du fond. `legend` le dit (`outline`), et un test le garde. En attendant ces dessins, la page de
+revue dessine des formes provisoires.
 
 Une difficulté connue ne ressemble jamais à une difficulté inconnue : `expert`, `freeride` et
-`extreme` sont noires partout, jamais grises ni orange. Seule une difficulté `null`, inconnue
-ou hors de la convention est neutre : trait gris (`text2`) en tirets, sans pictogramme. Une
-piste n'a jamais une couleur qu'elle n'a pas sur le terrain. La noire a le liseré
-`runCasingBlack`, qui la détache du fond sombre. En sombre, son pictogramme reste noir, cerné de
-2 px de ce liseré (#848B94), au choix de l'utilisateur le 16 décembre 2026 ; en clair, chaque
-pictogramme garde un contour de 1 px.
+`extreme` gardent leur niveau partout, jamais gris ni orange ; leur trait est noir pour
+l'instant (le freeride passe au jaune plus bas, « Pas encore »). Seule une difficulté `null`,
+inconnue ou hors de la convention est neutre : trait gris (`text2`) en tirets, sans
+pictogramme. Une piste n'a jamais une couleur qu'elle n'a pas sur le terrain. La noire a le
+liseré `runCasingBlack`, qui la détache du fond sombre.
 
 **L'option d'accessibilité.** Pour qui ne distingue pas les couleurs, une option des apps,
 désactivée par défaut, montre les pictogrammes sur la carte : ils attendent, le long de chaque
 piste classée, dans la couche cachée `runs-difficulty`. Avec eux et les tirets, la difficulté se
 lit sans la couleur. Sans l'option, la carte ne dessine que les pictogrammes dont elle a
-besoin : ceux des lieux (`poi-<kind>`), seul indice de ce qu'est un lieu, et, avec le sprite de
-J1, ceux des types de remontées (`lift-<kind>`), pour voir tout de suite quelle remontée c'est.
-Un test le garde : toute autre image d'une couche visible le fait échouer. La
+besoin : ceux des lieux (`place_<kind>`), seul indice de ce qu'est un lieu, et, avec les
+dessins de J1, ceux des types de remontées (`lift_<kind>`), pour voir tout de suite quelle
+remontée c'est. Les `run_*` ne sont que dans la couche cachée. Un test le garde : toute autre
+image d'une couche visible le fait échouer. La
 [décision 0018](0018-pictogrammes-de-la-carte.md) fixe ces règles pour toute la carte.
 
 **Les pistes dessinées.** Celles du domaine alpin : `kind` vaut `downhill`, `connection` ou
@@ -110,7 +122,8 @@ pictogramme (ou son contour) sur le fond.
 styles côte à côte, chacun avec sa légende, sur les couleurs de Givre clair (`bg`, `text`). Une
 case montre les pictogrammes sur les cartes, comme l'option. Elle prend MapLibre GL JS 5.24.2
 sur unpkg, épinglé par son empreinte, les glyphes du serveur de démonstration de MapLibre, et
-dessine elle-même les pictogrammes.
+dessine elle-même des pictogrammes provisoires, d'après `legend`, en attendant ceux de
+`design/dist/pictograms`.
 
 ## Pas encore
 
@@ -121,12 +134,15 @@ deux couleurs par type et par palette, ce que donnera le sprite de J1 ; regroupe
 la source (`cluster`) en serait une autre voie, à décider.
 
 - Vague 2 : l'API 2 du cœur donne les sources ; la forme ci-dessus devient un contrat.
+- Après la PR du couloir design qui ajoute le jeton `runFreeride` (#F5C518 en clair, #FFD23F en
+  sombre, [décision 0019](0019-jaune-du-freeride.md)) : le trait du freeride, toujours en
+  tirets, prend ce jeton au lieu de `runBlack`, dans une PR de suite.
 - J1 : le fond de plan (tuiles vectorielles, PMTiles), le relief (ombrage et courbes, jetons
   `mapLo`, `mapHi`, `contour`, `contourIdx`), les glyphes d'Archivo, le sprite des
-  pictogrammes de `design/`, le traitement gravé de Givre et tramé de Poudreuse
+  pictogrammes de `design/dist/pictograms`, le traitement gravé de Givre et tramé de Poudreuse
   ([identité](../identite.md)) ; les remontées par type et le sens de montée
   ([cadrage](../cadrage.md)), qui ont encore toutes le même trait : les pictogrammes des types
-  de remontées (`lift-<kind>`) sur la carte, leur placement à choisir sur un rendu montré à
+  de remontées (`lift_<kind>`) sur la carte, leur placement à choisir sur un rendu montré à
   l'utilisateur ; le réglage de l'option d'accessibilité et son texte, dans les apps.
 - J4 : les autres activités (ski de fond, luge, ski de rando…) ; le cadrage y range aussi les
   snowparks, que ce style dessine déjà comme des pistes.
