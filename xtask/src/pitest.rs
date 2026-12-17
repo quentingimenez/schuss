@@ -338,13 +338,14 @@ pub fn build_script(path: &str, text: &str) -> Vec<String> {
 }
 
 /// The problems of `text`, the Kotlin source at `path`: each annotation of [`IGNORED_ANNOTATIONS`],
-/// whose code Pitest would not mutate.
+/// whose code Pitest would not mutate. Only a line comment is left out: in a block comment, which
+/// code may follow on its line, the name is refused too.
 #[must_use]
 pub fn kotlin_source(path: &str, text: &str) -> Vec<String> {
     let mut problems = Vec::new();
     for (index, line) in text.lines().enumerate() {
         let code = line.trim();
-        if code.starts_with("//") || code.starts_with('*') || code.starts_with("/*") {
+        if code.starts_with("//") {
             continue;
         }
         // Each annotation, `@target:a.b.Name(…)`, and each import or declaration of one of these
@@ -743,7 +744,8 @@ mod tests {
 
     use super::{
         Changed, Changes, DIRECTIVE, Justified, MUTATORS, Mutant, TARGET_CLASSES, build_script,
-        changed_lines, gradle, judge, justifications, kotlin_source, mutants, place, report, step,
+        changed_lines, gradle, guard, judge, justifications, kotlin_source, mutants, place, report,
+        step,
     };
     use crate::verify::{Verdict, upstream};
 
@@ -1357,6 +1359,14 @@ mod tests {
                 "1: `Negate Conditionals` is not a mutator of Pitest",
             ),
             (
+                format!("{DIRECTIVE}NegateConditionals: x\nval a = 1\n"),
+                "1: `NegateConditionals` is not a mutator of Pitest",
+            ),
+            (
+                format!("{DIRECTIVE}negateConditionalsMutator: x\nval a = 1\n"),
+                "1: `negateConditionalsMutator` is not a mutator of Pitest",
+            ),
+            (
                 format!("val a = 1\n{DIRECTIVE}NegateConditionalsMutator: equivalent\n"),
                 "2: a justification at the end of the file",
             ),
@@ -1472,6 +1482,11 @@ mod tests {
                 "android/core/build.gradle.kts:12: Pitest is configured outside the pitest block",
             ),
             (
+                // A brace inside the block does not close it.
+                with("threads = run {\n        4\n    }\n    verbose = true"),
+                "android/core/build.gradle.kts:13: verbose is not a setting of the pitest block",
+            ),
+            (
                 with("targetClasses.add(\"x\")"),
                 "android/core/build.gradle.kts:10: targetClasses.add(\"x\") is not a setting of \
                  the pitest block",
@@ -1514,6 +1529,24 @@ mod tests {
         assert_eq!(
             kotlin_source(path, "package a\n\n@JvmName(\"b\")\nfun a() = 1\n"),
             Vec::<String>::new()
+        );
+        // An import, an alias or a declaration of one of the names, and a block comment, which
+        // code may follow; a longer name is another one.
+        let text = "import javax.annotation.processing.Generated\n\
+                    import org.pitest.DoNotMutate as Keep\ntypealias Skip = CoverageIgnore\n\
+                    annotation class Generated\n/* @DoNotMutate */ fun a() = 1\n * @Generated\n\
+                    import a.GeneratedCode\nimport a.Generated_Old\ntypealias DoNotMutateX = Int\n";
+        assert_eq!(
+            kotlin_source(path, text),
+            [
+                (1, "Generated"),
+                (2, "DoNotMutate"),
+                (3, "CoverageIgnore"),
+                (4, "Generated"),
+                (5, "DoNotMutate"),
+                (6, "Generated"),
+            ]
+            .map(|(line, name)| format!("{path}:{line}: @{name} keeps Pitest away from its code"))
         );
     }
 
@@ -1795,6 +1828,24 @@ mod tests {
         );
         assert!(!dir.join("gradle.log").exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn guard_passes_without_android_and_fails_on_a_directory_it_cannot_read() {
+        let dir = std::env::temp_dir().join(format!("xtask-pitest-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // No android/ at all: nothing to refuse.
+        let missing = guard(&dir);
+        // A file where the directory should be: an error, never taken for a missing directory.
+        std::fs::write(dir.join("android"), "").unwrap();
+        let unreadable = guard(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(missing, Ok(()));
+        let Err(error) = unreadable else {
+            panic!("{unreadable:?}");
+        };
+        assert!(error.starts_with("could not read android: "), "{error}");
     }
 
     #[test]
