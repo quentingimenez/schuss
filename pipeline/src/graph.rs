@@ -15,6 +15,11 @@ const TOLERANCE: f64 = 15.0;
 /// Metres in a degree of latitude: the mean radius of the Earth, 6 371 008.8 m, times π / 180.
 const METRES_PER_DEGREE: f64 = 6_371_008.8 * std::f64::consts::PI / 180.0;
 
+/// The height in degrees of a row of the grid that finds the ends within the tolerance of each
+/// other: 16 m, a little more than the tolerance, so that two of them are in one row or in two
+/// rows next to each other, whatever the rounding.
+const ROW: f64 = 16.0 / METRES_PER_DEGREE;
+
 /// A position, WGS 84: longitude and latitude in degrees, elevation in metres when known.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Pos {
@@ -191,26 +196,42 @@ fn merge(ends: &[Pos], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
     for &(first, last) in open {
         (other[first], other[last]) = (Some(last), Some(first));
     }
-    let mut close = Vec::new();
-    for i in 0..ends.len() {
-        for j in 0..i {
-            let distance = metres(ends[i], ends[j]);
-            if within(distance) {
-                close.push((distance, j, i));
-            }
+    // The ends by row, then from west to east: the ends at one point, next to each other, are
+    // one group. The two ends of an open line are never at one point.
+    let mut sorted: Vec<usize> = (0..ends.len()).collect();
+    sorted.sort_by(|&a, &b| {
+        let (a, b) = (ends[a], ends[b]);
+        let lon = (a.lon + 0.0).total_cmp(&(b.lon + 0.0));
+        row(a)
+            .cmp(&row(b))
+            .then(lon)
+            .then((a.lat + 0.0).total_cmp(&(b.lat + 0.0)))
+    });
+    let groups: Vec<&[usize]> = sorted
+        .chunk_by(|&a, &b| same_point(ends[a], ends[b]))
+        .collect();
+    let mut group = vec![0; ends.len()];
+    for (g, ends) in groups.iter().enumerate() {
+        for &end in *ends {
+            group[end] = g;
         }
     }
+    let points: Vec<Pos> = groups.iter().map(|ends_| ends[ends_[0]]).collect();
+    let mut close = close(&points);
     close.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    let mut node: Vec<usize> = (0..ends.len()).collect();
-    let mut members: Vec<Vec<usize>> = (0..ends.len()).map(|end| vec![end]).collect();
-    for (_, i, j) in close {
-        let (one, two) = (node[i], node[j]);
+    // The node of each group, and the groups of each node.
+    let mut node: Vec<usize> = (0..groups.len()).collect();
+    let mut members: Vec<Vec<usize>> = (0..groups.len()).map(|g| vec![g]).collect();
+    for (_, g, h) in close {
+        let (one, two) = (node[g], node[h]);
         let near = |a: &usize| {
-            members[two]
-                .iter()
-                .all(|b| within(metres(ends[*a], ends[*b])))
+            let a = points[*a];
+            members[two].iter().all(|b| within(metres(a, points[*b])))
         };
-        let apart = |a: &usize| other[*a].is_some_and(|b| node[b] == two);
+        let apart = |a: &usize| {
+            let apart = |end: &usize| other[*end].is_some_and(|b| node[group[b]] == two);
+            groups[*a].iter().any(apart)
+        };
         if one != two && members[one].iter().all(near) && !members[one].iter().any(apart) {
             let (keep, gone) = if members[one].len() < members[two].len() {
                 (two, one)
@@ -218,18 +239,58 @@ fn merge(ends: &[Pos], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
                 (one, two)
             };
             let gone = std::mem::take(&mut members[gone]);
-            for &end in &gone {
-                node[end] = keep;
+            for &g in &gone {
+                node[g] = keep;
             }
             members[keep].extend(gone);
         }
     }
     let positions = members
         .iter()
-        .zip(ends)
-        .map(|(members, &end)| position(members.iter().map(|&i| ends[i])).unwrap_or(end))
+        .zip(&points)
+        .map(|(members, &point)| {
+            let ends = members
+                .iter()
+                .flat_map(|&g| groups[g].iter().map(|&end| ends[end]));
+            position(ends).unwrap_or(point)
+        })
         .collect();
-    (node, positions)
+    (
+        (0..ends.len()).map(|end| node[group[end]]).collect(),
+        positions,
+    )
+}
+
+/// The pairs of `points` within the tolerance of each other, each once, with their distance and
+/// their indices, the first one first. `points` are by row, then from west to east: the points
+/// within the tolerance of one are in its row or the next, no further east or west than the
+/// tolerance spans in degrees of longitude at the latitudes of these rows.
+fn close(points: &[Pos]) -> Vec<(f64, usize, usize)> {
+    let mut close = Vec::new();
+    for (g, &p) in points.iter().enumerate() {
+        let width = ROW / (p.lat.abs() + 2.0 * ROW).min(90.0).to_radians().cos();
+        let (west, east, row) = (p.lon - width, p.lon + width, row(p));
+        let next = points.partition_point(|&q| (self::row(q), q.lon) < (row + 1, west));
+        let within_row =
+            |row: i64| move |h: &usize| self::row(points[*h]) == row && points[*h].lon <= east;
+        let same = (g + 1..points.len()).take_while(within_row(row));
+        for h in same.chain((next..points.len()).take_while(within_row(row + 1))) {
+            let distance = metres(p, points[h]);
+            if within(distance) {
+                close.push((distance, g, h));
+            }
+        }
+    }
+    close
+}
+
+/// The row of the grid of a position, from south to north.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a latitude is at most 90 / ROW, 625 459 rows, from the equator"
+)]
+fn row(p: Pos) -> i64 {
+    (p.lat / ROW).floor() as i64
 }
 
 /// The position of a node, one of its ends: the point that most of them share, the first in the
