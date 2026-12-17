@@ -1,6 +1,6 @@
-//! The API of contracts/schuss.udl as the web calls it, before the core reads bundles, from Rust on
-//! the host: the version of the core, `open_bundle`, which refuses every bundle, and what each
-//! variant of `BundleError` gives to JavaScript. `node.rs` reads the same through JavaScript.
+//! The API of contracts/schuss.udl as the web calls it, from Rust on the host: the version of the
+//! core, and what each variant of `BundleError` gives to JavaScript. `summary.rs` and `errors.rs`
+//! read bundles; `node.rs` reads the same through JavaScript.
 
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(
@@ -33,34 +33,6 @@ fn core_version_is_the_version_of_the_workspace() {
 /// The variant and the fields of an error, as its getters give them to JavaScript.
 fn seen(error: &BundleError) -> (BundleErrorVariant, Option<String>, Option<u32>) {
     (error.variant(), error.reason(), error.found())
-}
-
-/// What `open_bundle` says of every bundle until the core reads them.
-fn not_yet() -> (BundleErrorVariant, Option<String>, Option<u32>) {
-    let reason = "the core cannot read bundles yet".to_owned();
-    (BundleErrorVariant::Malformed, Some(reason), None)
-}
-
-fn refused(data: &[u8]) -> (BundleErrorVariant, Option<String>, Option<u32>) {
-    seen(&schuss_wasm::open_bundle(data).err().unwrap())
-}
-
-#[test]
-fn open_bundle_refuses_the_reference_resort_until_the_core_reads_bundles() {
-    let bundle = std::fs::read("../fixtures/pralouvet-1850/bundle.json").unwrap();
-    assert_eq!(refused(&bundle), not_yet());
-}
-
-#[test]
-fn open_bundle_refuses_no_bytes_at_all_as_malformed() {
-    assert_eq!(refused(&[]), not_yet());
-}
-
-#[test]
-fn open_bundle_refuses_a_newer_format_as_malformed_too() {
-    // Not UnsupportedVersion: the core does not read the version yet either.
-    let bundle = br#"{"format": "schuss.bundle", "format_version": 2}"#;
-    assert_eq!(refused(bundle), not_yet());
 }
 
 #[test]

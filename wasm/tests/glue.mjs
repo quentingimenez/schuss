@@ -27,17 +27,63 @@ test("coreVersion is the version of the workspace", () => {
   assert.equal(glue.coreVersion(), workspaceVersion());
 });
 
-test("openBundle throws a BundleError, Malformed, until the core reads bundles", () => {
-  for (const bundle of [new Uint8Array(), new TextEncoder().encode("{}")]) {
+/** The bytes of a file of fixtures/. */
+function fixture(path) {
+  return readFileSync(new URL(`../../fixtures/${path}`, import.meta.url));
+}
+
+/** `difficulty_convention` gives `difficultyConvention`, and `north_america` `NorthAmerica`. */
+function camel(name, upper = false) {
+  const words = name.split("_").map((word) => word[0].toUpperCase() + word.slice(1));
+  return upper ? words.join("") : name.split("_")[0] + words.slice(1).join("");
+}
+
+test("the summary of Pralouvet 1850 is its expected summary, with the names of the API", () => {
+  const resort = glue.openBundle(fixture("pralouvet-1850/bundle.json"));
+  assert.ok(resort instanceof glue.Resort);
+  const summary = resort.summary();
+  assert.ok(summary instanceof glue.ResortSummary);
+  const expected = JSON.parse(fixture("pralouvet-1850/expected/summary.json"));
+  assert.equal(Object.keys(expected).length, 12);
+  for (const [name, value] of Object.entries(expected)) {
+    const read = summary[camel(name)];
+    if (name === "difficulty_convention") {
+      assert.equal(read, camel(value, true));
+    } else if (name === "bbox") {
+      assert.ok(read instanceof glue.BoundingBox);
+      for (const corner of ["west", "south", "east", "north"]) {
+        assert.equal(read[corner], value[corner], `bbox.${corner}`);
+      }
+    } else {
+      // A null of the file is undefined in JavaScript.
+      assert.equal(read, value ?? undefined, name);
+    }
+  }
+});
+
+test("each case of the corpus is read, or throws a BundleError with its variant and field", () => {
+  const variants = new Set();
+  for (const line of fixture("minimal/corpus.jsonl").toString("utf8").split("\n")) {
+    if (line === "") continue;
+    const { name, expected, text, base64 } = JSON.parse(line);
+    const bytes = text === undefined ? Buffer.from(base64, "base64") : Buffer.from(text, "utf8");
+    if (expected.ok) {
+      assert.ok(glue.openBundle(bytes) instanceof glue.Resort, name);
+      continue;
+    }
     assert.throws(
-      () => glue.openBundle(bundle),
+      () => glue.openBundle(bytes),
       (error) => {
-        assert.ok(error instanceof glue.BundleError, String(error));
-        assert.equal(error.variant, "Malformed");
-        assert.equal(error.reason, "the core cannot read bundles yet");
-        assert.equal(error.found, undefined);
+        assert.ok(error instanceof glue.BundleError, `${name}: ${error}`);
+        assert.equal(error.variant, expected.error, name);
+        assert.equal(error.found, expected.found, name);
+        const reason = expected.error === "UnsupportedVersion" ? "undefined" : "string";
+        assert.equal(typeof error.reason, reason, name);
+        assert.notEqual(error.reason, "", name);
+        variants.add(error.variant);
         return true;
       },
     );
   }
+  assert.deepEqual([...variants].sort(), ["Inconsistent", "Malformed", "UnsupportedVersion"]);
 });
