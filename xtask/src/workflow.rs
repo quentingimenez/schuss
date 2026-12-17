@@ -1,7 +1,7 @@
 //! A reader of GitHub Actions workflows, for the drift tests of `verify`. It parses the YAML
 //! (yaml-rust2) and keeps what can change a command line: the keys at each level, the env
-//! names, the runner of each job, every step, and the `pull_request` trigger with its `paths:`
-//! filter.
+//! names, the runner of each job, every step, the events that trigger the workflow, the
+//! `pull_request` trigger with its `paths:` filter, and the `push` trigger with its `branches:`.
 //!
 //! The values the tests compare are strings: a number or a boolean comes out as its text. A list
 //! or a mapping where the reader expects a string, or a string where it expects a mapping, is an
@@ -16,10 +16,16 @@ pub struct Workflow {
     pub keys: Vec<String>,
     /// The names that the top-level `env:` sets.
     pub env: Vec<String>,
+    /// The events that trigger the workflow, in order: the keys of `on`, its items or its text.
+    pub events: Vec<String>,
     /// The keys under `on.pull_request`, empty when the workflow has no such trigger.
     pub pull_request: Vec<String>,
     /// The patterns of `on.pull_request.paths`.
     pub paths: Vec<String>,
+    /// The keys under `on.push`, empty when the workflow has no such trigger.
+    pub push: Vec<String>,
+    /// The branches of `on.push.branches`.
+    pub branches: Vec<String>,
     /// The jobs, in order.
     pub jobs: Vec<Job>,
 }
@@ -75,17 +81,15 @@ pub fn read(text: &str) -> Result<Workflow, String> {
         env: env(root, "the workflow")?,
         ..Workflow::default()
     };
-    if let Some(Yaml::Hash(on)) = get(root, "on") {
-        match get(on, "pull_request") {
-            None | Some(Yaml::Null) => {}
-            Some(trigger) => {
-                let trigger = mapping(trigger, "on.pull_request")?;
-                workflow.pull_request = keys(trigger, "on.pull_request")?;
-                if let Some(paths) = get(trigger, "paths") {
-                    workflow.paths = list(paths, "on.pull_request.paths")?;
-                }
-            }
+    match get(root, "on") {
+        Some(Yaml::Hash(on)) => {
+            workflow.events = keys(on, "on")?;
+            (workflow.pull_request, workflow.paths) = trigger(on, "pull_request", "paths")?;
+            (workflow.push, workflow.branches) = trigger(on, "push", "branches")?;
         }
+        Some(on @ Yaml::Array(_)) => workflow.events = list(on, "on")?,
+        Some(on) => workflow.events = vec![scalar(on, "on")?],
+        None => {}
     }
     if let Some(jobs) = get(root, "jobs") {
         for (id, job) in mapping(jobs, "jobs")? {
@@ -94,6 +98,20 @@ pub fn read(text: &str) -> Result<Workflow, String> {
         }
     }
     Ok(workflow)
+}
+
+/// The keys under `on.<event>`, and the list of its `field`: both empty without the trigger.
+fn trigger(on: &Hash, event: &str, field: &str) -> Result<(Vec<String>, Vec<String>), String> {
+    let place = format!("on.{event}");
+    let Some(trigger) = get(on, event).filter(|trigger| !trigger.is_null()) else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let trigger = mapping(trigger, &place)?;
+    let items = match get(trigger, field) {
+        Some(items) => list(items, &format!("{place}.{field}"))?,
+        None => Vec::new(),
+    };
+    Ok((keys(trigger, &place)?, items))
 }
 
 fn read_job(id: String, job: &Yaml) -> Result<Job, String> {
@@ -257,8 +275,11 @@ jobs:
             Ok(Workflow {
                 keys: strings(&["name", "on", "env", "jobs"]),
                 env: strings(&["TOP"]),
+                events: strings(&["pull_request", "push"]),
                 pull_request: strings(&["types", "paths"]),
                 paths: strings(&["**/*.rs", "Cargo.lock"]),
+                push: strings(&["branches"]),
+                branches: strings(&["main"]),
                 jobs: vec![
                     Job {
                         id: "first".to_owned(),
@@ -345,6 +366,12 @@ jobs:
                 "on:\n  pull_request: [a]\n",
                 "on.pull_request is not a mapping",
             ),
+            ("on:\n  push: [a]\n", "on.push is not a mapping"),
+            (
+                "on:\n  push:\n    branches: main\n",
+                "on.push.branches is not a list",
+            ),
+            ("on: [push, [a]]\n", "on is not a string"),
             ("[a]\n", "the workflow is not a mapping"),
             ("a: 1\n---\nb: 2\n", "2 YAML documents, expected one"),
         ];
@@ -361,8 +388,30 @@ jobs:
             read("on: push\n"),
             Ok(Workflow {
                 keys: strings(&["on"]),
+                events: strings(&["push"]),
                 ..Workflow::default()
             })
+        );
+        assert_eq!(
+            read("on: [push, workflow_dispatch]\n").map(|workflow| workflow.events),
+            Ok(strings(&["push", "workflow_dispatch"]))
+        );
+        assert_eq!(
+            read("name: x\n").map(|workflow| workflow.events),
+            Ok(Vec::new())
+        );
+        // A push to any branch: the trigger is there, without a key or a branch.
+        assert_eq!(
+            read("on:\n  push:\n  workflow_dispatch:\n").map(|workflow| (
+                workflow.events,
+                workflow.push,
+                workflow.branches
+            )),
+            Ok((
+                strings(&["push", "workflow_dispatch"]),
+                Vec::new(),
+                Vec::new()
+            ))
         );
         assert_eq!(
             read("on:\n  pull_request:\n").map(|workflow| workflow.pull_request),

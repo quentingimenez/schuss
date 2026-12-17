@@ -102,7 +102,10 @@ const STAGES: [&str; 33] = [
 /// argv to `calls.log` (one call a line, arguments apart), its directory to `cwd.log` and its
 /// `CARGO_ENCODED_RUSTFLAGS` to `flags.log`, prints a line on stdout, and exits with `code`. The
 /// git stand-in prints a commit for `git merge-base`, the content of `untracked` for
-/// `git ls-files`, and nothing otherwise; it writes the content of `git.err` on stderr. The rustc
+/// `git ls-files`, the content of `changed` for `git diff` (by default, a path under the filter of
+/// paths of each mutation stage: [`CHANGED`]), the file of the repository that `git show
+/// <ref>:<path>` names, and nothing otherwise; it writes the content of `git.err` on stderr. The
+/// rustc
 /// stand-in prints `toolchain`, in the directory, as the sysroot. The cargo stand-in answers
 /// `cargo metadata` with `cargo-target`, in the directory, as the target directory.
 #[cfg(unix)]
@@ -119,6 +122,7 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("changed"), CHANGED).unwrap();
     let log = dir.join("calls.log");
     let cwd = dir.join("cwd.log");
     let flags = dir.join("flags.log");
@@ -141,7 +145,9 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
         let output = if program == "git" {
             format!(
                 "case \"$1\" in merge-base) echo 0123abc ;; ls-files) /bin/cat '{0}/untracked' \
-                 2>/dev/null ;; esac\n[ -f '{0}/git.err' ] && /bin/cat '{0}/git.err' >&2",
+                 2>/dev/null ;; diff) /bin/cat '{0}/changed' ;; show) /bin/cat \"${{2#*:}}\" ;; \
+                 esac\n\
+                 [ -f '{0}/git.err' ] && /bin/cat '{0}/git.err' >&2",
                 dir.display()
             )
         } else if program == "rustc" {
@@ -362,7 +368,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 41, "{cwds}");
+    assert_eq!(cwds.lines().count(), 59, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -440,21 +446,8 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let dir = stand_ins("stand-ins-mutants", 0);
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
-    assert_eq!(
-        calls[34..],
-        argvs(
-            &[
-                &MUTATION_CALLS[..],
-                &[
-                    "npm run test:mutation",
-                    "npm --prefix design run test:mutation",
-                    "npm --prefix web run test:mutation",
-                ],
-            ]
-            .concat()
-        )
-    );
-    assert_eq!(calls.len(), 41, "{calls:?}");
+    assert_eq!(calls[34..], after_the_battery([true, true, true]));
+    assert_eq!(calls.len(), 59, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(
@@ -606,6 +599,155 @@ fn verify_names_the_first_line_git_wrote_when_it_fails() {
         ),
         "{stdout}"
     );
+}
+
+/// The change that the git stand-in prints by default: a path under the filter of paths of each
+/// mutation stage, which therefore runs.
+#[cfg(unix)]
+const CHANGED: &str = "scripts/ci/gate.mjs\0design/tokens.json\0web/src/main.ts\0";
+
+/// The calls with which a mutation stage of `workflow` reads the change (the working tree, HEAD,
+/// the index, the untracked files) and the filter of the upstream, before it runs or is skipped.
+#[cfg(unix)]
+fn filter_calls(workflow: &str) -> Vec<String> {
+    let diff = "git diff --no-color --name-only --no-renames --no-relative -z";
+    vec![
+        "git merge-base HEAD origin/main".to_owned(),
+        format!("{diff} 0123abc --"),
+        format!("{diff} 0123abc HEAD --"),
+        format!("{diff} --cached 0123abc --"),
+        "git ls-files --others --exclude-standard -z".to_owned(),
+        format!("git show origin/main:.github/workflows/{workflow}"),
+    ]
+}
+
+/// The calls of `verify --mutants` after the battery: the Rust mutation step, then each mutation
+/// stage reading its change and its filter, followed by its command line when `runs` says it runs.
+#[cfg(unix)]
+fn after_the_battery(runs: [bool; 3]) -> Vec<Vec<String>> {
+    let mut lines: Vec<String> = MUTATION_CALLS
+        .iter()
+        .map(|line| (*line).to_owned())
+        .collect();
+    let stages = [
+        ("gate-mutation.yml", "npm run test:mutation"),
+        ("design.yml", "npm --prefix design run test:mutation"),
+        ("web.yml", "npm --prefix web run test:mutation"),
+    ];
+    for ((workflow, command), runs) in stages.into_iter().zip(runs) {
+        lines.extend(filter_calls(workflow));
+        if runs {
+            lines.push(command.to_owned());
+        }
+    }
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    argvs(&lines)
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change() {
+    let dir = stand_ins("stand-ins-mutants-filtered", 0);
+    // Only web/ changed: as on a PR, the mutation of the gate and of design does not run.
+    std::fs::write(dir.join("changed"), "web/src/main.ts\0web/package.json\0").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let calls = calls(&dir);
+    assert_eq!(calls[34..], after_the_battery([false, false, true]));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    // The patterns of gate-mutation.yml and design.yml, in their order: a change of a filter
+    // changes these lines.
+    let expected = "PASS mutants (0 mutants tested)\n\
+         SKIP gate-mutation: nothing under scripts/ci/**, stryker.config.mjs, package.json, \
+         package-lock.json, .github/workflows/gate-mutation.yml changed since 0123abc\n\
+         SKIP design-mutation: nothing under design/**, scripts/ci/npm-audit.mjs, \
+         scripts/ci/npm-audit-allow-design.json, .github/workflows/design.yml changed since \
+         0123abc\n\
+         PASS web-mutation (nothing to mutate)\n\
+         verify: 35 passed, 2 skipped, 0 failed\n";
+    assert!(stdout.ends_with(expected), "{stdout}");
+    // The battery runs whole, whatever the change.
+    assert_eq!(
+        stdout
+            .lines()
+            .filter(|line| line.starts_with("PASS "))
+            .count(),
+        35
+    );
+    assert!(stdout.contains("PASS design-npm\n"), "{stdout}");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_runs_every_mutation_stage_when_the_base_is_unknown() {
+    // git fails, so there is no merge base: even an empty change does not skip a stage.
+    let dir = stand_ins_with("stand-ins-mutants-filter-no-base", 0, &[("git", 1)]);
+    std::fs::write(dir.join("changed"), "").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let calls = calls(&dir);
+    for stage in [
+        "npm run test:mutation",
+        "npm --prefix design run test:mutation",
+        "npm --prefix web run test:mutation",
+    ] {
+        assert!(calls.contains(&argvs(&[stage])[0]), "{stage}: {calls:?}");
+    }
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with(
+            "FAIL mutants (git merge-base HEAD origin/main failed: no message)\n\
+             PASS gate-mutation\nPASS design-mutation\nPASS web-mutation (nothing to mutate)\n\
+             verify: 35 passed, 2 failed (commits, mutants)\n"
+        ),
+        "{stdout}"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    for workflow in ["gate-mutation.yml", "design.yml", "web.yml"] {
+        let why = format!(
+            ".github/workflows/{workflow}: the stage runs without its filter of paths: \
+             git merge-base HEAD origin/main failed: no message\n"
+        );
+        assert!(stderr.contains(&why), "{stderr}");
+    }
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_filters_the_change_since_the_branch_a_pr_merges_into() {
+    let dir = stand_ins("stand-ins-mutants-filter-stacked", 0);
+    let env = [("GITHUB_BASE_REF", "feat/base")];
+    let output = xtask_with_env(&dir, &["verify", "--mutants"], &env);
+    let calls = calls(&dir);
+    let merge_bases: Vec<&Vec<String>> = calls
+        .iter()
+        .filter(|call| call.get(1).is_some_and(|arg| arg == "merge-base"))
+        .collect();
+    // The commit check, then the Rust mutation step and the three stages.
+    let stacked = "git merge-base HEAD origin/feat/base";
+    let expected = argvs(&[
+        "git merge-base HEAD origin/main",
+        stacked,
+        stacked,
+        stacked,
+        stacked,
+    ]);
+    assert_eq!(merge_bases, expected.iter().collect::<Vec<_>>());
+    // The filter of each stage is read in the version of that branch too.
+    let shows: Vec<&str> = calls
+        .iter()
+        .filter(|call| call.get(1).is_some_and(|arg| arg == "show"))
+        .map(|call| call[2].as_str())
+        .collect();
+    assert_eq!(
+        shows,
+        [
+            "origin/feat/base:.github/workflows/gate-mutation.yml",
+            "origin/feat/base:.github/workflows/design.yml",
+            "origin/feat/base:.github/workflows/web.yml",
+        ]
+    );
+    assert_eq!(output.status.code(), Some(0));
 }
 
 /// The calls of the Rust mutation step, as `verify --mutants` and `mutants` make them.

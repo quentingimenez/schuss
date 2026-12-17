@@ -115,6 +115,28 @@ Comme dans LiveChat :
   changée, et une fin qui ne dit ni l'un ni l'autre échoue). Un
   fichier `.rs` non suivi par Git échappe à `git diff` : l'étape échoue alors en le nommant,
   d'où le `git add -N .` d'avant.
+- Une étape de mutation dont le workflow filtre les chemins de ses PR (`on.pull_request.paths`)
+  ne tourne que si le changement touche l'un d'eux, comme en CI. Sinon, sa ligne dit pourquoi :
+  `SKIP gate-mutation: nothing under scripts/ci/**, … changed since <base>`. Un saut n'est pas
+  un échec, et la ligne de fin le compte à part (`35 passed, 2 skipped, 0 failed`).
+  - Les motifs sont lus dans le workflow au lancement (`xtask/src/path_filter.rs`), jamais
+    recopiés. GitHub lit le workflow du commit de fusion : les motifs de l'arbre de travail
+    comptent, et ceux de la branche amont aussi (`git show origin/main:<workflow>`). Si cette
+    version ne se lit pas, l'étape tourne.
+  - Le changement compte chaque chemin qui diffère de la base commune de l'étape `mutants`, dans
+    l'arbre de travail, dans `HEAD` ou dans l'index. S'y ajoutent les fichiers montrés par
+    `git add -N .` et les fichiers non suivis que Git n'ignore pas. Un changement défait dans
+    l'arbre seul compte encore. Un renommage compte pour ses deux chemins.
+  - Seul `on.pull_request` filtre. Si un autre déclencheur lance le workflow (`merge_group`,
+    `push` sur une autre branche que `main`…), l'étape tourne et stderr dit lequel. Un lancement
+    manuel (`workflow_dispatch`) et un `push` sur `main` seul ne tournent pas sur une PR : ils ne
+    changent rien.
+  - Deux formes de motif seulement, celles des workflows : un chemin exact et `<dossier>/**`.
+    Une autre forme (`*` seul, `?`, `!`, des crochets…) fait échouer l'étape : on ne devine pas
+    ce que ferait GitHub. Un chemin que Git n'écrirait pas aussi : `./` ou `/` au début, `//`,
+    `/` à la fin, un nom `.` ou `..`, une espace à un bout.
+  - Sans base (pas de `origin/main`), chaque étape tourne, et stderr dit pourquoi.
+  - Sans `--mutants`, rien ne change : la batterie lance tout.
 - La ligne de l'étape `mutants` donne le nombre de mutants testés, lu dans le résumé de
   cargo-mutants : `PASS mutants (12 mutants tested)`. Sans mutant, cargo-mutants n'écrit rien sur
   stdout, et la ligne dit `PASS mutants (0 mutants tested)` : un vert sans mutant se voit. S'il

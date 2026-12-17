@@ -13,3 +13,11 @@ build = false
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# Reads the corpus of fixtures/minimal/ and the expected summaries, and writes bundles again in
+# core/tests/properties.rs; `float_roundtrip` reads each number as the nearest double, as the core
+# does.
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
+# The properties of core/tests/properties.rs; without `fork` and `timeout`, which start processes.
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
