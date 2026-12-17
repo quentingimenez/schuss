@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             Shell(
                 palette =
-                    palette(
+                    palettes.of(
                         appearance(theme = null, scheme = null, systemDark = isSystemInDarkTheme()),
                     ),
                 version = version,

@@ -1,16 +1,14 @@
 package io.github.quentingimenez.schuss
 
-import io.github.quentingimenez.schuss.core.Appearance
-import io.github.quentingimenez.schuss.core.Scheme
-import io.github.quentingimenez.schuss.core.Theme
+import io.github.quentingimenez.schuss.core.Palettes
 import io.github.quentingimenez.schuss.design.SchussPalette
 import io.github.quentingimenez.schuss.design.SchussTokens
 
-/** The palette of design/dist that [appearance] names. */
-fun palette(appearance: Appearance): SchussPalette {
-    val dark = appearance.scheme == Scheme.DARK
-    return when (appearance.theme) {
-        Theme.GIVRE -> if (dark) SchussTokens.givreDark else SchussTokens.givreLight
-        Theme.POUDREUSE -> if (dark) SchussTokens.poudreuseDark else SchussTokens.poudreuseLight
-    }
-}
+/** The palettes of design/dist, for core to pick the one of an appearance. */
+val palettes: Palettes<SchussPalette> =
+    Palettes(
+        givreLight = SchussTokens.givreLight,
+        givreDark = SchussTokens.givreDark,
+        poudreuseLight = SchussTokens.poudreuseLight,
+        poudreuseDark = SchussTokens.poudreuseDark,
+    )

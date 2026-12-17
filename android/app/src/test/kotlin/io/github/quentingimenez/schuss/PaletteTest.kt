@@ -7,12 +7,19 @@ import io.github.quentingimenez.schuss.design.SchussTokens
 import org.junit.Assert.assertSame
 import org.junit.Test
 
+/** The app gives core each palette of design/dist in its place. */
 class PaletteTest {
     @Test
     fun eachAppearanceIsItsPaletteOfDesignDist() {
-        assertSame(SchussTokens.givreLight, palette(Appearance(Theme.GIVRE, Scheme.LIGHT)))
-        assertSame(SchussTokens.givreDark, palette(Appearance(Theme.GIVRE, Scheme.DARK)))
-        assertSame(SchussTokens.poudreuseLight, palette(Appearance(Theme.POUDREUSE, Scheme.LIGHT)))
-        assertSame(SchussTokens.poudreuseDark, palette(Appearance(Theme.POUDREUSE, Scheme.DARK)))
+        assertSame(SchussTokens.givreLight, palettes.of(Appearance(Theme.GIVRE, Scheme.LIGHT)))
+        assertSame(SchussTokens.givreDark, palettes.of(Appearance(Theme.GIVRE, Scheme.DARK)))
+        assertSame(
+            SchussTokens.poudreuseLight,
+            palettes.of(Appearance(Theme.POUDREUSE, Scheme.LIGHT)),
+        )
+        assertSame(
+            SchussTokens.poudreuseDark,
+            palettes.of(Appearance(Theme.POUDREUSE, Scheme.DARK)),
+        )
     }
 }
