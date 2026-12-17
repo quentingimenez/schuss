@@ -621,17 +621,6 @@ fn after_the_battery(runs: [bool; 3]) -> Vec<Vec<String>> {
     argvs(&lines)
 }
 
-/// The patterns of the filter of paths of `workflow`, as the skip of its stage names them.
-#[cfg(unix)]
-fn patterns(workflow: &str) -> String {
-    let path = format!(
-        "{}/../.github/workflows/{workflow}",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let text = std::fs::read_to_string(path).unwrap();
-    xtask::workflow::read(&text).unwrap().paths.join(", ")
-}
-
 #[cfg(unix)]
 #[test]
 fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change() {
@@ -642,16 +631,17 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
     let calls = calls(&dir);
     assert_eq!(calls[31..], after_the_battery([false, false, true]));
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let expected = format!(
-        "PASS mutants (0 mutants tested)\n\
-         SKIP gate-mutation: nothing under {} changed since 0123abc\n\
-         SKIP design-mutation: nothing under {} changed since 0123abc\n\
+    // The patterns of gate-mutation.yml and design.yml, in their order: a change of a filter
+    // changes these lines.
+    let expected = "PASS mutants (0 mutants tested)\n\
+         SKIP gate-mutation: nothing under scripts/ci/**, stryker.config.mjs, package.json, \
+         package-lock.json, .github/workflows/gate-mutation.yml changed since 0123abc\n\
+         SKIP design-mutation: nothing under design/**, scripts/ci/npm-audit.mjs, \
+         scripts/ci/npm-audit-allow-design.json, .github/workflows/design.yml changed since \
+         0123abc\n\
          PASS web-mutation (nothing to mutate)\n\
-         verify: 32 passed, 2 skipped, 0 failed\n",
-        patterns("gate-mutation.yml"),
-        patterns("design.yml")
-    );
-    assert!(stdout.ends_with(&expected), "{stdout}");
+         verify: 32 passed, 2 skipped, 0 failed\n";
+    assert!(stdout.ends_with(expected), "{stdout}");
     // The battery runs whole, whatever the change.
     assert_eq!(
         stdout
