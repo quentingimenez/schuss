@@ -115,7 +115,10 @@ téléphone, à partir d'Android 12. Les traces viendront ; la règle est posée
 **L'émulateur, dans la CI seulement.** L'espace Coder n'a pas KVM. `android-emulator.yml` lance
 les tests instrumentés sur l'API 26 et l'API 37.0, en clair puis en sombre : la coquille, ses
 textes, sa couleur de fond et l'Accessibility Test Framework. Tout le reste tourne aussi dans
-Coder, par `cargo xtask verify`.
+Coder, par `cargo xtask verify`. `verify` ne rejoue pas ce workflow, mais ses tests de dérive le
+lisent comme les autres : ni `continue-on-error`, ni d'autre condition que les leurs et celle qui
+crée l'AVD, ni opérateur du shell dans une ligne de `run`, des blocs d'installation au texte
+exact, et le script de l'émulateur tel quel, sans `|| true` qui cacherait l'échec d'un test.
 
 ## Les versions
 

@@ -939,6 +939,11 @@ mod tests {
     const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
     const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
     const ANDROID_YML: &str = include_str!("../../.github/workflows/android.yml");
+    const ANDROID_EMULATOR_YML: &str = include_str!("../../.github/workflows/android-emulator.yml");
+
+    /// The workflow of the emulator tests, which `verify` does not replay: the drift tests check
+    /// it all the same, with what an emulator needs on top ([`EMULATOR_JOB_KEYS`]…).
+    const EMULATOR: &str = "android-emulator.yml";
 
     /// The workflows that `verify` replays, by file name: each one runs only its own stages.
     const REPLAYED: [(&str, Workflow); 7] = [
@@ -972,6 +977,55 @@ mod tests {
     const JOB_KEYS: [&str; 5] = ["name", "runs-on", "timeout-minutes", "env", "steps"];
     const STEP_KEYS: [&str; 6] = ["name", "uses", "with", "run", "env", "if"];
     const PULL_REQUEST_KEYS: [&str; 2] = ["types", "paths"];
+
+    /// What the emulator workflow may have on top: the matrix of its API levels, and the id of the
+    /// step whose cache holds the AVD. `continue-on-error` stays out, as everywhere.
+    const EMULATOR_JOB_KEYS: [&str; 6] = [
+        "name",
+        "runs-on",
+        "timeout-minutes",
+        "env",
+        "steps",
+        "strategy",
+    ];
+    const EMULATOR_STEP_KEYS: [&str; 7] = ["name", "uses", "with", "run", "env", "if", "id"];
+
+    /// The actions of the emulator workflow on top of [`ACTIONS`], and their inputs: the cache of
+    /// the AVD, and the runner that starts the emulator and runs its script.
+    const EMULATOR_ACTIONS: [(&str, &[&str]); 2] = [
+        ("actions/cache", &["path", "key"]),
+        (
+            "ReactiveCircus/android-emulator-runner",
+            &[
+                "api-level",
+                "target",
+                "arch",
+                "force-avd-creation",
+                "emulator-options",
+                "disable-animations",
+                "script",
+            ],
+        ),
+    ];
+
+    /// The condition of the step that creates the AVD, in the emulator workflow only: it runs when
+    /// the cache does not hold the AVD yet, before the tests, and changes none of their verdicts.
+    const AVD_IF: &str = "steps.avd.outputs.cache-hit != 'true'";
+
+    /// The scripts the emulator runner may run, with their exact text: the second runs the
+    /// instrumented tests, each line a command whose failure fails the step.
+    const EMULATOR_SCRIPTS: [&str; 2] = [
+        "echo \"The AVD and its snapshot are ready.\"",
+        "adb shell cmd uimode night no
+sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=light
+adb shell cmd uimode night yes
+sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=dark
+",
+    ];
+
+    /// What a single-line run of the emulator workflow may not hold, as no stage replays it: an
+    /// operator that could hide its failure, or run something else.
+    const SHELL_OPERATORS: [&str; 7] = ["|", "&", ";", "$(", "`", ">", "<"];
 
     /// The actions a replayed workflow may use, pinned by commit, and the inputs each may take.
     /// Each one sets up a tool or a cache, or keeps a report of a failed run: none can change a
@@ -1030,9 +1084,30 @@ mod tests {
     const UPLOAD_IF: &str = "failure()";
     const UPLOAD: &str = "actions/upload-artifact@";
 
+    /// The JDK and the SDK packages of the android lane, as android.yml and the emulator workflow
+    /// install them.
+    const JDK_BLOCK: &str = r#"curl -sSfL -o "$RUNNER_TEMP/jdk.tgz" \
+  "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-${JDK_VERSION/+/%2B}/OpenJDK21U-jdk_x64_linux_hotspot_${JDK_VERSION/+/_}.tar.gz"
+echo "${JDK_SHA256}  $RUNNER_TEMP/jdk.tgz" | sha256sum -c -
+mkdir -p "$RUNNER_TEMP/jdk"
+tar -xzf "$RUNNER_TEMP/jdk.tgz" -C "$RUNNER_TEMP/jdk" --strip-components=1
+echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+echo "$RUNNER_TEMP/jdk/bin" >> "$GITHUB_PATH"
+"#;
+    const SDK_BLOCK: &str = r#"curl -sSfL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+  "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip"
+echo "${ANDROID_CMDLINE_TOOLS_SHA256}  $RUNNER_TEMP/cmdline-tools.zip" | sha256sum -c -
+unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$RUNNER_TEMP"
+rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+mv "$RUNNER_TEMP/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+read -ra packages <<< "$ANDROID_PACKAGES"
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
+"#;
+
     /// The multi-line runs, by workflow and step name, with their exact text: each one installs
-    /// a tool, whose versions and checksums `ci_pins` compares with the Dockerfile.
-    const INSTALL_BLOCKS: [(&str, &str, &str); 4] = [
+    /// a tool, whose versions and checksums `ci_pins` compares with the Dockerfile, or lets the
+    /// emulator use KVM.
+    const INSTALL_BLOCKS: [(&str, &str, &str); 7] = [
         (
             "repo.yml",
             "Install actionlint and shellcheck",
@@ -1049,30 +1124,11 @@ tar -xJf "$RUNNER_TEMP/shellcheck.txz" -C "$RUNNER_TEMP/bin" --strip-components=
 echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 "#,
         ),
-        (
-            "android.yml",
-            "Install the JDK",
-            r#"curl -sSfL -o "$RUNNER_TEMP/jdk.tgz" \
-  "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-${JDK_VERSION/+/%2B}/OpenJDK21U-jdk_x64_linux_hotspot_${JDK_VERSION/+/_}.tar.gz"
-echo "${JDK_SHA256}  $RUNNER_TEMP/jdk.tgz" | sha256sum -c -
-mkdir -p "$RUNNER_TEMP/jdk"
-tar -xzf "$RUNNER_TEMP/jdk.tgz" -C "$RUNNER_TEMP/jdk" --strip-components=1
-echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
-echo "$RUNNER_TEMP/jdk/bin" >> "$GITHUB_PATH"
-"#,
-        ),
+        ("android.yml", "Install the JDK", JDK_BLOCK),
         (
             "android.yml",
             "Install the packages of the Android SDK",
-            r#"curl -sSfL -o "$RUNNER_TEMP/cmdline-tools.zip" \
-  "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip"
-echo "${ANDROID_CMDLINE_TOOLS_SHA256}  $RUNNER_TEMP/cmdline-tools.zip" | sha256sum -c -
-unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$RUNNER_TEMP"
-rm -rf "$ANDROID_HOME/cmdline-tools/latest"
-mv "$RUNNER_TEMP/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-read -ra packages <<< "$ANDROID_PACKAGES"
-"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
-"#,
+            SDK_BLOCK,
         ),
         (
             "android.yml",
@@ -1083,6 +1139,21 @@ curl -sSfL -o "$RUNNER_TEMP/bin/osv-scanner" \
 echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/bin/osv-scanner" | sha256sum -c -
 chmod +x "$RUNNER_TEMP/bin/osv-scanner"
 echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+"#,
+        ),
+        (EMULATOR, "Install the JDK", JDK_BLOCK),
+        (
+            EMULATOR,
+            "Install the packages of the Android SDK",
+            SDK_BLOCK,
+        ),
+        (
+            EMULATOR,
+            "Let the runner use KVM",
+            r#"echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+  | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+sudo udevadm control --reload-rules
+sudo udevadm trigger --name-match=kvm
 "#,
         ),
     ];
@@ -1531,6 +1602,11 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         }
     }
 
+    #[test]
+    fn the_emulator_workflow_hides_no_failure_of_its_tests() {
+        check_workflow(EMULATOR, &workflow::read(ANDROID_EMULATOR_YML).unwrap());
+    }
+
     fn check_workflow(name: &str, read: &workflow::Workflow) {
         only(name, "the workflow", &read.keys, &WORKFLOW_KEYS);
         only(
@@ -1540,8 +1616,13 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             &PULL_REQUEST_KEYS,
         );
         only(name, "env", &read.env, &ALLOWED_ENV);
+        let job_keys: &[&str] = if name == EMULATOR {
+            &EMULATOR_JOB_KEYS
+        } else {
+            &JOB_KEYS
+        };
         for job in &read.jobs {
-            only(name, &job.id, &job.keys, &JOB_KEYS);
+            only(name, &job.id, &job.keys, job_keys);
             only(name, &job.id, &job.env, &ALLOWED_ENV);
             for step in &job.steps {
                 check_step(name, step);
@@ -1560,13 +1641,26 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     }
 
     fn check_step(workflow: &str, step: &Step) {
-        only(workflow, "a step", &step.keys, &STEP_KEYS);
+        let emulator = workflow == EMULATOR;
+        let step_keys: &[&str] = if emulator {
+            &EMULATOR_STEP_KEYS
+        } else {
+            &STEP_KEYS
+        };
+        only(workflow, "a step", &step.keys, step_keys);
         only(workflow, "a step", &step.env, &ALLOWED_ENV);
         let upload = step
             .uses
             .as_deref()
             .is_some_and(|uses| uses.starts_with(UPLOAD));
-        if upload {
+        let creates_the_avd = emulator
+            && step
+                .uses
+                .as_deref()
+                .is_some_and(|uses| uses.starts_with("ReactiveCircus/android-emulator-runner@"));
+        if creates_the_avd && step.condition.as_deref() == Some(AVD_IF) {
+            // Checked as an action below.
+        } else if upload {
             assert_eq!(
                 step.condition.as_deref(),
                 Some(UPLOAD_IF),
@@ -1582,6 +1676,14 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             (Some(uses), None) => check_action(workflow, uses, step),
             (None, Some(run)) => {
                 assert!(step.with.is_empty(), "{workflow}: {step:?}");
+                if emulator && !run.contains('\n') {
+                    assert!(
+                        !SHELL_OPERATORS
+                            .iter()
+                            .any(|operator| run.contains(operator)),
+                        "{workflow}: a run line with a shell operator: {run}"
+                    );
+                }
                 if run.contains('\n') {
                     let block = INSTALL_BLOCKS
                         .iter()
@@ -1606,8 +1708,14 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
             commit.len() == 40 && commit.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
             "{workflow}: {uses} is not pinned by commit"
         );
+        let emulator: &[(&str, &[&str])] = if workflow == EMULATOR {
+            &EMULATOR_ACTIONS
+        } else {
+            &[]
+        };
         let inputs = ACTIONS
             .iter()
+            .chain(emulator)
             .find(|(known, _)| *known == action)
             .map_or_else(|| panic!("{workflow} uses {action}"), |(_, inputs)| *inputs);
         for (input, value) in &step.with {
@@ -1615,25 +1723,42 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
                 inputs.contains(&input.as_str()),
                 "{workflow}: {action} with {input}"
             );
-            let fixed: &[&str] = match input.as_str() {
-                "persist-credentials" => &["false"],
-                "fetch-depth" => &["0"],
-                "cache" => &["npm"],
+            let fixed: &[&str] = match (action, input.as_str()) {
+                // The AVD, its keys and the system image of its API level, by that level.
+                ("actions/cache", "path") => &["~/.android/avd/*\n~/.android/adb*\n\
+                     /usr/local/lib/android/sdk/system-images/android-${{ matrix.api-level }}\n"],
+                ("actions/cache", "key") => &["avd-${{ matrix.api-level }}-default-x86_64"],
+                (_, "api-level") => &["${{ matrix.api-level }}"],
+                (_, "target") => &["default"],
+                (_, "arch") => &["x86_64"],
+                (_, "disable-animations") => &["false", "true"],
+                (_, "emulator-options") => &[
+                    "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none",
+                    "-no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
+                     -camera-back none",
+                ],
+                (_, "script") => &EMULATOR_SCRIPTS,
+                (_, "persist-credentials" | "force-avd-creation") => &["false"],
+                (_, "fetch-depth") => &["0"],
+                (_, "cache") => &["npm"],
                 // The lockfile that keys the cache of a lane.
-                "cache-dependency-path" => &["design/package-lock.json", "web/package-lock.json"],
+                (_, "cache-dependency-path") => {
+                    &["design/package-lock.json", "web/package-lock.json"]
+                }
                 // The reports of the lanes, and nothing else of the runner: the end-to-end tests
                 // of web/, the builds and the failed screenshots of android/.
-                "path" => &[
+                (_, "path") => &[
                     "web/playwright-report/",
                     "android/*/build/reports/\nandroid/app/build/paparazzi/failures/\n",
+                    "android/app/build/reports/androidTests/",
                 ],
-                "save-if" => &["${{ github.ref == 'refs/heads/main' }}"],
+                (_, "save-if") => &["${{ github.ref == 'refs/heads/main' }}"],
                 // A tool missing from the manifests of install-action is built from crates.io
                 // with its lockfile, as the Dockerfile builds it, never fetched prebuilt.
-                "fallback" => &["cargo-install"],
+                (_, "fallback") => &["cargo-install"],
                 // The open source cache of setup-gradle, and the check of the wrapper jars.
-                "cache-provider" => &["basic"],
-                "validate-wrappers" => &["true"],
+                (_, "cache-provider") => &["basic"],
+                (_, "validate-wrappers") => &["true"],
                 _ => &[],
             };
             assert!(
@@ -1736,14 +1861,136 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     /// Checks that the drift tests refuse each workflow of `cases` with a message that contains
     /// its expected text.
     fn refuse(cases: &[(String, &str)]) {
+        refuse_in("repo.yml", cases);
+    }
+
+    /// [`refuse`], for the workflow `name`.
+    fn refuse_in(name: &str, cases: &[(String, &str)]) {
         for (text, expected) in cases {
             let read = workflow::read(text).unwrap();
-            let message = std::panic::catch_unwind(|| check_workflow("repo.yml", &read))
+            let message = std::panic::catch_unwind(|| check_workflow(name, &read))
                 .err()
                 .and_then(|payload| payload.downcast::<String>().ok())
                 .map_or_else(String::new, |message| *message);
             assert!(message.contains(expected), "{text}: {message:?}");
         }
+    }
+
+    #[test]
+    fn the_drift_tests_refuse_in_the_emulator_workflow_what_could_hide_a_failure() {
+        let job = |step: &str| {
+            format!(
+                "jobs:\n  a:\n    strategy:\n      fail-fast: false\n    steps:\n      - {step}\n"
+            )
+        };
+        let runner =
+            "ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d";
+        let cache = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+        let upload = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
+        let operator = "android-emulator.yml: a run line with a shell operator";
+        let cases = [
+            (
+                job("run: sh android/gradlew -p android :app:assembleDebug || true"),
+                operator,
+            ),
+            (
+                job("run: sh android/gradlew -p android :app:assembleDebug; true"),
+                operator,
+            ),
+            (
+                job("run: sh android/gradlew -p android check & true"),
+                operator,
+            ),
+            (
+                job("run: sh android/gradlew -p android check | tee x"),
+                operator,
+            ),
+            (job("run: sh android/gradlew -p android $(true)"), operator),
+            (
+                job("run: sh android/gradlew -p android check\n        continue-on-error: true"),
+                "a step has continue-on-error",
+            ),
+            (
+                "jobs:\n  a:\n    continue-on-error: true\n    steps: []\n".to_owned(),
+                "a has continue-on-error",
+            ),
+            (
+                job(&format!(
+                    "uses: {runner}\n        with:\n          script: |\n            sh \
+                     android/gradlew -p android :app:connectedDebugAndroidTest || true"
+                )),
+                "ReactiveCircus/android-emulator-runner with script",
+            ),
+            (
+                job(&format!(
+                    "uses: {runner}\n        with:\n          emulator-options: -wipe-data"
+                )),
+                "ReactiveCircus/android-emulator-runner with emulator-options",
+            ),
+            (
+                job(&format!(
+                    "uses: {runner}\n        with:\n          channel: canary"
+                )),
+                "ReactiveCircus/android-emulator-runner with channel",
+            ),
+            (
+                job(&format!("uses: {runner}\n        if: always()")),
+                "a step runs if",
+            ),
+            (
+                job("run: x\n        if: steps.avd.outputs.cache-hit != 'true'"),
+                "a step runs if",
+            ),
+            (
+                job(&format!("uses: {cache}\n        with:\n          path: .")),
+                "actions/cache with path: .",
+            ),
+            (
+                job(&format!(
+                    "uses: {upload}\n        if: failure()\n        with:\n          path: \
+                     android/app/build/"
+                )),
+                "actions/upload-artifact with path",
+            ),
+            (
+                job("name: Let the runner use KVM\n        run: |\n          true\n          true"),
+                "a multi-line run that is not a known install",
+            ),
+            (
+                job(&format!("uses: evil/cache@{}", &cache[cache.len() - 40..])),
+                "uses evil/cache",
+            ),
+        ];
+        refuse_in(EMULATOR, &cases);
+    }
+
+    #[test]
+    fn the_drift_tests_refuse_in_a_replayed_workflow_what_the_emulator_needs() {
+        let runner =
+            "ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d";
+        let cache = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+        let job = |step: &str| {
+            format!(
+                "jobs:\n  a:\n    strategy:\n      fail-fast: false\n    steps:\n      - {step}\n"
+            )
+        };
+        let plain = |step: &str| format!("jobs:\n  a:\n    steps:\n      - {step}\n");
+        refuse(&[
+            (job("run: x"), "repo.yml: a has strategy"),
+            (plain(&format!("uses: {cache}")), "uses actions/cache"),
+            (
+                plain(&format!("uses: {runner}")),
+                "uses ReactiveCircus/android-emulator-runner",
+            ),
+            (
+                plain(&format!("uses: {runner}\n        if: {AVD_IF}")),
+                "a step runs if",
+            ),
+            (
+                "jobs:\n  a:\n    steps:\n      - id: x\n        run: x\n".to_owned(),
+                "a step has id",
+            ),
+        ]);
     }
 
     #[test]
