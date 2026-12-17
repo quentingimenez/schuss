@@ -86,6 +86,30 @@ cœur avant de le publier.
   chaque lieu, bords compris et sans tolérance.
 - `tiles` : `min_zoom` ≤ `max_zoom`.
 
+### La difficulté
+
+`difficulty` garde la valeur d'OpenStreetMap (`piste:difficulty`). L'app la lit selon la
+`difficulty_convention` de la station, et en tire un niveau, le même sur les trois plateformes :
+
+| `difficulty` | `europe` | `north_america` | `japan` |
+|---|---|---|---|
+| `novice` | vert | vert | vert |
+| `easy` | bleu | vert | vert |
+| `intermediate` | rouge | bleu | rouge |
+| `advanced` | noir | noir | noir |
+| `expert` | double noir | double noir | double noir |
+| `freeride` | freeride | freeride | freeride |
+| `extreme` | extrême | extrême | extrême |
+| `null` | aucun | aucun | aucun |
+
+- Une difficulté connue ne ressemble jamais à une difficulté inconnue : `expert`, `freeride` et
+  `extreme` gardent leur niveau partout.
+- `null` n'a pas de niveau : la piste se dessine sans couleur de difficulté, et sans pictogramme.
+- Sur la carte, la couleur dit le niveau. Les pictogrammes de niveau vont dans la légende, la
+  fiche piste et les listes, et sur la carte seulement avec l'option d'accessibilité
+  ([décision 0018](../docs/decisions/0018-pictogrammes-de-la-carte.md)).
+- Ces règles ne changent pas les octets du paquet : elles ne montent pas `format_version`.
+
 ### Les autres règles
 
 - Chaque propriété est toujours présente, `null` quand la source ne la donne pas.
