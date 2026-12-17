@@ -183,17 +183,11 @@ pub struct BoundingBox {
 
 impl From<schuss_core::BoundingBox> for BoundingBox {
     fn from(bbox: schuss_core::BoundingBox) -> Self {
-        let schuss_core::BoundingBox {
-            west,
-            south,
-            east,
-            north,
-        } = bbox;
         Self {
-            west,
-            south,
-            east,
-            north,
+            west: bbox.west,
+            south: bbox.south,
+            east: bbox.east,
+            north: bbox.north,
         }
     }
 }
@@ -242,33 +236,19 @@ pub struct ResortSummary {
 
 impl From<schuss_core::ResortSummary> for ResortSummary {
     fn from(summary: schuss_core::ResortSummary) -> Self {
-        let schuss_core::ResortSummary {
-            id,
-            name,
-            country,
-            timezone,
-            emergency_number,
-            difficulty_convention,
-            bbox,
-            website,
-            attribution,
-            runs,
-            lifts,
-            pois,
-        } = summary;
         Self {
-            id,
-            name,
-            country,
-            timezone,
-            emergency_number,
-            difficulty_convention: difficulty_convention.into(),
-            bbox: bbox.into(),
-            website,
-            attribution,
-            runs,
-            lifts,
-            pois,
+            id: summary.id,
+            name: summary.name,
+            country: summary.country,
+            timezone: summary.timezone,
+            emergency_number: summary.emergency_number,
+            difficulty_convention: summary.difficulty_convention.into(),
+            bbox: summary.bbox.into(),
+            website: summary.website,
+            attribution: summary.attribution,
+            runs: summary.runs,
+            lifts: summary.lifts,
+            pois: summary.pois,
         }
     }
 }
