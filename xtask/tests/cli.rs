@@ -654,8 +654,9 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
          scripts/ci/npm-audit-allow-design.json, .github/workflows/design.yml changed since \
          0123abc\n\
          SKIP style-mutation: nothing under style/**, design/dist/**, design/color.mjs, \
-         contracts/bundle.schema.json, fixtures/pralouvet-1850/**, scripts/ci/npm-audit.mjs, \
-         scripts/ci/npm-audit-allow-style.json, .github/workflows/style.yml changed since 0123abc\n\
+         contracts/bundle.schema.json, contracts/README.md, fixtures/pralouvet-1850/**, \
+         scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-style.json, \
+         .github/workflows/style.yml changed since 0123abc\n\
          PASS web-mutation (nothing to mutate)\n\
          verify: 36 passed, 3 skipped, 0 failed\n";
     assert!(stdout.ends_with(expected), "{stdout}");

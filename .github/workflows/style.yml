@@ -2,11 +2,12 @@ name: style
 
 # The checks of the map style, style/ (the design lane, decision 0016): its tests (the style spec of
 # MapLibre, the tokens of design/dist/, the colour and pictogram of each difficulty, the contrast on
-# the map, the features of the reference resort), the committed styles and review page against
-# what the build writes, byte for byte and without writing over them, the npm audit of the style
-# lockfile, and on a PR the mutation testing of style/ (style/stryker.config.mjs: every mutant
-# killed, or justified next to the code). `cargo xtask verify` replays these command lines
-# verbatim: every single-line `run:` here is a stage of xtask/src/verify.rs.
+# the map, the levels of contracts/README.md, the features of the reference resort), the committed
+# styles and review page against what the build writes, byte for byte and without writing over
+# them, the npm audit of the style lockfile, and on a PR the mutation testing of style/
+# (style/stryker.config.mjs: every mutant killed, or justified next to the code). `cargo xtask
+# verify` replays these command lines verbatim: every single-line `run:` here is a stage of
+# xtask/src/verify.rs.
 
 on:
   pull_request:
@@ -16,6 +17,7 @@ on:
       - "design/dist/**"
       - "design/color.mjs"
       - "contracts/bundle.schema.json"
+      - "contracts/README.md"
       - "fixtures/pralouvet-1850/**"
       - "scripts/ci/npm-audit.mjs"
       - "scripts/ci/npm-audit-allow-style.json"

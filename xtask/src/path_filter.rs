@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn the_mutation_of_style_runs_on_a_change_of_style_or_of_what_it_reads_alone() {
         // What style/ reads outside itself: the built tokens of design/, the bundle schema, the
-        // reference resort, and the audit of its lockfile.
+        // levels of the difficulties, the reference resort, and the audit of its lockfile.
         for path in [
             "style/style.mjs",
             "style/tests/style.test.mjs",
@@ -304,6 +304,7 @@ mod tests {
             "design/dist/schuss-theme.css",
             "design/color.mjs",
             "contracts/bundle.schema.json",
+            "contracts/README.md",
             "fixtures/pralouvet-1850/bundle.json",
             "scripts/ci/npm-audit-allow-style.json",
         ] {
