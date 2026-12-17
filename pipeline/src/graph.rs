@@ -58,7 +58,7 @@ pub(crate) fn build(
     // A run or a lift longer than the tolerance keeps its two ends apart, whatever lies between.
     let apart: Vec<_> = lines
         .into_iter()
-        .filter(|&(first, last)| metres(ends[first], ends[last]) > TOLERANCE)
+        .filter(|&(first, last)| !within(metres(ends[first], ends[last])))
         .collect();
     let (nodes, positions) = merge(&ends, &apart);
     let mut nodes = nodes.into_iter();
@@ -135,7 +135,7 @@ fn cuts(runs: &[Vec<Pos>], lifts: &[Vec<Pos>]) -> Vec<Vec<(usize, f64)>> {
         {
             for (i, segment) in run.windows(2).enumerate() {
                 let (t, distance) = project(end, segment[0], segment[1]);
-                if distance <= TOLERANCE {
+                if within(distance) {
                     cuts[this].push((i, t));
                 }
             }
@@ -200,7 +200,7 @@ fn merge(ends: &[Pos], apart: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
     for i in 0..ends.len() {
         for j in 0..i {
             let distance = metres(ends[i], ends[j]);
-            if distance <= TOLERANCE {
+            if within(distance) {
                 close.push((distance, j, i));
             }
         }
@@ -225,6 +225,11 @@ fn merge(ends: &[Pos], apart: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
         }
     }
     (nodes, positions)
+}
+
+/// Whether a distance in metres is within the tolerance.
+fn within(distance: f64) -> bool {
+    distance <= TOLERANCE
 }
 
 /// The order of positions: by longitude, latitude, then elevation, a known one first.
