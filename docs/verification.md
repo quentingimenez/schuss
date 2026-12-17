@@ -120,7 +120,7 @@ Comme dans LiveChat :
 - Une étape de mutation dont le workflow filtre les chemins de ses PR (`on.pull_request.paths`)
   ne tourne que si le changement touche l'un d'eux, comme en CI. Sinon, sa ligne dit pourquoi :
   `SKIP gate-mutation: nothing under scripts/ci/**, … changed since <base>`. Un saut n'est pas
-  un échec, et la ligne de fin le compte à part (`32 passed, 2 skipped, 0 failed`).
+  un échec, et la ligne de fin le compte à part (`34 passed, 3 skipped, 0 failed`).
   - Les motifs sont lus dans le workflow au lancement (`xtask/src/path_filter.rs`), jamais
     recopiés. GitHub lit le workflow du commit de fusion : les motifs de l'arbre de travail
     comptent, et ceux de la branche amont aussi (`git show origin/main:<workflow>`). Si cette

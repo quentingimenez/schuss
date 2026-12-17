@@ -702,6 +702,33 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
 
 #[cfg(unix)]
 #[test]
+fn verify_mutants_runs_pitest_alone_when_the_change_touches_a_path_of_android_yml_alone() {
+    let dir = stand_ins("stand-ins-mutants-android-only", 0);
+    // The judge of Pitest is a path of the filter of android.yml, and of no other.
+    std::fs::write(dir.join("changed"), "xtask/src/pitest.rs\0").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let calls = calls(&dir);
+    assert_eq!(calls[33..], after_the_battery([false, false, false, true]));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let expected = format!(
+        "PASS mutants (0 mutants tested)\n\
+         SKIP gate-mutation: nothing under scripts/ci/**, stryker.config.mjs, package.json, \
+         package-lock.json, .github/workflows/gate-mutation.yml changed since 0123abc\n\
+         SKIP design-mutation: nothing under design/**, scripts/ci/npm-audit.mjs, \
+         scripts/ci/npm-audit-allow-design.json, .github/workflows/design.yml changed since \
+         0123abc\n\
+         SKIP web-mutation: nothing under web/**, design/dist/**, strings/**, \
+         scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-web.json, .github/workflows/web.yml \
+         changed since 0123abc\n\
+         PASS android-mutation ({NOTHING_CHANGED})\n\
+         verify: 34 passed, 3 skipped, 0 failed\n"
+    );
+    assert!(stdout.ends_with(&expected), "{stdout}");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
 fn verify_mutants_runs_every_mutation_stage_when_the_base_is_unknown() {
     // git fails, so there is no merge base: even an empty change does not skip a stage.
     let dir = stand_ins_with("stand-ins-mutants-filter-no-base", 0, &[("git", 1)]);
