@@ -59,7 +59,7 @@ pub const MUTATORS: &str =
     r#"mutators = setOf("STRONGER", "REMOVE_SWITCH", "NON_VOID_METHOD_CALLS")"#;
 
 /// The settings a `pitest { }` block may hold: none of them hides a mutant.
-const SETTINGS: [&str; 8] = [
+pub const SETTINGS: [&str; 8] = [
     "pitestVersion",
     "junit5PluginVersion",
     "targetClasses",
@@ -71,10 +71,10 @@ const SETTINGS: [&str; 8] = [
 ];
 
 /// What hides a mutant from Pitest in a Gradle build, anywhere in its text.
-const HIDING: [&str; 3] = ["excludedMethods", "excludedClasses", "avoidCallsTo"];
+pub const HIDING: [&str; 3] = ["excludedMethods", "excludedClasses", "avoidCallsTo"];
 
 /// The annotations whose code Pitest leaves alone, by their simple name.
-const IGNORED_ANNOTATIONS: [&str; 3] = ["Generated", "DoNotMutate", "CoverageIgnore"];
+pub const IGNORED_ANNOTATIONS: [&str; 3] = ["Generated", "DoNotMutate", "CoverageIgnore"];
 
 /// The mutators a justification names, by the line of the file it covers.
 pub type Justified = BTreeMap<u32, BTreeSet<String>>;
