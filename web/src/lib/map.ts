@@ -1,12 +1,24 @@
 // The map of the app: MapLibre GL JS on the whole screen, in the palette that the page shows.
 import type { MapOptions, StyleSpecification } from 'maplibre-gl';
 
-import { text } from './strings';
+import { type TextKey, text } from './strings';
 import { type Appearance, SCHEMES, THEMES } from './theme';
 
-// The states of the map, which the shell shows.
-export const STATES = { loading: 'loading', ready: 'ready', unsupported: 'unsupported' } as const;
+// The states of the map, which the shell shows. Unsupported: the browser cannot draw it. Failed:
+// MapLibre did not load.
+export const STATES = {
+  loading: 'loading',
+  ready: 'ready',
+  unsupported: 'unsupported',
+  failed: 'failed',
+} as const;
 export type MapState = (typeof STATES)[keyof typeof STATES];
+
+// The text that the shell shows in place of the map, in the states where it has none.
+export const MESSAGES: Partial<Record<MapState, TextKey>> = {
+  [STATES.unsupported]: 'map.unavailable',
+  [STATES.failed]: 'map.failed',
+};
 
 // What the shell asks of the map: open it in a container, hear its state; returns what removes it.
 export type OpenMap = (container: HTMLElement, report: (state: MapState) => void) => () => void;
@@ -49,9 +61,8 @@ export function webgl2(page: Document): boolean {
 }
 
 // Draws the map in `container`, once `load` has loaded MapLibre: never when the browser has no
-// WebGL 2, nor when it has been stopped in the meantime. MapLibre does not load, or refuses to
-// draw: it asks WebGL 2 for a context of its own, with options of its own, which a browser can
-// refuse after the probe. The map cannot be shown then either.
+// WebGL 2, nor when it has been stopped in the meantime. When the import of MapLibre fails (the
+// network lost it), the map failed; when MapLibre refuses to draw, the browser cannot draw it.
 export function showMap(
   container: HTMLElement,
   report: (state: MapState) => void,
@@ -63,13 +74,14 @@ export function showMap(
   }
   let stopped = false;
   let stop = (): void => undefined;
-  void load()
-    .then((create) => {
+  void load().then(
+    (create) => {
       if (!stopped) stop = draw(container, report, create);
-    })
-    .catch(() => {
-      report(STATES.unsupported);
-    });
+    },
+    () => {
+      report(STATES.failed);
+    },
+  );
   return () => {
     stopped = true;
     stop();
@@ -78,7 +90,9 @@ export function showMap(
 
 // Draws the map in `container` with `create`, and restyles it whenever the root changes its
 // palette. Its colour is the one that the container shows (`bg-map` in index.css). The app credits
-// the sources of the map itself: MapLibre shows no attribution of its own.
+// the sources of the map itself: MapLibre shows no attribution of its own. MapLibre asks WebGL 2
+// for a context of its own, with options of its own, which a browser can refuse after the probe:
+// it throws, and the browser cannot draw the map.
 function draw(
   container: HTMLElement,
   report: (state: MapState) => void,
@@ -86,12 +100,18 @@ function draw(
 ): () => void {
   const root = container.ownerDocument.documentElement;
   const style = () => mapStyle(shown(root), getComputedStyle(container).backgroundColor);
-  const map = create({
-    container,
-    style: style(),
-    attributionControl: false,
-    locale: { 'Map.Title': text('map.title') },
-  });
+  let map: Drawn;
+  try {
+    map = create({
+      container,
+      style: style(),
+      attributionControl: false,
+      locale: { 'Map.Title': text('map.title') },
+    });
+  } catch {
+    report(STATES.unsupported);
+    return () => undefined;
+  }
   map.on('load', () => {
     report(STATES.ready);
   });

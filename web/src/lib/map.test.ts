@@ -245,11 +245,11 @@ describe('showMap', () => {
     expect(stop).not.toThrow();
   });
 
-  test('says that it cannot show the map when MapLibre does not load', async () => {
+  test('says that the map failed when MapLibre does not load, which is no refusal', async () => {
     canvases({ getExtension: () => null });
     const { maps, states } = show({ load: () => Promise.reject(new Error('offline')) });
     await tick();
-    expect(states).toEqual(['unsupported']);
+    expect(states).toEqual(['failed']);
     expect(maps).toEqual([]);
   });
 });

@@ -136,6 +136,24 @@ test('when MapLibre is refused WebGL 2 after the probe, the message replaces the
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
+test('when MapLibre cannot be loaded, a message of the contract says so', async ({
+  page,
+  context,
+  errors,
+}) => {
+  // The network loses the chunk of MapLibre: the page, and its service worker, never get it.
+  await context.route(/\/assets\/maplibre-gl-(?!worker)[^/]+\.js$/, (route) => route.abort());
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toHaveText(TEXTS['map.failed'] ?? '');
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.locator('canvas')).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  // What the browser says of the lost chunk, and nothing else, is expected.
+  const lost = errors.filter((error) => error.startsWith('Failed to load resource'));
+  expect(lost.length).toBeGreaterThan(0);
+  errors.splice(0, errors.length, ...errors.filter((error) => !lost.includes(error)));
+});
+
 test('the app opens offline after a first visit', async ({ page, context }) => {
   await page.goto('/');
   await page.evaluate(async () => {
