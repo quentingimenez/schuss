@@ -110,6 +110,11 @@ fn sorted<'a>(ids: impl Iterator<Item = &'a String>) -> Vec<String> {
 /// each node leads to: two nodes have the same number when each one leads to the other. Tarjan's
 /// algorithm, with a stack of its own: a recursion would overflow the stack of the app on a long
 /// line of nodes. Each turn of a loop takes an arc or ends a node: no mutant can loop forever.
+#[expect(
+    clippy::expect_used,
+    reason = "the search ends with every node in a component: one without would be a bug of the \
+              search, and shift every index after it"
+)]
 fn components(arcs: &[Vec<usize>]) -> Vec<usize> {
     // For each node: the order in which the search reaches it, the lowest order of a node still
     // open that it leads back to, and its component once found.
@@ -161,6 +166,9 @@ fn components(arcs: &[Vec<usize>]) -> Vec<usize> {
             }
         }
     }
-    // Every node is in a component once the search ends.
-    component.into_iter().flatten().collect()
+    component
+        .into_iter()
+        .map(|number| number.expect("Tarjan's search puts every node in a component"))
+        .collect()
 }
+
