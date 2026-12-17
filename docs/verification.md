@@ -130,7 +130,8 @@ Comme dans LiveChat :
     changent rien.
   - Deux formes de motif seulement, celles des workflows : un chemin exact et `<dossier>/**`.
     Une autre forme (`*` seul, `?`, `!`, des crochets…) fait échouer l'étape : on ne devine pas
-    ce que ferait GitHub.
+    ce que ferait GitHub. Un chemin que Git n'écrirait pas aussi : `./` ou `/` au début, `//`,
+    `/` à la fin, un nom `.` ou `..`, une espace à un bout.
   - Sans base (pas de `origin/main`), chaque étape tourne, et stderr dit pourquoi.
   - Sans `--mutants`, rien ne change : la batterie lance tout.
 - La ligne de l'étape `mutants` donne le nombre de mutants testés, lu dans le résumé de

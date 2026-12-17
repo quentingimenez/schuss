@@ -19,7 +19,8 @@
 //! The patterns take only the forms the workflows use: a path, which matches that path alone, and
 //! `<directory>/**`, which matches every path under the directory. A pattern with any other
 //! special character of GitHub's filters (`*`, `?`, `+`, `[`, `]`, `!`, `\`) or a brace fails the
-//! stage, rather than a guess at what GitHub would do.
+//! stage, rather than a guess at what GitHub would do. So does a path that git would not write: a
+//! leading `./` or `/`, `//`, a trailing `/`, a `.` or `..` name, or a space at either end.
 
 use std::path::Path;
 
@@ -130,10 +131,13 @@ fn filter(workflow: &str) -> Result<Filter, String> {
 /// The characters of GitHub's filter patterns, but the `**` of `<directory>/**`, and braces.
 const SPECIAL: [char; 9] = ['*', '?', '+', '[', ']', '!', '\\', '{', '}'];
 
-/// Checks that `pattern` has a form this module supports: a path, or `<directory>/**`.
+/// Checks that `pattern` has a form this module supports: a path, or `<directory>/**`, the path
+/// written as git writes it, from the root, so that comparing them as they are is right.
 fn check(pattern: &str) -> Result<(), String> {
     let path = pattern.strip_suffix("/**").unwrap_or(pattern);
-    if path.is_empty() || path.contains(SPECIAL) {
+    let canonical =
+        path.trim() == path && path.split('/').all(|name| !matches!(name, "" | "." | ".."));
+    if !canonical || path.contains(SPECIAL) {
         return Err(format!(
             "unsupported pattern in on.pull_request.paths: {pattern:?}"
         ));
@@ -346,6 +350,63 @@ mod tests {
         assert_eq!(decide_on(LANE, &Ok(change_of(&[]))), skip);
     }
 
+    /// Asserts that `pattern`, after a pattern that matches the change, fails whatever the change:
+    /// the form fails before any match.
+    fn fails_whatever_the_change(pattern: &str) {
+        let workflow =
+            format!("on:\n  pull_request:\n    paths:\n      - lane.json\n      - '{pattern}'\n");
+        for change in [
+            Ok(change_of(&["lane.json"])),
+            Ok(change_of(&["docs/a.md"])),
+            Err("no base".to_owned()),
+        ] {
+            assert_eq!(
+                decide_on(&workflow, &change),
+                Err(format!(
+                    "unsupported pattern in on.pull_request.paths: {pattern:?}"
+                )),
+                "{pattern}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pattern_that_is_not_canonical_fails_whatever_the_change() {
+        // GitHub compares a path from the root as git writes it: these would never match.
+        for pattern in [
+            "./lane.json",
+            "./lane/**",
+            "/lane.json",
+            "/lane/**",
+            "lane//a",
+            "lane//**",
+            "lane/",
+            "lane/a/",
+            ".",
+            "..",
+            "lane/./a",
+            "lane/../lane.json",
+            "../lane/**",
+            "lane/..",
+            " lane.json",
+            "lane.json ",
+            " lane/**",
+            "lane/** ",
+            "\tlane.json",
+        ] {
+            fails_whatever_the_change(pattern);
+        }
+        // A dot that starts or ends a name, or a space inside a path, is canonical.
+        let odd = concat!(
+            "on:\n  pull_request:\n    paths:\n      - .github/a.yml\n      - 'new dir/**'\n",
+            "      - lane..json\n      - lane./**\n"
+        );
+        for path in [".github/a.yml", "new dir/x", "lane..json", "lane./x"] {
+            assert!(runs(odd, &[path]), "{path}");
+        }
+        assert!(skipped(odd, &["github/a.yml", "new/x", "lane.json"]));
+    }
+
     #[test]
     fn a_pattern_of_another_form_fails_whatever_the_change() {
         for pattern in [
@@ -365,23 +426,7 @@ mod tests {
             "lane/{a,b}",
             "",
         ] {
-            // After a pattern that matches the change: the form fails before any match.
-            let workflow = format!(
-                "on:\n  pull_request:\n    paths:\n      - lane.json\n      - '{pattern}'\n"
-            );
-            for change in [
-                Ok(change_of(&["lane.json"])),
-                Ok(change_of(&["docs/a.md"])),
-                Err("no base".to_owned()),
-            ] {
-                assert_eq!(
-                    decide_on(&workflow, &change),
-                    Err(format!(
-                        "unsupported pattern in on.pull_request.paths: {pattern:?}"
-                    )),
-                    "{pattern}"
-                );
-            }
+            fails_whatever_the_change(pattern);
         }
     }
 
