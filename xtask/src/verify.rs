@@ -9,7 +9,9 @@
 //! web/. The verdict line of the Rust step
 //! notes how many mutants cargo-mutants tested: a pass without mutants shows `0 mutants tested`.
 //! The one of `web-mutation` notes how many mutants Stryker tested, or `nothing to mutate`, from
-//! the last line of `web/scripts/mutate-diff.mjs`.
+//! the last line of `web/scripts/mutate-diff.mjs`. A mutation stage whose workflow filters the
+//! paths of its PRs runs only when the change touches one of them, as on a PR; otherwise its line
+//! is `SKIP <name>: <why>`, which is not a failure ([`crate::path_filter`]).
 //!
 //! Every stage runs a command line of a workflow verbatim. The Rust mutation step is the one
 //! exception: `rust.yml` runs it through `cargo xtask mutants` ([`MUTANTS_CI`]), the same code.
@@ -55,6 +57,21 @@ pub enum Workflow {
     Design,
     /// `.github/workflows/web.yml`.
     Web,
+}
+
+impl Workflow {
+    /// The name of its file, in `.github/workflows/`.
+    #[must_use]
+    pub fn file(self) -> &'static str {
+        match self {
+            Workflow::Rust => "rust.yml",
+            Workflow::Repo => "repo.yml",
+            Workflow::GateMutation => "gate-mutation.yml",
+            Workflow::Ffi => "ffi.yml",
+            Workflow::Design => "design.yml",
+            Workflow::Web => "web.yml",
+        }
+    }
 }
 
 /// A stage of the battery: one command line of a workflow.
@@ -408,6 +425,8 @@ pub enum Verdict {
     Pass(Option<String>),
     /// The stage failed, with an optional note.
     Fail(Option<String>),
+    /// The stage did not run, for the reason of the note: not a failure.
+    Skip(String),
 }
 
 impl Stage {
@@ -447,6 +466,15 @@ impl Step {
 
     fn run(self, offline: bool) -> Verdict {
         let root = root();
+        // A mutation stage runs only when the change touches the paths of its workflow, as on a PR.
+        if let Step::Stage(stage) = self
+            && MUTATION_STAGES
+                .iter()
+                .any(|mutation| mutation.name == stage.name)
+            && let Some(verdict) = crate::path_filter::skip(root, stage.workflow, &upstream())
+        {
+            return verdict;
+        }
         match self {
             Step::Stage(stage) if stage.name == WEB_MUTATION => {
                 run_noted(root, &stage.argv(offline), mutate_diff_note)
@@ -568,13 +596,15 @@ pub fn run_mutation(offline: bool) -> u8 {
 }
 
 /// Prints one verdict line per result as each comes, then the summary line, which starts with
-/// `task`. Returns the number of failed stages, at most 255.
+/// `task` and counts the skipped stages apart, when there are some. Returns the number of failed
+/// stages, at most 255.
 pub fn drive(
     task: &str,
     results: impl IntoIterator<Item = (&'static str, Verdict)>,
     out: &mut impl Write,
 ) -> u8 {
     let mut passed = 0_usize;
+    let mut skipped = 0_usize;
     let mut failed = Vec::new();
     for (name, verdict) in results {
         // A broken stdout must not stop the battery: the exit code still tells the result.
@@ -582,14 +612,20 @@ pub fn drive(
         match verdict {
             Verdict::Pass(_) => passed += 1,
             Verdict::Fail(_) => failed.push(name),
+            Verdict::Skip(_) => skipped += 1,
         }
     }
+    let skipped = if skipped == 0 {
+        String::new()
+    } else {
+        format!(", {skipped} skipped")
+    };
     let _ = if failed.is_empty() {
-        writeln!(out, "{task}: {passed} passed, 0 failed")
+        writeln!(out, "{task}: {passed} passed{skipped}, 0 failed")
     } else {
         writeln!(
             out,
-            "{task}: {passed} passed, {} failed ({})",
+            "{task}: {passed} passed{skipped}, {} failed ({})",
             failed.len(),
             failed.join(", ")
         )
@@ -603,6 +639,7 @@ pub fn verdict_line(name: &str, verdict: &Verdict) -> String {
     let (label, note) = match verdict {
         Verdict::Pass(note) => ("PASS", note),
         Verdict::Fail(note) => ("FAIL", note),
+        Verdict::Skip(note) => return format!("SKIP {name}: {note}"),
     };
     match note {
         Some(note) => format!("{label} {name} ({note})"),
@@ -1754,6 +1791,44 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
     }
 
     #[test]
+    fn drive_counts_a_skipped_stage_apart_from_the_passes_and_the_failures() {
+        let (output, code) = drive_to_string(vec![
+            ("fmt", Verdict::Pass(None)),
+            (
+                "gate-mutation",
+                Verdict::Skip("nothing under a/** changed".to_owned()),
+            ),
+            (
+                "design-mutation",
+                Verdict::Skip("nothing under b changed".to_owned()),
+            ),
+        ]);
+        assert_eq!(
+            output,
+            "PASS fmt\nSKIP gate-mutation: nothing under a/** changed\n\
+             SKIP design-mutation: nothing under b changed\n\
+             verify: 1 passed, 2 skipped, 0 failed\n"
+        );
+        assert_eq!(code, 0);
+        let (output, code) = drive_to_string(vec![
+            ("tests", Verdict::Fail(None)),
+            ("web-mutation", Verdict::Skip("why".to_owned())),
+        ]);
+        assert_eq!(
+            output,
+            "FAIL tests\nSKIP web-mutation: why\nverify: 0 passed, 1 skipped, 1 failed (tests)\n"
+        );
+        assert_eq!(code, 1);
+    }
+
+    #[test]
+    fn each_replayed_workflow_names_its_file() {
+        for (name, workflow) in REPLAYED {
+            assert_eq!(workflow.file(), name, "{workflow:?}");
+        }
+    }
+
+    #[test]
     fn drive_caps_the_exit_code_at_255() {
         let results = (0..300).map(|_| ("x", Verdict::Fail(None))).collect();
         let (_, code) = drive_to_string(results);
@@ -1774,6 +1849,10 @@ echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
         assert_eq!(
             verdict_line("fmt", &Verdict::Fail(Some("why".to_owned()))),
             "FAIL fmt (why)"
+        );
+        assert_eq!(
+            verdict_line("web-mutation", &Verdict::Skip("why".to_owned())),
+            "SKIP web-mutation: why"
         );
     }
 

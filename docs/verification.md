@@ -112,6 +112,20 @@ Comme dans LiveChat :
   changée, et une fin qui ne dit ni l'un ni l'autre échoue). Un
   fichier `.rs` non suivi par Git échappe à `git diff` : l'étape échoue alors en le nommant,
   d'où le `git add -N .` d'avant.
+- Une étape de mutation dont le workflow filtre les chemins de ses PR (`on.pull_request.paths`)
+  ne tourne que si le changement touche l'un d'eux, comme en CI. Sinon, sa ligne dit pourquoi :
+  `SKIP gate-mutation: nothing under scripts/ci/**, … changed since <base>`. Un saut n'est pas
+  un échec, et la ligne de fin le compte à part (`32 passed, 2 skipped, 0 failed`).
+  - Les motifs sont lus dans le workflow au lancement (`xtask/src/path_filter.rs`), jamais
+    recopiés.
+  - Le changement va de la base commune de l'étape `mutants` à l'arbre de travail : les
+    commits, les modifications non commitées, les fichiers montrés par `git add -N .` et les
+    fichiers non suivis que Git n'ignore pas. Un renommage compte pour ses deux chemins.
+  - Deux formes de motif seulement, celles des workflows : un chemin exact et `<dossier>/**`.
+    Une autre forme (`*` seul, `?`, `!`, des crochets…) fait échouer l'étape : on ne devine pas
+    ce que ferait GitHub.
+  - Sans base (pas de `origin/main`), chaque étape tourne, et stderr dit pourquoi.
+  - Sans `--mutants`, rien ne change : la batterie lance tout.
 - La ligne de l'étape `mutants` donne le nombre de mutants testés, lu dans le résumé de
   cargo-mutants : `PASS mutants (12 mutants tested)`. Sans mutant, cargo-mutants n'écrit rien sur
   stdout, et la ligne dit `PASS mutants (0 mutants tested)` : un vert sans mutant se voit. S'il
