@@ -172,3 +172,35 @@ fn components(arcs: &[Vec<usize>]) -> Vec<usize> {
         .collect()
 }
 
+#[cfg(test)]
+mod tests {
+    use alloc::collections::BTreeSet;
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use super::components;
+
+    /// The arcs of a line of `nodes` nodes, each one leading to the next, the last to none. A
+    /// million of them would overflow the stack of a test thread with a recursive search.
+    fn line(nodes: usize) -> Vec<Vec<usize>> {
+        let mut arcs: Vec<Vec<usize>> = (1..=nodes).map(|next| vec![next]).collect();
+        arcs[nodes - 1].clear();
+        arcs
+    }
+
+    #[test]
+    fn a_line_of_a_million_nodes_has_one_component_per_node() {
+        let component = components(&line(1_000_000));
+        let apart: BTreeSet<usize> = component.iter().copied().collect();
+        assert_eq!((component.len(), apart.len()), (1_000_000, 1_000_000));
+    }
+
+    #[test]
+    fn a_line_of_a_million_nodes_closed_by_an_arc_back_is_one_component() {
+        let mut arcs = line(1_000_000);
+        arcs[999_999].push(0);
+        let component = components(&arcs);
+        assert_eq!(component.len(), 1_000_000);
+        assert!(component.iter().all(|&number| number == component[0]));
+    }
+}
