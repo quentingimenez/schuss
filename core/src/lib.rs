@@ -21,6 +21,7 @@
 extern crate alloc;
 
 mod bundle;
+mod connectivity;
 mod formats;
 mod json;
 mod schema;
@@ -28,6 +29,7 @@ mod schema;
 pub use bundle::{
     BoundingBox, BundleError, DifficultyConvention, Resort, ResortSummary, open_bundle,
 };
+pub use connectivity::Connectivity;
 
 /// The version of the core: the version of the workspace, in the root `Cargo.toml`, which
 /// `core/tests/version.rs` compares with it.

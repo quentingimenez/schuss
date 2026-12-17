@@ -6,6 +6,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::connectivity::{Connectivity, connectivity};
 use crate::json::{self, Value};
 use crate::schema::{self, Bundle, Edge, Position};
 
@@ -93,6 +94,7 @@ pub struct ResortSummary {
 #[derive(Debug)]
 pub struct Resort {
     summary: ResortSummary,
+    connectivity: Connectivity,
 }
 
 impl Resort {
@@ -100,6 +102,12 @@ impl Resort {
     #[must_use]
     pub fn summary(&self) -> ResortSummary {
         self.summary.clone()
+    }
+
+    /// Which runs and lifts a skier can take and come back from (`docs/specs/connexite.md`).
+    #[must_use]
+    pub fn connectivity(&self) -> Connectivity {
+        self.connectivity.clone()
     }
 }
 
@@ -122,6 +130,7 @@ pub fn open_bundle(data: &[u8]) -> Result<Resort, BundleError> {
     let bundle = schema::read(&document).map_err(malformed)?;
     check_rules(&bundle).map_err(|reason| BundleError::Inconsistent { reason })?;
     Ok(Resort {
+        connectivity: connectivity(&bundle),
         summary: bundle.summary,
     })
 }
