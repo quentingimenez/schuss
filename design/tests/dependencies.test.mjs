@@ -42,7 +42,7 @@ test('package.json declares every program that its scripts and Stryker run', () 
   // Node and npm come with Node; any other program is the bin of a declared package.
   const programs = Object.values(PACKAGE.scripts).flatMap((script) => script.split(/&&|\|\||;|\|/).map((command) => command.trim().split(/\s+/)[0]));
   programs.push(STRYKER.commandRunner.command.split(/\s+/)[0]);
-  assert.deepEqual([...new Set(programs)].sort(), ['node', 'npm', 'stryker']);
+  assert.deepEqual([...new Set(programs)].sort(), ['node', 'stryker']);
   for (const program of programs.filter((name) => !['node', 'npm'].includes(name))) {
     assert.ok(PROGRAMS.includes(program), `${program} is run but no package of package.json installs it`);
   }

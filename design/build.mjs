@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import StyleDictionary from 'style-dictionary';
 
-const DIST = fileURLToPath(new URL('dist', import.meta.url));
+export const DIST = fileURLToPath(new URL('dist', import.meta.url));
 const TOKENS = new URL('tokens.json', import.meta.url);
 // The themes and schemes of the palettes, as tokens.json groups them and checks.json measures them,
 // and the groups that every palette shares.
