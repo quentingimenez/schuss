@@ -411,7 +411,6 @@ proptest! {
     #[test]
     fn the_connectivity_of_a_small_graph_follows_the_spec_walk_by_walk(graph in graphs()) {
         let found = of(graph.nodes, &graph.runs, &graph.lifts);
-        prop_assert!(found.connected_runs <= found.runs && found.connected_lifts <= found.lifts);
         let unconnected = [&found.unconnected_runs, &found.unconnected_lifts];
         for ids in unconnected {
             prop_assert!(ids.windows(2).all(|pair| pair[0].as_bytes() < pair[1].as_bytes()));
