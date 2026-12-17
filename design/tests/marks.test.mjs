@@ -276,6 +276,11 @@ test('the logo is the dotted S of Poudreuse, with Schuss in Archivo beside it, i
   // The word, about 3.9 times as wide as its capitals are tall, ends before 360: checked before
   // the logo is drawn, so that a logo far too wide fails at once.
   assert.ok(width > 119.6 && width < 360, width);
+  // It ends where the advance of its last letter does: 100 + 22/112 × 100 + 75 × 2.885, less 5
+  // trackings of 0.005 × 75 between its 6 letters, is 334.14. The word is closed outlines only:
+  // each starts at M, goes by lines and quadratic curves, and closes at Z.
+  assert.ok(Math.abs(width - 334.14) < 0.05, width);
+  assert.match(shapes(svg).at(-1).d, /^(M[-\d. LQ]+Z)+$/);
   const scale = 2;
   const drawn = await ink(svg, Math.round(width * scale));
   const columns = Math.round(width * scale);

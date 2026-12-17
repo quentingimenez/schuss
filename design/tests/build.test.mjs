@@ -590,13 +590,15 @@ test('--check reads the committed dist/ by default', async () => {
 });
 
 test('the command line exits with the code of main, and refuses an argument it does not know', async () => {
-  // One run of the command line: it exits with the code that main returns, its message on
-  // stderr. Then main itself with each other argument: in a directory of its own, each writes
-  // nothing there. "--check passes on a fresh build" gives main's code and message of a check.
-  const cwd = temporary();
-  const result = spawnSync(process.execPath, [BUILD, '--chek'], { cwd, encoding: 'utf8' });
-  assert.deepEqual([result.status, result.stdout, result.stderr, readdirSync(cwd)], [64, '', '--chek: not an argument of the build\nusage: node build.mjs [--check] [dir]\n', []]);
+  // One run of the command line, on its own arguments: a check of a missing directory exits with
+  // 1, every file missing on stderr and nothing on stdout, not even from Style Dictionary. Then
+  // main itself with each argument that it refuses: in a directory of its own, each writes nothing.
+  const none = join(temporary(), 'none');
+  const result = spawnSync(process.execPath, [BUILD, '--check', none], { encoding: 'utf8' });
+  const missing = ALL.map((name) => `${name}: missing\n`).join('');
+  assert.deepEqual([result.status, result.stdout, result.stderr], [1, '', `${none} is not what the build writes:\n${missing}Run \`npm --prefix design run build\`.\n`]);
   for (const [args, wrong] of [
+    [['--chek'], '--chek'],
     [['-c'], '-c'],
     [['--check', '--x'], '--x'],
     [['a', 'b'], 'b'],
