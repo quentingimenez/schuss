@@ -117,10 +117,13 @@ Comme dans LiveChat :
   `SKIP gate-mutation: nothing under scripts/ci/**, … changed since <base>`. Un saut n'est pas
   un échec, et la ligne de fin le compte à part (`32 passed, 2 skipped, 0 failed`).
   - Les motifs sont lus dans le workflow au lancement (`xtask/src/path_filter.rs`), jamais
-    recopiés.
-  - Le changement va de la base commune de l'étape `mutants` à l'arbre de travail : les
-    commits, les modifications non commitées, les fichiers montrés par `git add -N .` et les
-    fichiers non suivis que Git n'ignore pas. Un renommage compte pour ses deux chemins.
+    recopiés. GitHub lit le workflow du commit de fusion : les motifs de l'arbre de travail
+    comptent, et ceux de la branche amont aussi (`git show origin/main:<workflow>`). Si cette
+    version ne se lit pas, l'étape tourne.
+  - Le changement compte chaque chemin qui diffère de la base commune de l'étape `mutants`, dans
+    l'arbre de travail, dans `HEAD` ou dans l'index. S'y ajoutent les fichiers montrés par
+    `git add -N .` et les fichiers non suivis que Git n'ignore pas. Un changement défait dans
+    l'arbre seul compte encore. Un renommage compte pour ses deux chemins.
   - Deux formes de motif seulement, celles des workflows : un chemin exact et `<dossier>/**`.
     Une autre forme (`*` seul, `?`, `!`, des crochets…) fait échouer l'étape : on ne devine pas
     ce que ferait GitHub.

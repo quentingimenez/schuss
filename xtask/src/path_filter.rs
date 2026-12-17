@@ -4,12 +4,15 @@
 //! changes a path that one of its patterns matches. A mutation stage of such a workflow does the
 //! same in `verify`: it runs only when the change touches one of those paths, and is skipped
 //! otherwise. The patterns are read from the workflow when `verify` runs, never copied here.
+//! GitHub reads the workflow of the merge of the PR with its base: the patterns of the working
+//! tree count, and those of the upstream of the Rust mutation step ([`crate::verify::upstream`])
+//! too. When the upstream version cannot be read, the stage runs.
 //!
-//! The change is the diff from the merge base of `HEAD` and the upstream of the Rust mutation step
-//! ([`crate::verify::upstream`]) to the working tree: committed or not, with the new files that
-//! `git add -N .` shows and the untracked files that git does not ignore. A rename counts as both
-//! of its paths. When the change cannot be read (no upstream), the stage runs, as it would without
-//! a filter.
+//! The change is every path that differs from the merge base of `HEAD` and the upstream, in the
+//! working tree, in `HEAD` or in the index, with the new files that `git add -N .` shows and the
+//! untracked files that git does not ignore: a change undone in one of them alone still counts. A
+//! rename counts as both of its paths. When the change cannot be read (no upstream), the stage
+//! runs, as it would without a filter.
 //!
 //! The patterns take only the forms the workflows use: a path, which matches that path alone, and
 //! `<directory>/**`, which matches every path under the directory. A pattern with any other
@@ -25,89 +28,114 @@ use crate::verify::{Verdict, Workflow, git_output};
 pub struct Change {
     /// The commit the change starts from: the merge base of `HEAD` and the upstream.
     pub base: String,
-    /// The paths it touches, from the root of the repository.
+    /// The paths it touches, from the root of the repository, sorted, each once.
     pub paths: Vec<String>,
 }
 
 /// What the path filter of a workflow makes of its stage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
-    /// The stage runs. The reason, when the workflow has a filter but the change is unknown.
+    /// The stage runs. The reason, when the workflow has a filter that cannot be applied.
     Run(Option<String>),
     /// The stage does not run: the note says which patterns the change missed, since which base.
     Skip(String),
 }
 
-/// What the `paths:` filter of the `pull_request` trigger of `workflow`, a workflow file, makes of
-/// its stage for `change`: it runs when the workflow has no filter, when a path of the change
-/// matches a pattern, or when the change is unknown (its error is the reason); it is skipped
+/// What the `paths:` filter of the `pull_request` trigger makes of a stage for `change`, with
+/// `workflow` the text of the working tree and `upstream` the one of the upstream. The stage runs
+/// when either version has no filter, when a path of the change matches a pattern of either, or
+/// when the change or the upstream version is unknown (its error is the reason); it is skipped
 /// otherwise.
 ///
 /// # Errors
 ///
-/// When the workflow cannot be read, or a pattern has a form this module does not support,
-/// whatever the change.
-pub fn decide(workflow: &str, change: &Result<Change, String>) -> Result<Decision, String> {
-    let paths = crate::workflow::read(workflow)?.paths;
-    let patterns = paths
-        .iter()
-        .map(|pattern| Pattern::read(pattern))
-        .collect::<Result<Vec<_>, _>>()?;
-    if patterns.is_empty() {
+/// When a version cannot be read, or a pattern has a form this module does not support, whatever
+/// the change.
+pub fn decide(
+    workflow: &str,
+    upstream: &Result<String, String>,
+    change: &Result<Change, String>,
+) -> Result<Decision, String> {
+    let tree = filter(workflow)?;
+    let upstream = match upstream {
+        Ok(text) => Ok(filter(text)?),
+        Err(reason) => Err(reason),
+    };
+    let Filter::Paths(mut patterns) = tree else {
         return Ok(Decision::Run(None));
-    }
+    };
     let change = match change {
         Ok(change) => change,
         Err(reason) => return Ok(Decision::Run(Some(reason.clone()))),
     };
+    match upstream {
+        Err(reason) => return Ok(Decision::Run(Some(reason.clone()))),
+        Ok(Filter::Nothing) => return Ok(Decision::Run(None)),
+        Ok(Filter::Paths(paths)) => {
+            for pattern in paths {
+                if !patterns.contains(&pattern) {
+                    patterns.push(pattern);
+                }
+            }
+        }
+    }
     let touched = change
         .paths
         .iter()
-        .any(|path| patterns.iter().any(|pattern| pattern.matches(path)));
+        .any(|path| patterns.iter().any(|pattern| matches(pattern, path)));
     Ok(if touched {
         Decision::Run(None)
     } else {
         Decision::Skip(format!(
             "nothing under {} changed since {}",
-            paths.join(", "),
+            patterns.join(", "),
             change.base
         ))
     })
 }
 
-/// A pattern of a filter of paths, in one of the forms this module supports.
-enum Pattern<'a> {
-    /// A path, which matches that path alone.
-    File(&'a str),
-    /// `<directory>/**`, which matches every path under the directory.
-    Under(&'a str),
+/// What a version of a workflow filters.
+enum Filter {
+    /// The patterns of `on.pull_request.paths`, checked.
+    Paths(Vec<String>),
+    /// Nothing: the stage runs whatever the change.
+    Nothing,
 }
 
-/// The characters of GitHub's filter patterns, but the `**` of [`Pattern::Under`], and braces.
+/// The filter of `workflow`, each pattern checked.
+fn filter(workflow: &str) -> Result<Filter, String> {
+    let paths = crate::workflow::read(workflow)?.paths;
+    for pattern in &paths {
+        check(pattern)?;
+    }
+    Ok(if paths.is_empty() {
+        Filter::Nothing
+    } else {
+        Filter::Paths(paths)
+    })
+}
+
+/// The characters of GitHub's filter patterns, but the `**` of `<directory>/**`, and braces.
 const SPECIAL: [char; 9] = ['*', '?', '+', '[', ']', '!', '\\', '{', '}'];
 
-impl<'a> Pattern<'a> {
-    fn read(pattern: &'a str) -> Result<Self, String> {
-        let read = match pattern.strip_suffix("/**") {
-            Some(directory) => Pattern::Under(directory),
-            None => Pattern::File(pattern),
-        };
-        let (Pattern::File(path) | Pattern::Under(path)) = read;
-        if path.is_empty() || path.contains(SPECIAL) {
-            return Err(format!(
-                "unsupported pattern in on.pull_request.paths: {pattern:?}"
-            ));
-        }
-        Ok(read)
+/// Checks that `pattern` has a form this module supports: a path, or `<directory>/**`.
+fn check(pattern: &str) -> Result<(), String> {
+    let path = pattern.strip_suffix("/**").unwrap_or(pattern);
+    if path.is_empty() || path.contains(SPECIAL) {
+        return Err(format!(
+            "unsupported pattern in on.pull_request.paths: {pattern:?}"
+        ));
     }
+    Ok(())
+}
 
-    fn matches(&self, path: &str) -> bool {
-        match self {
-            Pattern::File(file) => path == *file,
-            Pattern::Under(directory) => path
-                .strip_prefix(directory)
-                .is_some_and(|rest| rest.starts_with('/')),
-        }
+/// Whether `pattern`, checked, matches `path`: that path itself, or a path under `<directory>/**`.
+fn matches(pattern: &str, path: &str) -> bool {
+    match pattern.strip_suffix("/**") {
+        Some(directory) => path
+            .strip_prefix(directory)
+            .is_some_and(|rest| rest.starts_with('/')),
+        None => path == pattern,
     }
 }
 
@@ -121,54 +149,62 @@ pub fn change(dir: &Path, upstream: &str) -> Result<Change, String> {
         .trim()
         .to_owned();
     // Whatever the user's git config says about colours, renames, relative paths or quoting.
-    let diff = git_output(
-        dir,
-        &[
-            "diff",
-            "--no-color",
-            "--name-only",
-            "--no-renames",
-            "--no-relative",
-            "-z",
-            &base,
-            "--",
-        ],
-    )?;
-    let untracked = git_output(dir, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-    let paths = diff
-        .split('\0')
-        .chain(untracked.split('\0'))
+    let diff = [
+        "diff",
+        "--no-color",
+        "--name-only",
+        "--no-renames",
+        "--no-relative",
+        "-z",
+    ];
+    // The working tree, HEAD and the index: a change undone in one of them alone is still in
+    // another, which a push or a commit would carry.
+    let lists = [
+        git_output(dir, &[&diff[..], &[base.as_str(), "--"]].concat())?,
+        git_output(dir, &[&diff[..], &[base.as_str(), "HEAD", "--"]].concat())?,
+        git_output(
+            dir,
+            &[&diff[..], &["--cached", base.as_str(), "--"]].concat(),
+        )?,
+        git_output(dir, &["ls-files", "--others", "--exclude-standard", "-z"])?,
+    ];
+    let mut paths: Vec<String> = lists
+        .iter()
+        .flat_map(|list| list.split('\0'))
         .filter(|path| !path.is_empty())
         .map(str::to_owned)
         .collect();
+    paths.sort();
+    paths.dedup();
     Ok(Change { base, paths })
 }
 
 /// The verdict of a stage of `workflow` that does not run, in the repository at `dir`, for the
-/// change since the merge base of `HEAD` and `upstream`: a skip when the change misses its path
-/// filter, a failure when the filter cannot be read. `None` when the stage runs; without a base,
-/// stderr says why.
+/// change since the merge base of `HEAD` and `upstream`: a skip when the change misses the path
+/// filter of the workflow in the working tree and in `upstream`, a failure when a filter cannot be
+/// read. `None` when the stage runs; when a filter cannot be applied, stderr says why.
 #[must_use]
 pub fn skip(dir: &Path, workflow: Workflow, upstream: &str) -> Option<Verdict> {
-    let file = Path::new(".github/workflows").join(workflow.file());
+    let file = format!(".github/workflows/{}", workflow.file());
     let text = match std::fs::read_to_string(dir.join(&file)) {
         Ok(text) => text,
         Err(error) => {
-            let note = format!("could not read {}: {error}", file.display());
-            return Some(Verdict::Fail(Some(note)));
+            return Some(Verdict::Fail(Some(format!(
+                "could not read {file}: {error}"
+            ))));
         }
     };
-    match decide(&text, &change(dir, upstream)) {
+    let change = change(dir, upstream);
+    // GitHub reads the workflow of the merge of the PR with its base.
+    let merged = git_output(dir, &["show", &format!("{upstream}:{file}")]);
+    match decide(&text, &merged, &change) {
         Ok(Decision::Run(None)) => None,
         Ok(Decision::Run(Some(reason))) => {
-            eprintln!(
-                "{}: the stage runs without its filter of paths: {reason}",
-                file.display()
-            );
+            eprintln!("{file}: the stage runs without its filter of paths: {reason}");
             None
         }
         Ok(Decision::Skip(note)) => Some(Verdict::Skip(note)),
-        Err(reason) => Some(Verdict::Fail(Some(format!("{}: {reason}", file.display())))),
+        Err(reason) => Some(Verdict::Fail(Some(format!("{file}: {reason}")))),
     }
 }
 
@@ -188,6 +224,15 @@ mod tests {
     /// A workflow that runs on a change of `lane/` or of `lane.json`.
     const LANE: &str = "on:\n  pull_request:\n    paths:\n      - \"lane/**\"\n      - lane.json\n";
 
+    /// [`LANE`], as the upstream widened it to `committed.txt`.
+    const WIDER: &str = concat!(
+        "on:\n  pull_request:\n    paths:\n      - \"lane/**\"\n      - lane.json\n",
+        "      - committed.txt\n"
+    );
+
+    /// A workflow that runs on a change of `gone/`.
+    const GONE: &str = "on:\n  pull_request:\n    paths:\n      - \"gone/**\"\n";
+
     fn strings(list: &[&str]) -> Vec<String> {
         list.iter().map(|item| (*item).to_owned()).collect()
     }
@@ -200,13 +245,18 @@ mod tests {
         }
     }
 
+    /// [`decide`], for a workflow that the upstream has the same.
+    fn decide_on(workflow: &str, change: &Result<Change, String>) -> Result<Decision, String> {
+        decide(workflow, &Ok(workflow.to_owned()), change)
+    }
+
     fn runs(workflow: &str, paths: &[&str]) -> bool {
-        decide(workflow, &Ok(change_of(paths))) == Ok(Decision::Run(None))
+        decide_on(workflow, &Ok(change_of(paths))) == Ok(Decision::Run(None))
     }
 
     fn skipped(workflow: &str, paths: &[&str]) -> bool {
         matches!(
-            decide(workflow, &Ok(change_of(paths))),
+            decide_on(workflow, &Ok(change_of(paths))),
             Ok(Decision::Skip(_))
         )
     }
@@ -277,11 +327,11 @@ mod tests {
             "nothing under lane/**, lane.json changed since 0123abc".to_owned(),
         ));
         assert_eq!(
-            decide(LANE, &Ok(change_of(&["docs/a.md", "lanes/b"]))),
+            decide_on(LANE, &Ok(change_of(&["docs/a.md", "lanes/b"]))),
             skip
         );
         // No path changed at all.
-        assert_eq!(decide(LANE, &Ok(change_of(&[]))), skip);
+        assert_eq!(decide_on(LANE, &Ok(change_of(&[]))), skip);
     }
 
     #[test]
@@ -313,7 +363,7 @@ mod tests {
                 Err("no base".to_owned()),
             ] {
                 assert_eq!(
-                    decide(&workflow, &change),
+                    decide_on(&workflow, &change),
                     Err(format!(
                         "unsupported pattern in on.pull_request.paths: {pattern:?}"
                     )),
@@ -328,10 +378,68 @@ mod tests {
         let reason = "git merge-base HEAD origin/main failed: fatal: Not a valid object name";
         for workflow in [GATE_MUTATION_YML, DESIGN_YML, WEB_YML, LANE] {
             assert_eq!(
-                decide(workflow, &Err(reason.to_owned())),
+                decide_on(workflow, &Err(reason.to_owned())),
                 Ok(Decision::Run(Some(reason.to_owned())))
             );
         }
+        // The upstream version cannot be read either: the reason is the one of the base.
+        assert_eq!(
+            decide(
+                LANE,
+                &Err("no upstream".to_owned()),
+                &Err(reason.to_owned())
+            ),
+            Ok(Decision::Run(Some(reason.to_owned())))
+        );
+    }
+
+    #[test]
+    fn a_filter_that_the_upstream_widened_runs_the_stage_as_the_merge_on_github_does() {
+        // GitHub reads the workflow of the merge with the upstream: what either version filters
+        // counts.
+        let committed = Ok(change_of(&["committed.txt"]));
+        assert_eq!(
+            decide(LANE, &Ok(WIDER.to_owned()), &committed),
+            Ok(Decision::Run(None))
+        );
+        assert_eq!(
+            decide(WIDER, &Ok(LANE.to_owned()), &committed),
+            Ok(Decision::Run(None))
+        );
+        assert_eq!(
+            decide(LANE, &Ok(WIDER.to_owned()), &Ok(change_of(&["docs/a.md"]))),
+            Ok(Decision::Skip(
+                "nothing under lane/**, lane.json, committed.txt changed since 0123abc".to_owned()
+            ))
+        );
+        // An upstream version without a filter runs the stage whatever the change.
+        assert_eq!(
+            decide(
+                LANE,
+                &Ok(RUST_YML.to_owned()),
+                &Ok(change_of(&["docs/a.md"]))
+            ),
+            Ok(Decision::Run(None))
+        );
+    }
+
+    #[test]
+    fn an_upstream_workflow_that_cannot_be_read_runs_the_stage_and_says_why() {
+        let reason = "git show origin/main:.github/workflows/x.yml failed: fatal: no such path";
+        assert_eq!(
+            decide(
+                LANE,
+                &Err(reason.to_owned()),
+                &Ok(change_of(&["docs/a.md"]))
+            ),
+            Ok(Decision::Run(Some(reason.to_owned())))
+        );
+        // A pattern of another form in the upstream version fails, as in the working tree.
+        let other = "on:\n  pull_request:\n    paths: ['*.md']\n".to_owned();
+        assert_eq!(
+            decide(LANE, &Ok(other), &Ok(change_of(&[]))),
+            Err("unsupported pattern in on.pull_request.paths: \"*.md\"".to_owned())
+        );
     }
 
     #[test]
@@ -347,7 +455,7 @@ mod tests {
                 Err("no base".to_owned()),
             ] {
                 assert_eq!(
-                    decide(workflow, &change),
+                    decide_on(workflow, &change),
                     Ok(Decision::Run(None)),
                     "{workflow}"
                 );
@@ -358,13 +466,13 @@ mod tests {
     #[test]
     fn a_workflow_that_cannot_be_read_fails() {
         assert_eq!(
-            decide(
+            decide_on(
                 "on:\n  pull_request:\n    paths: lane.json\n",
                 &Ok(change_of(&[]))
             ),
             Err("on.pull_request.paths is not a list".to_owned())
         );
-        assert!(decide("on: [\n", &Ok(change_of(&[]))).is_err());
+        assert!(decide_on("on: [\n", &Ok(change_of(&[]))).is_err());
     }
 
     /// Runs git in `dir`, away from the configuration of the machine, and returns its stdout.
@@ -393,44 +501,66 @@ mod tests {
         std::fs::write(path, content).unwrap();
     }
 
-    /// A repository of its own, and the commit where its branch left `origin/main`. Its workflows:
-    /// `gate-mutation.yml` filters [`LANE`], `design.yml` a pattern of another form, `rust.yml`
-    /// nothing; `web.yml` is missing. `origin/main` went on after the branch left it, with
-    /// `ahead.txt`. The branch committed `committed.txt`, then, without a commit: changed
-    /// `tracked.txt`, renamed `old.txt`, deleted `deleted.txt`, added `new dir/é.txt` with
-    /// `git add -N`, and left `untracked.txt` untracked and `ignored.log` ignored.
+    /// A repository of its own, and the commit where its branch left `origin/main`.
+    ///
+    /// Its workflows: `ffi.yml` and `gate-mutation.yml` filter [`LANE`], `repo.yml` [`GONE`],
+    /// `design.yml` a pattern of another form, `rust.yml` nothing; `web.yml` is missing.
+    /// `origin/old` is the commit before them. `origin/main` went on after the branch left it:
+    /// `ahead.txt`, and `gate-mutation.yml` widened to [`WIDER`].
+    ///
+    /// The branch committed `committed.txt`, `gone/head.mjs` and `gone/undone.mjs`. Then, without
+    /// a commit, it changed `tracked.txt`, renamed `old.txt`, deleted `deleted.txt`, added
+    /// `new dir/é.txt` with `git add -N`, deleted `gone/head.mjs` with `git rm`, deleted
+    /// `gone/undone.mjs` from the working tree alone, staged `gone/staged.mjs` then deleted it from
+    /// the working tree, and left `untracked.txt` untracked and `ignored.log` ignored.
     fn repository(name: &str) -> (PathBuf, String) {
         let dir =
             std::env::temp_dir().join(format!("xtask-path-filter-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         git(&dir, &["init", "-q"]);
-        write(&dir, ".github/workflows/gate-mutation.yml", LANE);
-        write(
-            &dir,
-            ".github/workflows/design.yml",
-            "on:\n  pull_request:\n    paths:\n      - \"lane/*.mjs\"\n",
-        );
-        write(&dir, ".github/workflows/rust.yml", "on:\n  pull_request:\n");
-        for file in ["tracked.txt", "old.txt", "deleted.txt", "kept.txt"] {
+        write(&dir, "kept.txt", "kept");
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "root"]);
+        git(&dir, &["update-ref", "refs/remotes/origin/old", "HEAD"]);
+        for (file, workflow) in [
+            ("ffi.yml", LANE),
+            ("gate-mutation.yml", LANE),
+            ("repo.yml", GONE),
+            (
+                "design.yml",
+                "on:\n  pull_request:\n    paths:\n      - \"lane/*.mjs\"\n",
+            ),
+            ("rust.yml", "on:\n  pull_request:\n"),
+        ] {
+            write(&dir, &format!(".github/workflows/{file}"), workflow);
+        }
+        for file in ["tracked.txt", "old.txt", "deleted.txt"] {
             write(&dir, file, file);
         }
         git(&dir, &["add", "."]);
         git(&dir, &["commit", "-q", "-m", "base"]);
         let base = git(&dir, &["rev-parse", "HEAD"]).trim().to_owned();
         write(&dir, "ahead.txt", "ahead");
+        write(&dir, ".github/workflows/gate-mutation.yml", WIDER);
         git(&dir, &["add", "."]);
         git(&dir, &["commit", "-q", "-m", "ahead"]);
         git(&dir, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
         git(&dir, &["reset", "-q", "--hard", &base]);
-        write(&dir, "committed.txt", "committed");
+        for file in ["committed.txt", "gone/head.mjs", "gone/undone.mjs"] {
+            write(&dir, file, file);
+        }
         git(&dir, &["add", "."]);
         git(&dir, &["commit", "-q", "-m", "branch"]);
         write(&dir, "tracked.txt", "changed");
         git(&dir, &["mv", "old.txt", "renamed.txt"]);
-        git(&dir, &["rm", "-q", "deleted.txt"]);
+        git(&dir, &["rm", "-q", "deleted.txt", "gone/head.mjs"]);
         write(&dir, "new dir/é.txt", "new");
         git(&dir, &["add", "-N", "new dir/é.txt"]);
+        std::fs::remove_file(dir.join("gone/undone.mjs")).unwrap();
+        write(&dir, "gone/staged.mjs", "staged");
+        git(&dir, &["add", "gone/staged.mjs"]);
+        std::fs::remove_file(dir.join("gone/staged.mjs")).unwrap();
         write(&dir, "untracked.txt", "untracked");
         write(&dir, ".git/info/exclude", "*.log\n");
         write(&dir, "ignored.log", "ignored");
@@ -451,6 +581,10 @@ mod tests {
                 paths: strings(&[
                     "committed.txt",
                     "deleted.txt",
+                    // Only in HEAD, only in the index, and in both but not in the working tree.
+                    "gone/head.mjs",
+                    "gone/staged.mjs",
+                    "gone/undone.mjs",
                     "new dir/é.txt",
                     "old.txt",
                     "renamed.txt",
@@ -476,14 +610,18 @@ mod tests {
     #[test]
     fn skip_reads_the_filter_of_the_workflow_in_the_repository() {
         let (dir, base) = repository("skip");
-        let missed = skip(&dir, Workflow::GateMutation, "origin/main");
+        let missed = skip(&dir, Workflow::Ffi, "origin/main");
+        let widened = skip(&dir, Workflow::GateMutation, "origin/main");
+        let undone = skip(&dir, Workflow::Repo, "origin/main");
         let unsupported = skip(&dir, Workflow::Design, "origin/main");
         let unfiltered = skip(&dir, Workflow::Rust, "origin/main");
         let missing = skip(&dir, Workflow::Web, "origin/main");
-        let no_base = skip(&dir, Workflow::GateMutation, "origin/nope");
+        let no_base = skip(&dir, Workflow::Ffi, "origin/nope");
+        // The upstream has no workflow at all.
+        let no_workflow = skip(&dir, Workflow::Ffi, "origin/old");
         // An untracked file under the filter.
         write(&dir, "lane/x.mjs", "x");
-        let touched = skip(&dir, Workflow::GateMutation, "origin/main");
+        let touched = skip(&dir, Workflow::Ffi, "origin/main");
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(
             missed,
@@ -491,6 +629,10 @@ mod tests {
                 "nothing under lane/**, lane.json changed since {base}"
             )))
         );
+        // The upstream filters committed.txt, which the branch committed.
+        assert_eq!(widened, None);
+        // A change of gone/ committed or staged, though undone in the working tree.
+        assert_eq!(undone, None);
         assert_eq!(
             unsupported,
             Some(Verdict::Fail(Some(
@@ -508,6 +650,7 @@ mod tests {
             other => panic!("expected a failure with a note, got {other:?}"),
         }
         assert_eq!(no_base, None);
+        assert_eq!(no_workflow, None);
         assert_eq!(touched, None);
     }
 }
