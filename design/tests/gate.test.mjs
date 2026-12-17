@@ -1,7 +1,7 @@
 // The contrast gate on the tokens of the identity: every pair of checks.json, in each of the four
 // palettes, at its level, and the distance of the accent from each run colour.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import * as build from '../build.mjs';
@@ -20,18 +20,22 @@ function withToken(path, value) {
   return tokens;
 }
 
-test('the decided palettes pass the gate: 33 contrasts and 16 distances in light, 34 and 20 in dark', () => {
+test('the decided palettes pass the gate: 42 contrasts and 25 distances in light, 46 and 29 in dark', () => {
   const results = gate(TOKENS, CHECKS);
   assert.deepEqual(failures(results), []);
   // In dark, the accent is also measured against the casing of the black run, in four visions,
-  // and the accent of the dark app icon against its black.
+  // and the accent of the dark app icon against its black. The levels of the runs add 9 pairs in
+  // light (green, blue and red on the background and the cards, the black, the yellow of the
+  // freeride on its outline) and 12 in dark (the casing of the black for the black, the yellow
+  // on the map base too). The distances add the accent against the yellow, in four visions, and
+  // the orange of the SOS against each level colour, in normal vision: 4 + 5.
   for (const palette of PALETTES) {
     const own = results.filter((result) => result.palette === palette);
-    assert.equal(own.filter((result) => result.vision === undefined).length, palette.endsWith('dark') ? 34 : 33, palette);
-    assert.equal(own.filter((result) => result.vision !== undefined).length, palette.endsWith('dark') ? 20 : 16, palette);
+    assert.equal(own.filter((result) => result.vision === undefined).length, palette.endsWith('dark') ? 34 + 12 : 33 + 9, palette);
+    assert.equal(own.filter((result) => result.vision !== undefined).length, palette.endsWith('dark') ? 20 + 9 : 16 + 9, palette);
   }
-  assert.equal(results.length, 2 * (33 + 16) + 2 * (34 + 20));
-  assert.equal(results.length, 206);
+  assert.equal(results.length, 2 * (42 + 25) + 2 * (46 + 29));
+  assert.equal(results.length, 284);
   assert.ok(results.every((result) => result.pass && result.value >= result.required));
 });
 
@@ -84,8 +88,8 @@ test('each palette is held to the levels of docs/identite.md: AAA for map names 
     'altitude / shaded relief',
     'altitude / lit relief',
   ];
-  // The dark app icon is a graphic (WCAG 1.4.11).
-  const counts = { light: { AA: 15, AAA: 10, graphic: 8 }, dark: { AA: 16, AAA: 10, graphic: 7 + 1 } };
+  // The dark app icon and the levels of the runs are graphics (WCAG 1.4.11).
+  const counts = { light: { AA: 15, AAA: 10, graphic: 8 + 9 }, dark: { AA: 16, AAA: 10, graphic: 7 + 1 + 12 } };
   const results = gate(TOKENS, CHECKS);
   for (const palette of PALETTES) {
     const own = results.filter((result) => result.palette === palette && result.vision === undefined);
@@ -116,16 +120,79 @@ test('the gate, the build and tokens.json know the same themes and schemes', () 
   for (const theme of THEMES) assert.deepEqual(groups(TOKENS.color[theme]), SCHEMES, theme);
 });
 
-test('a distance pair with schemes is measured in those schemes only', () => {
+test('a distance pair with schemes or visions is measured in those only, against its own floor if it has one', () => {
   const pairs = [
     { pair: 'accent / black run casing', a: '{color.$theme.$scheme.accent}', b: '{color.run.$scheme.casingBlack}', schemes: ['dark'] },
     { pair: 'accent / green run', a: '{color.$theme.$scheme.accent}', b: '{color.run.$scheme.green}' },
+    { pair: 'sos / green level', a: '{color.sos.$scheme.bg}', b: '{color.run.$scheme.green}', visions: ['normal'], min: 15 },
   ];
-  const results = gate(TOKENS, { ...CHECKS, contrast: [], deltaE: { ...CHECKS.deltaE, pairs } });
+  const results = gate(TOKENS, { ...CHECKS, contrast: [], deltaE: { ...CHECKS.deltaE, pairs, exceptions: [] } });
   const measured = (pair) => [...new Set(results.filter((result) => result.pair === pair).map((result) => result.palette))];
   assert.deepEqual(measured('accent / black run casing'), ['givre dark', 'poudreuse dark']);
   assert.deepEqual(measured('accent / green run'), PALETTES);
-  assert.equal(results.length, 6 * 4);
+  assert.deepEqual(measured('sos / green level'), PALETTES);
+  assert.deepEqual([...new Set(results.filter((result) => result.pair === 'sos / green level').map((result) => `${result.vision} ${result.required}`))], ['normal 15']);
+  assert.deepEqual([...new Set(results.filter((result) => result.pair === 'accent / green run').map((result) => result.required))], [20]);
+  assert.equal(results.length, 6 * 4 + 4);
+});
+
+test('the orange of the SOS stays apart from every level colour, 15 in normal vision: a guard, not the rule of the accent', () => {
+  // Decision 0019: the SOS orange is never on the map, so its pairs with the run levels have their
+  // own floor, in normal vision only; no other pair has one. The closest, the dark red, is at 19.99.
+  const own = CHECKS.deltaE.pairs.filter((pair) => pair.min !== undefined || pair.visions !== undefined);
+  assert.deepEqual(
+    own.map(({ pair, a, b, min, visions }) => [pair, a, b, min, visions]),
+    ['green', 'blue', 'red', 'black', 'freeride'].map((level) => [`sos / ${level} level`, '{color.sos.$scheme.bg}', `{color.run.$scheme.${level}}`, 15, ['normal']]),
+  );
+  // The dark orange moved towards the dark red, 8.5 from it, fails.
+  const found = failures(gate(withToken('color.sos.dark.bg', '#F05A3A'), CHECKS)).filter((line) => line.includes('sos / red level'));
+  assert.deepEqual(found.map((line) => line.replace(/ΔE00 \d+\.\d\d/, 'ΔE00 x')), ['givre dark: sos / red level (normal): ΔE00 x < 15', 'poudreuse dark: sos / red level (normal): ΔE00 x < 15']);
+});
+
+// The file a path of the repository names, found upwards: Stryker runs the tests from a copy of
+// design/ in its sandbox.
+function upwards(path, dir = new URL('../', import.meta.url)) {
+  if (existsSync(new URL(path, dir))) return true;
+  const up = new URL('../', dir);
+  return up.href !== dir.href && upwards(path, up);
+}
+
+test('the one exception is the accent of Poudreuse against the freeride yellow in tritanopia, at 15, with its reason and its decision', () => {
+  // Decision 0019: the yellow is kept. In tritanopia, the lavender of Poudreuse comes within 16 to
+  // 19 of it; 20 still holds in the three other visions, and in Givre.
+  const [exception, ...others] = CHECKS.deltaE.exceptions;
+  assert.deepEqual(others, []);
+  const { reason, ...rest } = exception;
+  assert.deepEqual(rest, { pair: 'accent / freeride level', themes: ['poudreuse'], visions: ['tritanopia'], min: 15, decision: 'docs/decisions/0019-jaune-du-freeride.md' });
+  assert.ok(reason.length >= 40, reason);
+  assert.ok(upwards(exception.decision), exception.decision);
+  const results = gate(TOKENS, CHECKS);
+  const required = (palette, vision) => results.filter((result) => result.palette === palette && result.pair === 'accent / freeride level' && result.vision === vision).map((result) => result.required);
+  assert.deepEqual(required('poudreuse light', 'tritanopia'), [15]);
+  assert.deepEqual(required('poudreuse dark', 'tritanopia'), [15]);
+  assert.deepEqual(required('poudreuse dark', 'deuteranopia'), [20]);
+  assert.deepEqual(required('givre dark', 'tritanopia'), [20]);
+});
+
+test('a pair under the floor of its exception still fails, named with its value', () => {
+  // A paler dark yellow comes within 13.8 of the dark accent of Poudreuse in tritanopia.
+  const found = failures(gate(withToken('color.run.dark.freeride', '#FFE14D'), CHECKS));
+  assert.deepEqual(
+    found.filter((line) => line.includes('freeride')).map((line) => line.replace(/ΔE00 \d+\.\d\d/, 'ΔE00 x')),
+    ['poudreuse dark: accent / freeride level (tritanopia): ΔE00 x < 15'],
+  );
+  assert.ok(Number(found.find((line) => line.includes('freeride')).match(/ΔE00 (\d+\.\d\d)/)[1]) < 15);
+});
+
+test('an exception without its reason or its decision, or for no pair, fails the gate, named', () => {
+  const [exception] = CHECKS.deltaE.exceptions;
+  const withException = (changed) => ({ ...CHECKS, deltaE: { ...CHECKS.deltaE, exceptions: [changed] } });
+  const { reason, decision, ...bare } = exception;
+  const message = 'accent / freeride level: an exception needs a reason and the path of its decision';
+  for (const changed of [{ ...bare, decision }, { ...bare, reason }, { ...bare, reason: '', decision }, { ...bare, reason, decision: '' }]) {
+    assert.throws(() => gate(TOKENS, withException(changed)), { message }, JSON.stringify(changed));
+  }
+  assert.throws(() => gate(TOKENS, withException({ ...exception, pair: 'accent / nope' })), { message: 'accent / nope: an exception for no pair' });
 });
 
 test('an accent equal to a run colour fails, named with its palette and its value', () => {
@@ -155,7 +222,7 @@ test('a pair exactly at its level passes, and just below it fails', () => {
     ...CHECKS,
     levels: { exact: level },
     contrast: [{ pair: 'text / itself', fg: '{color.$theme.$scheme.text}', bg: '{color.$theme.$scheme.text}', level: 'exact' }],
-    deltaE: { ...CHECKS.deltaE, min, pairs: [{ pair: 'accent / itself', a: '{color.$theme.$scheme.accent}', b: '{color.$theme.$scheme.accent}' }] },
+    deltaE: { ...CHECKS.deltaE, min, pairs: [{ pair: 'accent / itself', a: '{color.$theme.$scheme.accent}', b: '{color.$theme.$scheme.accent}' }], exceptions: [] },
   });
   assert.deepEqual(failures(gate(TOKENS, checks(1, 0))), []);
   const found = failures(gate(TOKENS, checks(1.001, 0.001)));
@@ -194,6 +261,6 @@ test('a pair that names a missing token or level fails the gate, with the pair a
   assert.throws(() => gate(TOKENS, missing), { message: 'givre light: text / nope: no token color.givre.light.nope' });
   const level = { ...CHECKS, contrast: [{ ...CHECKS.contrast[0], level: 'AAAA' }] };
   assert.throws(() => gate(TOKENS, level), { message: 'givre light: text / bg: no level AAAA' });
-  const distance = { ...CHECKS, deltaE: { ...CHECKS.deltaE, pairs: [{ pair: 'accent / nope', a: '{color.$theme.$scheme.accent}', b: '{color.run.$scheme.nope}' }] } };
+  const distance = { ...CHECKS, deltaE: { ...CHECKS.deltaE, pairs: [{ pair: 'accent / nope', a: '{color.$theme.$scheme.accent}', b: '{color.run.$scheme.nope}' }], exceptions: [] } };
   assert.throws(() => gate(TOKENS, distance), { message: 'givre light: accent / nope: no token color.run.light.nope' });
 });

@@ -21,8 +21,15 @@ export function resolve(tokens, ref) {
 }
 
 // Every measure of `checks` on `tokens`, each with the value it must reach. A pair with `schemes`
-// is measured in those schemes only.
+// is measured in those schemes only; a distance pair with `visions`, in those visions only, and
+// with `min`, against that floor. An exception lowers the floor of a distance pair to its own
+// `min` in its themes and visions; it gives its reason and the path of the decision that took it.
 export function gate(tokens, checks) {
+  const { min, visions, pairs, exceptions = [] } = checks.deltaE;
+  for (const { pair, reason, decision } of exceptions) {
+    if (!reason || !decision) throw new Error(`${pair}: an exception needs a reason and the path of its decision`);
+    if (!pairs.some((measured) => measured.pair === pair)) throw new Error(`${pair}: an exception for no pair`);
+  }
   const results = [];
   for (const theme of checks.themes) {
     for (const scheme of checks.schemes) {
@@ -42,12 +49,13 @@ export function gate(tokens, checks) {
         const value = contrastRatio(colour(pair, fg), colour(pair, bg));
         results.push({ palette, pair, value, required, level, pass: value >= required });
       }
-      const { min, visions, pairs } = checks.deltaE;
       for (const vision of visions) {
-        for (const { pair, a, b, schemes } of pairs) {
-          if (!within(schemes)) continue;
+        for (const { pair, a, b, schemes, visions: only, min: floor = min } of pairs) {
+          if (!within(schemes) || (only !== undefined && !only.includes(vision))) continue;
+          const exception = exceptions.find((found) => found.pair === pair && found.themes.includes(theme) && found.visions.includes(vision));
+          const required = exception === undefined ? floor : exception.min;
           const value = deltaE(colour(pair, a), colour(pair, b), vision);
-          results.push({ palette, pair, vision, value, required: min, pass: value >= min });
+          results.push({ palette, pair, vision, value, required, pass: value >= required });
         }
       }
     }

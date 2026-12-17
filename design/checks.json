@@ -1,5 +1,5 @@
 {
-  "$description": "The pairs of the contrast gate (gate.mjs), from the checker of design/directions.html, and the accent of the dark app icon on its black (marks.mjs); the light icon is the accent text on the accent. Each pair is checked in each palette, a theme in a scheme: $theme and $scheme stand for them in a reference, and `schemes` keeps a pair to some schemes.",
+  "$description": "The pairs of the contrast gate (gate.mjs), from the checker of design/directions.html, the accent of the dark app icon on its black (marks.mjs; the light icon is the accent text on the accent), and the pictograms of the run levels on the background and the cards, where the legend and the lists show them, and on the map base: the yellow of the freeride and its outline, and the casing of a black run in dark. The distances keep the accent apart from every run colour, in four visions; the one exception, its floor, reason and decision, is in `exceptions`. The SOS orange, never on the map, keeps apart from the level colours by its own floor, in normal vision (decision 0019). Each pair is checked in each palette, a theme in a scheme: $theme and $scheme stand for them in a reference, and `schemes` keeps a pair to some schemes.",
   "themes": ["givre", "poudreuse"],
   "schemes": ["light", "dark"],
   "levels": { "AA": 4.5, "AAA": 7, "graphic": 3 },
@@ -40,7 +40,21 @@
     { "pair": "black run casing / map base", "fg": "{color.run.$scheme.casingBlack}", "bg": "{color.$theme.$scheme.mapBase}", "level": "AA", "schemes": ["dark"] },
     { "pair": "black run casing / lit relief", "fg": "{color.run.$scheme.casingBlack}", "bg": "{color.$theme.$scheme.mapHi}", "level": "graphic", "schemes": ["dark"] },
     { "pair": "black run / its casing", "fg": "{color.run.$scheme.black}", "bg": "{color.run.$scheme.casingBlack}", "level": "AA", "schemes": ["dark"] },
-    { "pair": "dark app icon: accent / black", "fg": "{color.$theme.$scheme.accent}", "bg": "{color.$theme.$scheme.bg}", "level": "graphic", "schemes": ["dark"] }
+    { "pair": "dark app icon: accent / black", "fg": "{color.$theme.$scheme.accent}", "bg": "{color.$theme.$scheme.bg}", "level": "graphic", "schemes": ["dark"] },
+    { "pair": "green level / bg", "fg": "{color.run.$scheme.green}", "bg": "{color.$theme.$scheme.bg}", "level": "graphic" },
+    { "pair": "green level / card", "fg": "{color.run.$scheme.green}", "bg": "{color.$theme.$scheme.card}", "level": "graphic" },
+    { "pair": "blue level / bg", "fg": "{color.run.$scheme.blue}", "bg": "{color.$theme.$scheme.bg}", "level": "graphic" },
+    { "pair": "blue level / card", "fg": "{color.run.$scheme.blue}", "bg": "{color.$theme.$scheme.card}", "level": "graphic" },
+    { "pair": "red level / bg", "fg": "{color.run.$scheme.red}", "bg": "{color.$theme.$scheme.bg}", "level": "graphic" },
+    { "pair": "red level / card", "fg": "{color.run.$scheme.red}", "bg": "{color.$theme.$scheme.card}", "level": "graphic" },
+    { "pair": "black levels, freeride outline / bg", "fg": "{color.run.$scheme.black}", "bg": "{color.$theme.$scheme.bg}", "level": "graphic", "schemes": ["light"] },
+    { "pair": "black levels, freeride outline / card", "fg": "{color.run.$scheme.black}", "bg": "{color.$theme.$scheme.card}", "level": "graphic", "schemes": ["light"] },
+    { "pair": "black levels casing / bg", "fg": "{color.run.$scheme.casingBlack}", "bg": "{color.$theme.$scheme.bg}", "level": "graphic", "schemes": ["dark"] },
+    { "pair": "black levels casing / card", "fg": "{color.run.$scheme.casingBlack}", "bg": "{color.$theme.$scheme.card}", "level": "graphic", "schemes": ["dark"] },
+    { "pair": "freeride level / its outline", "fg": "{color.run.$scheme.freeride}", "bg": "{color.run.$scheme.black}", "level": "graphic" },
+    { "pair": "freeride level / bg", "fg": "{color.run.$scheme.freeride}", "bg": "{color.$theme.$scheme.bg}", "level": "graphic", "schemes": ["dark"] },
+    { "pair": "freeride level / card", "fg": "{color.run.$scheme.freeride}", "bg": "{color.$theme.$scheme.card}", "level": "graphic", "schemes": ["dark"] },
+    { "pair": "freeride level / map base", "fg": "{color.run.$scheme.freeride}", "bg": "{color.$theme.$scheme.mapBase}", "level": "graphic", "schemes": ["dark"] }
   ],
   "deltaE": {
     "min": 20,
@@ -50,7 +64,23 @@
       { "pair": "accent / blue run", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.blue}" },
       { "pair": "accent / red run", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.red}" },
       { "pair": "accent / black run", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.black}" },
-      { "pair": "accent / black run casing", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.casingBlack}", "schemes": ["dark"] }
+      { "pair": "accent / black run casing", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.casingBlack}", "schemes": ["dark"] },
+      { "pair": "accent / freeride level", "a": "{color.$theme.$scheme.accent}", "b": "{color.run.$scheme.freeride}" },
+      { "pair": "sos / green level", "a": "{color.sos.$scheme.bg}", "b": "{color.run.$scheme.green}", "visions": ["normal"], "min": 15 },
+      { "pair": "sos / blue level", "a": "{color.sos.$scheme.bg}", "b": "{color.run.$scheme.blue}", "visions": ["normal"], "min": 15 },
+      { "pair": "sos / red level", "a": "{color.sos.$scheme.bg}", "b": "{color.run.$scheme.red}", "visions": ["normal"], "min": 15 },
+      { "pair": "sos / black level", "a": "{color.sos.$scheme.bg}", "b": "{color.run.$scheme.black}", "visions": ["normal"], "min": 15 },
+      { "pair": "sos / freeride level", "a": "{color.sos.$scheme.bg}", "b": "{color.run.$scheme.freeride}", "visions": ["normal"], "min": 15 }
+    ],
+    "exceptions": [
+      {
+        "pair": "accent / freeride level",
+        "themes": ["poudreuse"],
+        "visions": ["tritanopia"],
+        "min": 15,
+        "reason": "The freeride never reads by its colour alone: its line on the map is dotted, and its pictogram has an outline and the track of a skier in ink, a shape the accent never takes. In tritanopia, the rarest of the three deficiencies tested, the lavender of Poudreuse comes within 16 to 19 of the yellow.",
+        "decision": "docs/decisions/0019-jaune-du-freeride.md"
+      }
     ]
   }
 }

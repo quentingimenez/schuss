@@ -11,9 +11,10 @@ build`). Chaque palette, Givre ou Poudreuse, en clair ou en sombre, a les mêmes
 - l'accent et ce qui s'écrit dessus : `accent`, `onAccent`, `pill`, `onPill`, `banner2` ;
 - la carte : `mapBase`, `mapLo`, `mapHi`, `contour`, `contourIdx`, `label`, `halo`, `clabel`,
   `lift`, `poiBg`, `poiFg` ;
-- les pistes (`runGreen`, `runBlue`, `runRed`, `runBlack`), leur liseré (`runCasing`, et
-  `runCasingBlack` autour d'une noire), les secours (`sosBg`, `sosText`) et le bandeau
-  (`bannerBg`, `bannerText`).
+- les pistes (`runGreen`, `runBlue`, `runRed`, `runBlack`), le jaune du niveau freeride
+  (`runFreeride`, [décision 0019](../docs/decisions/0019-jaune-du-freeride.md)), leur liseré
+  (`runCasing`, et `runCasingBlack` autour d'une noire), les secours (`sosBg`, `sosText`) et le
+  bandeau (`bannerBg`, `bannerText`).
 
 Sur le web, `schuss-theme.css` pose ces rôles en variables `--schuss-*` (`--schuss-on-accent`…).
 Givre par défaut ; `data-theme="poudreuse"` sur la racine choisit Poudreuse. Le sombre suit
