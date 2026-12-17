@@ -124,6 +124,10 @@ Comme dans LiveChat :
     l'arbre de travail, dans `HEAD` ou dans l'index. S'y ajoutent les fichiers montrés par
     `git add -N .` et les fichiers non suivis que Git n'ignore pas. Un changement défait dans
     l'arbre seul compte encore. Un renommage compte pour ses deux chemins.
+  - Seul `on.pull_request` filtre. Si un autre déclencheur lance le workflow (`merge_group`,
+    `push` sur une autre branche que `main`…), l'étape tourne et stderr dit lequel. Un lancement
+    manuel (`workflow_dispatch`) et un `push` sur `main` seul ne tournent pas sur une PR : ils ne
+    changent rien.
   - Deux formes de motif seulement, celles des workflows : un chemin exact et `<dossier>/**`.
     Une autre forme (`*` seul, `?`, `!`, des crochets…) fait échouer l'étape : on ne devine pas
     ce que ferait GitHub.

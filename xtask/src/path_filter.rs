@@ -6,7 +6,9 @@
 //! otherwise. The patterns are read from the workflow when `verify` runs, never copied here.
 //! GitHub reads the workflow of the merge of the PR with its base: the patterns of the working
 //! tree count, and those of the upstream of the Rust mutation step ([`crate::verify::upstream`])
-//! too. When the upstream version cannot be read, the stage runs.
+//! too. When the upstream version cannot be read, the stage runs. It runs too when another trigger
+//! runs the workflow without the filter: any but a manual run and a push to `main`, which do not
+//! run on a PR.
 //!
 //! The change is every path that differs from the merge base of `HEAD` and the upstream, in the
 //! working tree, in `HEAD` or in the index, with the new files that `git add -N .` shows and the
@@ -61,8 +63,9 @@ pub fn decide(
         Ok(text) => Ok(filter(text)?),
         Err(reason) => Err(reason),
     };
-    let Filter::Paths(mut patterns) = tree else {
-        return Ok(Decision::Run(None));
+    let mut patterns = match tree {
+        Filter::Paths(patterns) => patterns,
+        Filter::Nothing(reason) => return Ok(Decision::Run(reason)),
     };
     let change = match change {
         Ok(change) => change,
@@ -70,7 +73,7 @@ pub fn decide(
     };
     match upstream {
         Err(reason) => return Ok(Decision::Run(Some(reason.clone()))),
-        Ok(Filter::Nothing) => return Ok(Decision::Run(None)),
+        Ok(Filter::Nothing(reason)) => return Ok(Decision::Run(reason)),
         Ok(Filter::Paths(paths)) => {
             for pattern in paths {
                 if !patterns.contains(&pattern) {
@@ -98,20 +101,29 @@ pub fn decide(
 enum Filter {
     /// The patterns of `on.pull_request.paths`, checked.
     Paths(Vec<String>),
-    /// Nothing: the stage runs whatever the change.
-    Nothing,
+    /// Nothing: the stage runs whatever the change. The reason, when the workflow has a filter that
+    /// another trigger bypasses.
+    Nothing(Option<String>),
 }
 
 /// The filter of `workflow`, each pattern checked.
 fn filter(workflow: &str) -> Result<Filter, String> {
-    let paths = crate::workflow::read(workflow)?.paths;
-    for pattern in &paths {
+    let workflow = crate::workflow::read(workflow)?;
+    for pattern in &workflow.paths {
         check(pattern)?;
     }
-    Ok(if paths.is_empty() {
-        Filter::Nothing
-    } else {
-        Filter::Paths(paths)
+    if workflow.paths.is_empty() {
+        return Ok(Filter::Nothing(None));
+    }
+    // A manual run, or a push to main alone, does not run the workflow on a PR.
+    let bypass = workflow.events.iter().find(|event| match event.as_str() {
+        "pull_request" | "workflow_dispatch" => false,
+        "push" => workflow.push != ["branches"] || workflow.branches != ["main"],
+        _ => true,
+    });
+    Ok(match bypass {
+        Some(event) => Filter::Nothing(Some(format!("on.{event} also triggers the workflow"))),
+        None => Filter::Paths(workflow.paths),
     })
 }
 
@@ -440,6 +452,55 @@ mod tests {
             decide(LANE, &Ok(other), &Ok(change_of(&[]))),
             Err("unsupported pattern in on.pull_request.paths: \"*.md\"".to_owned())
         );
+    }
+
+    #[test]
+    fn a_manual_run_or_a_push_to_main_leaves_the_filter_to_the_pull_request() {
+        // Neither runs the workflow on a PR.
+        for other in [
+            "  workflow_dispatch:\n",
+            "  push:\n    branches: [main]\n",
+            "  push:\n    branches:\n      - main\n  workflow_dispatch:\n",
+        ] {
+            let workflow = format!("{LANE}{other}");
+            assert!(skipped(&workflow, &["docs/a.md"]), "{other}");
+            assert!(runs(&workflow, &["lane.json"]), "{other}");
+        }
+    }
+
+    #[test]
+    fn another_trigger_runs_the_stage_without_its_filter_and_says_why() {
+        let change = Ok(change_of(&["docs/a.md"]));
+        for (other, event) in [
+            // A push to any branch, or to a branch of a PR, whatever its paths.
+            ("  push:\n", "push"),
+            ("  push:\n    branches: [dev]\n", "push"),
+            ("  push:\n    branches: [main, dev]\n", "push"),
+            (
+                "  push:\n    branches: [main]\n    paths: [lane.json]\n",
+                "push",
+            ),
+            ("  push:\n    branches-ignore: [dev]\n", "push"),
+            ("  merge_group:\n", "merge_group"),
+            ("  pull_request_target:\n", "pull_request_target"),
+            (
+                "  workflow_dispatch:\n  schedule:\n    - cron: '0 3 * * *'\n",
+                "schedule",
+            ),
+        ] {
+            let workflow = format!("{LANE}{other}");
+            let why = Ok(Decision::Run(Some(format!(
+                "on.{event} also triggers the workflow"
+            ))));
+            assert_eq!(decide_on(&workflow, &change), why, "{other}");
+            // In the upstream version alone, as in the working tree alone.
+            assert_eq!(decide(LANE, &Ok(workflow.clone()), &change), why, "{other}");
+            assert_eq!(
+                decide(&workflow, &Ok(LANE.to_owned()), &change),
+                why,
+                "{other}"
+            );
+        }
     }
 
     #[test]
