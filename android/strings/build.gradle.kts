@@ -49,10 +49,11 @@ pitest {
     junit5PluginVersion = libs.versions.pitestJunit5
     targetClasses = setOf("io.github.quentingimenez.schuss.*")
     // The defaults, the removal of each condition of an `if` or a `when`, the mutation of a `when`
-    // on a value, and the removal of the calls whose result is used. A mutant no test can kill is
-    // justified next to its line (docs/verification.md); `cargo xtask pitest` refuses any other
-    // setting that would leave code out.
-    mutators = setOf("STRONGER", "NON_VOID_METHOD_CALLS")
+    // on a value and the removal of each of its labels in turn, and the removal of the calls whose
+    // result is used. A mutant no test can kill is justified next to its line
+    // (docs/verification.md); `cargo xtask pitest` refuses any other setting that would leave code
+    // out.
+    mutators = setOf("STRONGER", "REMOVE_SWITCH", "NON_VOID_METHOD_CALLS")
     outputFormats = setOf("CSV", "HTML")
     timestampedReports = false
     // `cargo xtask pitest` judges each mutant of a changed line: no threshold here.

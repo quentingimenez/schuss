@@ -53,8 +53,10 @@ pub const TARGET_CLASSES: &str = r#"targetClasses = setOf("io.github.quentingime
 
 /// The mutators of Pitest, as the `pitest { }` block of each module of [`MODULES`] writes them:
 /// the defaults, the removal of the conditions of an `if` or a `when`, the mutation of a `when` on
-/// a value, and the removal of the calls whose result is used. [`guard`] refuses any other value.
-pub const MUTATORS: &str = r#"mutators = setOf("STRONGER", "NON_VOID_METHOD_CALLS")"#;
+/// a value and the removal of each of its labels in turn, and the removal of the calls whose result
+/// is used. [`guard`] refuses any other value.
+pub const MUTATORS: &str =
+    r#"mutators = setOf("STRONGER", "REMOVE_SWITCH", "NON_VOID_METHOD_CALLS")"#;
 
 /// The settings a `pitest { }` block may hold: none of them hides a mutant.
 const SETTINGS: [&str; 8] = [
