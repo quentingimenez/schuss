@@ -15,6 +15,7 @@
 pub mod bindings;
 pub mod fuzz;
 pub mod no_std;
+pub mod path_filter;
 pub mod purity;
 pub mod verify;
 pub mod workflow;
