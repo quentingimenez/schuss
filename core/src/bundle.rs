@@ -167,8 +167,8 @@ fn format_version(document: &Value) -> Result<u32, String> {
 /// cannot say. The first rule that `bundle` breaks, for the logs.
 fn check_rules(bundle: &Bundle) -> Result<(), String> {
     unique("nodes", bundle.nodes.iter().map(|(id, _)| id))?;
-    unique("runs", bundle.runs.iter().map(|(id, _)| id))?;
-    unique("lifts", bundle.lifts.iter().map(|(id, _)| id))?;
+    unique("runs", bundle.runs.iter().map(|(id, _, _)| id))?;
+    unique("lifts", bundle.lifts.iter().map(|(id, _, _)| id))?;
     unique("pois", bundle.pois.iter().map(|poi| &poi.id))?;
     let nodes: BTreeMap<&str, Position> = bundle
         .nodes
@@ -178,8 +178,8 @@ fn check_rules(bundle: &Bundle) -> Result<(), String> {
     let segments = bundle
         .runs
         .iter()
-        .flat_map(|(id, segments)| segments.iter().map(move |segment| (id, segment)));
-    let lifts = bundle.lifts.iter().map(|(id, lift)| (id, lift));
+        .flat_map(|(id, _, segments)| segments.iter().map(move |segment| (id, segment)));
+    let lifts = bundle.lifts.iter().map(|(id, lift, _)| (id, lift));
     let edges: Vec<(&String, &Edge)> = segments.chain(lifts).collect();
     for (id, edge) in &edges {
         for (end, position) in [
@@ -195,7 +195,11 @@ fn check_rules(bundle: &Bundle) -> Result<(), String> {
             }
         }
     }
-    if let Some((id, _)) = bundle.lifts.iter().find(|(_, lift)| lift.from == lift.to) {
+    if let Some((id, _, _)) = bundle
+        .lifts
+        .iter()
+        .find(|(_, lift, _)| lift.from == lift.to)
+    {
         return Err(format!("{id}: a lift from a node to itself"));
     }
     let lost = |poi: &&schema::Poi| {

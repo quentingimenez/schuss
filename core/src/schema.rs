@@ -20,10 +20,10 @@ pub(crate) struct Bundle {
     pub(crate) summary: ResortSummary,
     /// The id and the position of each node.
     pub(crate) nodes: Vec<(String, Position)>,
-    /// The id and the segments of each run.
-    pub(crate) runs: Vec<(String, Vec<Edge>)>,
-    /// The id of each lift, with its ends and its line.
-    pub(crate) lifts: Vec<(String, Edge)>,
+    /// The id, the kind and the segments of each run.
+    pub(crate) runs: Vec<(String, String, Vec<Edge>)>,
+    /// The id of each lift, with its ends and its line, and whether it allows descent.
+    pub(crate) lifts: Vec<(String, Edge, bool)>,
     pub(crate) pois: Vec<Poi>,
     /// `min_zoom` and `max_zoom` of the tiles, if any.
     pub(crate) zooms: Option<(f64, f64)>,
@@ -335,7 +335,7 @@ fn resort(
 }
 
 /// A number of items, as the API counts them: no bundle that fits in memory has more.
-fn count(len: usize) -> u32 {
+pub(crate) fn count(len: usize) -> u32 {
     u32::try_from(len).unwrap_or(u32::MAX)
 }
 
@@ -350,18 +350,18 @@ fn node(value: &Value) -> Result<(String, Position), String> {
     Ok((node.get("id", id)?, position))
 }
 
-fn run(value: &Value) -> Result<(String, Vec<Edge>), String> {
+fn run(value: &Value) -> Result<(String, String, Vec<Edge>), String> {
     let run = Object::new(
         value,
         &["id", "name", "ref", "kind", "difficulty", "segments"],
     )?;
     run.get("name", |v| nullable(v, text))?;
     run.get("ref", |v| nullable(v, text))?;
-    run.get("kind", |v| one_of(v, &RUN_KINDS))?;
+    let kind = run.get("kind", |v| one_of(v, &RUN_KINDS))?.into();
     run.get("difficulty", |v| nullable(v, |v| one_of(v, &DIFFICULTIES)))?;
     let segment = |v| edge(&Object::new(v, &["from", "to", "line"])?);
     let segments = run.get("segments", |v| list(v, 1, segment))?;
-    Ok((run.get("id", id)?, segments))
+    Ok((run.get("id", id)?, kind, segments))
 }
 
 /// The ends and the line of a segment or a lift.
@@ -373,7 +373,7 @@ fn edge(edge: &Object) -> Result<Edge, String> {
     })
 }
 
-fn lift(value: &Value) -> Result<(String, Edge), String> {
+fn lift(value: &Value) -> Result<(String, Edge, bool), String> {
     let lift = Object::new(
         value,
         &[
@@ -395,7 +395,7 @@ fn lift(value: &Value) -> Result<(String, Edge), String> {
     lift.get("name", |v| nullable(v, text))?;
     lift.get("ref", |v| nullable(v, text))?;
     lift.get("kind", |v| one_of(v, &LIFT_KINDS))?;
-    lift.get("allows_descent", boolean)?;
+    let allows_descent = lift.get("allows_descent", boolean)?;
     lift.get("occupancy", |v| nullable(v, |v| integer(v, 1.0, 500.0)))?;
     lift.get("duration_s", |v| {
         nullable(v, |v| number(v, ABOVE_ZERO, f64::MAX))
@@ -403,7 +403,7 @@ fn lift(value: &Value) -> Result<(String, Edge), String> {
     lift.get("bubble", |v| nullable(v, boolean))?;
     lift.get("heated", |v| nullable(v, boolean))?;
     lift.get("opening_hours", |v| nullable(v, text))?;
-    Ok((lift.get("id", id)?, edge(&lift)?))
+    Ok((lift.get("id", id)?, edge(&lift)?, allows_descent))
 }
 
 fn poi(value: &Value) -> Result<Poi, String> {
