@@ -196,28 +196,21 @@ fn merge(ends: &[Pos], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
     for &(first, last) in open {
         (other[first], other[last]) = (Some(last), Some(first));
     }
-    // The ends by row, then from west to east: the ends at one point, next to each other, are
-    // one group. The two ends of an open line are never at one point.
-    let mut sorted: Vec<usize> = (0..ends.len()).collect();
-    sorted.sort_by(|&a, &b| {
-        let (a, b) = (ends[a], ends[b]);
-        let lon = (a.lon + 0.0).total_cmp(&(b.lon + 0.0));
-        row(a)
-            .cmp(&row(b))
-            .then(lon)
-            .then((a.lat + 0.0).total_cmp(&(b.lat + 0.0)))
-    });
-    let groups: Vec<&[usize]> = sorted
-        .chunk_by(|&a, &b| same_point(ends[a], ends[b]))
-        .collect();
+    // The ends at one point are one group from the start: the two ends of an open line are
+    // never at one point.
+    let groups = groups(ends);
     let mut group = vec![0; ends.len()];
     for (g, ends) in groups.iter().enumerate() {
-        for &end in *ends {
+        for &end in ends {
             group[end] = g;
         }
     }
     let points: Vec<Pos> = groups.iter().map(|ends_| ends[ends_[0]]).collect();
-    let mut close = close(&points);
+    let mut close: Vec<_> = neighbours(&points)
+        .into_iter()
+        .map(|(g, h)| (metres(points[g], points[h]), g, h))
+        .filter(|&(distance, _, _)| within(distance))
+        .collect();
     close.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
     // The node of each group, and the groups of each node.
     let mut node: Vec<usize> = (0..groups.len()).collect();
@@ -233,16 +226,13 @@ fn merge(ends: &[Pos], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
             groups[*a].iter().any(apart)
         };
         if one != two && members[one].iter().all(near) && !members[one].iter().any(apart) {
-            let (keep, gone) = if members[one].len() < members[two].len() {
-                (two, one)
-            } else {
-                (one, two)
-            };
-            let gone = std::mem::take(&mut members[gone]);
-            for &g in &gone {
-                node[g] = keep;
+            // `near` measured each group of `two` from each of `one`: moving the smaller of them
+            // instead would change no order of cost.
+            let two = std::mem::take(&mut members[two]);
+            for &g in &two {
+                node[g] = one;
             }
-            members[keep].extend(gone);
+            members[one].extend(two);
         }
     }
     let positions = members
@@ -261,27 +251,46 @@ fn merge(ends: &[Pos], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
     )
 }
 
-/// The pairs of `points` within the tolerance of each other, each once, with their distance and
-/// their indices, the first one first. `points` are by row, then from west to east: the points
-/// within the tolerance of one are in its row or the next, no further east or west than the
-/// tolerance spans in degrees of longitude at the latitudes of these rows.
-fn close(points: &[Pos]) -> Vec<(f64, usize, usize)> {
-    let mut close = Vec::new();
+/// The ends in groups of the ends at one point, the groups by row, then from west to east.
+fn groups(ends: &[Pos]) -> Vec<Vec<usize>> {
+    let mut sorted: Vec<usize> = (0..ends.len()).collect();
+    // A longitude of -0 is 0, or a latitude between them would part one point. Nothing comes
+    // between a latitude of -0 and one of 0, which stay next to each other as they are.
+    sorted.sort_by(|&a, &b| {
+        let (a, b) = (ends[a], ends[b]);
+        let lon = (a.lon + 0.0).total_cmp(&(b.lon + 0.0));
+        row(a).cmp(&row(b)).then(lon).then(a.lat.total_cmp(&b.lat))
+    });
+    sorted
+        .chunk_by(|&a, &b| same_point(ends[a], ends[b]))
+        .map(<[usize]>::to_vec)
+        .collect()
+}
+
+/// The pairs of `points` that may be within the tolerance of each other, each once, the first
+/// one first. `points` are by row, then from west to east: the points within the tolerance of
+/// one are in its row or the next, in a window from `width` west of it to `width` east, edges
+/// included. A point far from the others has no pair.
+fn neighbours(points: &[Pos]) -> Vec<(usize, usize)> {
+    let mut pairs = Vec::new();
     for (g, &p) in points.iter().enumerate() {
-        let width = ROW / (p.lat.abs() + 2.0 * ROW).min(90.0).to_radians().cos();
+        let width = width(p.lat);
         let (west, east, row) = (p.lon - width, p.lon + width, row(p));
         let next = points.partition_point(|&q| (self::row(q), q.lon) < (row + 1, west));
         let within_row =
             |row: i64| move |h: &usize| self::row(points[*h]) == row && points[*h].lon <= east;
         let same = (g + 1..points.len()).take_while(within_row(row));
-        for h in same.chain((next..points.len()).take_while(within_row(row + 1))) {
-            let distance = metres(p, points[h]);
-            if within(distance) {
-                close.push((distance, g, h));
-            }
-        }
+        let next = (next..points.len()).take_while(within_row(row + 1));
+        pairs.extend(same.chain(next).map(|h| (g, h)));
     }
-    close
+    pairs
+}
+
+/// How far east and west the window of a point at the latitude `lat` goes, in degrees of
+/// longitude: a row, a little more than the tolerance, at the latitude the furthest from the
+/// equator in its row and the next; a whole row at a pole.
+fn width(lat: f64) -> f64 {
+    ROW / (lat.abs() + 2.0 * ROW).min(90.0).to_radians().cos()
 }
 
 /// The row of the grid of a position, from south to north.
@@ -385,7 +394,86 @@ fn at(start: Pos, end: Pos, t: f64) -> Pos {
 
 #[cfg(test)]
 mod tests {
-    use super::{TOLERANCE, within};
+    use super::{Pos, ROW, TOLERANCE, groups, metres, neighbours, position, width, within};
+
+    /// A position without elevation.
+    fn at(lon: f64, lat: f64) -> Pos {
+        Pos {
+            lon,
+            lat,
+            ele: None,
+        }
+    }
+
+    /// The bits of a position, which tell -0 from 0 as the bundle writes them.
+    fn bits(p: Option<Pos>) -> Option<(u64, u64)> {
+        p.map(|p| (p.lon.to_bits(), p.lat.to_bits()))
+    }
+
+    #[test]
+    fn a_node_is_at_the_point_most_of_its_ends_share_however_0_is_written() {
+        // Two ends at 0° E 45° N, one written -0; one end 1 m south of them, one 1 m north.
+        let ends = [
+            at(-0.0, 44.999_99),
+            at(-0.0, 45.0),
+            at(-0.0, 45.000_01),
+            at(0.0, 45.0),
+        ];
+        assert_eq!(bits(position(ends.into_iter())), bits(Some(ends[1])));
+        // At one point, the first end in the order of positions, which puts -0 before 0.
+        let ends = [at(0.0, -0.0), at(-0.0, 0.0)];
+        assert_eq!(bits(position(ends.into_iter())), bits(Some(ends[1])));
+        assert_eq!(position(std::iter::empty()), None);
+    }
+
+    #[test]
+    fn the_ends_at_one_point_are_one_group_however_0_is_written() {
+        let ends = [
+            at(-0.0, 0.0),
+            at(0.0, 0.0001),
+            at(0.0, 0.0),
+            at(-0.0, 0.0001),
+            at(0.0, -0.0),
+            at(-0.000_1, 0.0),
+        ];
+        let mut found = groups(&ends);
+        for group in &mut found {
+            group.sort_unstable();
+        }
+        assert_eq!(found, [vec![5], vec![0, 2, 4], vec![1, 3]]);
+        // The bottoms of thousands of lifts that start at one station.
+        assert_eq!(groups(&vec![at(6.9, 45.3); 4000]).len(), 1);
+    }
+
+    #[test]
+    fn the_grid_pairs_a_point_only_with_the_points_of_its_rows_and_its_width() {
+        // On the equator a row is ROW wide: one point within it, one just beyond, one in the next
+        // row, one two rows north.
+        let points = [
+            at(0.0, 0.0),
+            at(ROW * 0.9999, 0.0),
+            at(ROW * 1.0003, 0.0),
+            at(0.0, ROW * 1.5),
+            at(0.0, ROW * 2.5),
+        ];
+        assert_eq!(
+            neighbours(&points),
+            [(0, 1), (0, 3), (1, 2), (1, 3), (3, 4)]
+        );
+        // A window holds its two edges, in its row and in the next.
+        let edge = width(0.0);
+        let edges = [at(0.0, 0.0), at(edge, 0.0), at(-edge, ROW * 1.5)];
+        assert_eq!(neighbours(&edges), [(0, 1), (0, 2)]);
+        // Near a pole, 7° of longitude are 13.6 m: a row spans them.
+        let pole = [at(0.0, 89.999), at(7.0, 89.999)];
+        assert!(within(metres(pole[0], pole[1])));
+        assert_eq!(neighbours(&pole), [(0, 1)]);
+        // Two thousand points 111 m from each other: no pair at all.
+        let far: Vec<Pos> = (0..2000_u32)
+            .map(|i| at(f64::from(i % 40) * 0.001, f64::from(i / 40) * 0.001))
+            .collect();
+        assert_eq!(neighbours(&far), Vec::new());
+    }
 
     #[test]
     fn a_distance_of_exactly_the_tolerance_is_within_it_and_the_next_double_is_not() {

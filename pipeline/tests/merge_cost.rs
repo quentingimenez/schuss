@@ -1,7 +1,8 @@
 //! The cost of merging the ends of runs and lifts into nodes: thousands of lifts that start at one
-//! point, and thousands of ends far apart, are bundled in a time and a memory that grow with
-//! their number, not with its square. Linux only: the memory is the peak of the process, read in
-//! `/proc/self/status`, and nextest runs each test in a process of its own.
+//! point are bundled in a time and a memory that grow with their number, not with its square.
+//! Linux only: the memory is the peak of the process, read in `/proc/self/status`, and nextest
+//! runs each test in a process of its own. The unit tests of `src/graph.rs` count the groups and
+//! the pairs of the grid, whatever the time.
 
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
@@ -38,9 +39,9 @@ fn lifts(count: u32, line: impl Fn(u32) -> [[f64; 3]; 2]) -> Vec<u8> {
 }
 
 /// The bundle of these lifts, its seconds, and the most bytes it took on top of those in use.
-/// The bounds of the tests lie about as far from the cost of a merge on a grid as from the cost
-/// of a merge of each pair: in Coder, in debug, 0.6 s and 15 MiB against 42 s and 271 MiB for
-/// one point, 4.4 s against 152 s far apart.
+/// The bounds of the test lie about as far from the cost of a merge of groups as from the cost
+/// of a merge of each pair of ends: in Coder, in debug, 0.6 s and 15 MiB against 42 s and
+/// 271 MiB.
 fn bundle(lifts: &[u8]) -> (Value, f64, usize) {
     let areas = station("ski_areas");
     let before = memory("VmRSS:");
@@ -71,17 +72,4 @@ fn thousands_of_lifts_from_one_point_are_bundled_in_linear_time_and_memory() {
     assert_eq!(bundle["nodes"].as_array().unwrap().len(), 4001);
     assert!(seconds < 5.0, "{seconds} s");
     assert!(bytes < 64 << 20, "{} MiB", bytes >> 20);
-}
-
-#[test]
-fn thousands_of_ends_far_apart_are_merged_in_linear_time() {
-    // 20 000 lifts of about 55 m on a grid of about 111 m: 40 000 ends, 800 million pairs.
-    let line = |i: u32| {
-        let (x, y) = (f64::from(i % 200) * 0.001, f64::from(i / 200) * 0.001);
-        [[x, y, 1000.0], [x, y + 0.0005, 2000.0]]
-    };
-    let (bundle, seconds, _) = bundle(&lifts(20_000, line));
-    eprintln!("far apart: {seconds:.2} s");
-    assert_eq!(bundle["nodes"].as_array().unwrap().len(), 40_000);
-    assert!(seconds < 25.0, "{seconds} s");
 }
