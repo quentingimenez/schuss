@@ -1,6 +1,32 @@
-// What design/dist/ holds besides the themes: the logo and the app icons, each with
-// the size and the PNG colour type that its platform asks for. The sizes come from the documents
-// cited here, never from the build. Imported by the tests, not a test itself.
+// What design/dist/ holds besides the themes: the logo, the app icons and the pictograms, each
+// with the size and the PNG colour type that its platform asks for. The sizes come from the
+// documents cited here, never from the build. Imported by the tests, not a test itself.
+import { existsSync, readFileSync } from 'node:fs';
+
+// The bundle contract, found upwards: Stryker runs the tests from a copy of design/ in its sandbox.
+function contract(dir = new URL('../', import.meta.url)) {
+  const file = new URL('contracts/bundle.schema.json', dir);
+  if (existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
+  const up = new URL('../', dir);
+  if (up.href === dir.href) throw new Error('no contracts/bundle.schema.json above design/');
+  return contract(up);
+}
+
+const { $defs } = contract();
+// The kinds of lifts and of places of the bundle (format 1): each has its pictogram.
+export const LIFTS = $defs.lift.properties.kind.enum;
+export const PLACES = $defs.poi.properties.kind.enum;
+// The difficulties of the runs, null (unknown) apart: it has no pictogram. The conventions of the
+// bundle give each its look (decision 0005): the colour and the shape go together.
+export const DIFFICULTIES = $defs.run.properties.difficulty.enum.filter((difficulty) => difficulty !== null);
+export const CONVENTIONS = $defs.resort.properties.difficulty_convention.enum;
+const HARD = { expert: 'double_black', freeride: 'freeride', extreme: 'extreme' };
+export const LOOKS = {
+  europe: { novice: 'green', easy: 'blue', intermediate: 'red', advanced: 'black', ...HARD },
+  north_america: { novice: 'green', easy: 'green', intermediate: 'blue', advanced: 'black', ...HARD },
+  japan: { novice: 'green', easy: 'green', intermediate: 'red', advanced: 'black', ...HARD },
+};
+export const RUNS = ['green', 'blue', 'red', 'black', 'double_black', 'extreme', 'freeride'];
 export const PALETTES = [
   ['givre', 'light'],
   ['givre', 'dark'],
@@ -50,4 +76,7 @@ export const ASSETS = [
   // SideStore reads AltStore sources, whose icon is shown in a circle (AltStore, "Make a
   // Source"); it gives no size: 512 px, opaque.
   ['icons/sidestore/source-icon.png', 512, RGB],
+  ...[...LIFTS].sort().map((kind) => [`pictograms/lift_${kind}.svg`]),
+  ...[...PLACES].sort().map((kind) => [`pictograms/place_${kind}.svg`]),
+  ...RUNS.flatMap((run) => ['light', 'dark'].map((scheme) => [`pictograms/run_${run}_${scheme}.svg`])),
 ];

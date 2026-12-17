@@ -64,7 +64,7 @@ Les mêmes fichiers donnent les constantes de mise en page, les mêmes sur chaqu
 - les espacements `space` (`xs` 4 à `xxxxl` 48), les rayons `radius` (`xs` 4 à `xl` 30, et
   `pill`), et la cible tactile `touchTarget` de 56.
 
-## Le logo et les icônes
+## Le logo, les icônes et les pictogrammes
 
 [`marks.mjs`](marks.mjs) les génère dans `dist/` avec les jetons, à la même commande. Les choix
 du 16 décembre ([décision 0018](../docs/decisions/0018-pictogrammes-de-la-carte.md)) : le logo de
@@ -78,11 +78,27 @@ d'app aux couleurs de Givre, le thème par défaut.
 - `icons/` : iOS, un catalogue Xcode avec les variantes claire, sombre et teintée en 1024 px.
   Android, l'icône adaptative, avec ses calques avant et monochrome dans chaque densité. Le web,
   `favicon.svg` et `favicon.ico` (au petit monogramme en 16 et 32 px), les icônes PWA (192, 512,
-  masquable) et `apple-touch-icon.png`. SideStore, l'icône de la source.
+  masquable) et `apple-touch-icon.png`. SideStore, l'icône de la source ;
+- `pictograms/` : un par type de remontée (`lift_…`) et de lieu (`place_…`) du paquet, dessinés
+  dans [`pictograms/`](pictograms/) sur une grille de 24, en `currentColor` : chaque app les
+  peint à sa couleur. Puis un par niveau de piste, en clair et en sombre (`run_…_light`,
+  `run_…_dark`) : un rond vert, un carré bleu, un triangle rouge, un losange noir, deux losanges
+  (expert), deux losanges et un point d'exclamation (extrême), un losange jaune cerné de noir
+  avec la trace d'un skieur (freeride). En sombre, le noir garde son liseré gris à l'intérieur
+  de la forme : la silhouette reste celle du clair. Le niveau de chaque difficulté, selon la
+  convention de la station, est dans [`contracts/README.md`](../contracts/README.md) ; `null`
+  n'a pas de pictogramme.
+
+Les pictogrammes dessinent l'objet lui-même, vu de côté
+([décision 0018](../docs/decisions/0018-pictogrammes-de-la-carte.md)) : l'utilisateur a choisi
+chacun sur des planches côte à côte, les 16 et 17 décembre.
 
 Le rendu en PNG passe par resvg en WebAssembly : les mêmes octets sur chaque machine. Les tests
 vérifient la taille et le format de chaque fichier, les zones sûres des icônes masquées et le
-contraste de chaque marque sur ses fonds dans les quatre palettes. [`review.html`](review.html)
+contraste de chaque marque sur ses fonds dans les quatre palettes. Pour les pictogrammes, ils
+refusent deux dessins trop proches à 24 et 16 px : un cinquième de l'encre au moins diffère entre
+deux remontées ou lieux ; entre deux niveaux, un dixième de la silhouette et, en gris sur le fond
+de carte de chaque palette, un cinquième des pixels. [`review.html`](review.html)
 les montre côte à côte dans les quatre palettes (par le serveur local, comme les planches).
 
 ## Les planches
