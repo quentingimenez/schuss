@@ -55,12 +55,12 @@ pub(crate) fn build(
         lines.push((ends.len(), ends.len() + 1));
         ends.extend([line[0], line[line.len() - 1]]);
     }
-    // A run or a lift longer than the tolerance keeps its two ends apart, whatever lies between.
-    let apart: Vec<_> = lines
+    // The two ends of a run or a lift are two nodes, unless its line is closed.
+    let open: Vec<_> = lines
         .into_iter()
-        .filter(|&(first, last)| !within(metres(ends[first], ends[last])))
+        .filter(|&(first, last)| !same_point(ends[first], ends[last]))
         .collect();
-    let (nodes, positions) = merge(&ends, &apart);
+    let (nodes, positions) = merge(&ends, &open);
     let mut nodes = nodes.into_iter();
     let mut node = || nodes.next().unwrap_or_default();
     let runs: Vec<Vec<Edge>> = pieces
@@ -181,21 +181,16 @@ fn split(line: &[Pos], mut cuts: Vec<(usize, f64)>) -> Vec<Vec<Pos>> {
     pieces
 }
 
-/// Merges the ends closer than the tolerance, the closest first, through any chain of them, but
-/// never two ends of a pair of `apart`: the node of each end, as the index of one of its ends, and
-/// the position of each node at that index, the first of its ends in the order of positions.
-fn merge(ends: &[Pos], apart: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
-    let mut root: Vec<usize> = (0..ends.len()).collect();
-    // A chain from an end to its root has fewer links than there are ends.
-    let find = |root: &[usize], mut i: usize| {
-        for _ in 0..root.len() {
-            if root[i] == i {
-                break;
-            }
-            i = root[i];
-        }
-        i
-    };
+/// Merges the ends into nodes, the closest first. Two groups of ends become one node only when
+/// each end of one is within the tolerance of each end of the other, so that no end of a node is
+/// further than the tolerance from another, and never when they hold the two ends of a line of
+/// `open`. The node of each end, as an index, and the position of each node at that index.
+fn merge(ends: &[Pos], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
+    // The other end of the line of each end of an open line.
+    let mut other = vec![None; ends.len()];
+    for &(first, last) in open {
+        (other[first], other[last]) = (Some(last), Some(first));
+    }
     let mut close = Vec::new();
     for i in 0..ends.len() {
         for j in 0..i {
@@ -206,25 +201,65 @@ fn merge(ends: &[Pos], apart: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
         }
     }
     close.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let mut node: Vec<usize> = (0..ends.len()).collect();
+    let mut members: Vec<Vec<usize>> = (0..ends.len()).map(|end| vec![end]).collect();
     for (_, i, j) in close {
-        let (one, other) = (find(&root, i), find(&root, j));
-        let nodes = (one.min(other), one.max(other));
-        let parts = |&(first, last): &(usize, usize)| {
-            let (first, last) = (find(&root, first), find(&root, last));
-            (first.min(last), first.max(last))
+        let (one, two) = (node[i], node[j]);
+        let near = |a: &usize| {
+            members[two]
+                .iter()
+                .all(|b| within(metres(ends[*a], ends[*b])))
         };
-        if one != other && !apart.iter().map(parts).any(|parts| parts == nodes) {
-            root[one] = other;
+        let apart = |a: &usize| other[*a].is_some_and(|b| node[b] == two);
+        if one != two && members[one].iter().all(near) && !members[one].iter().any(apart) {
+            let (keep, gone) = if members[one].len() < members[two].len() {
+                (two, one)
+            } else {
+                (one, two)
+            };
+            let gone = std::mem::take(&mut members[gone]);
+            for &end in &gone {
+                node[end] = keep;
+            }
+            members[keep].extend(gone);
         }
     }
-    let nodes: Vec<usize> = (0..ends.len()).map(|i| find(&root, i)).collect();
-    let mut positions = ends.to_vec();
-    for (&end, &node) in ends.iter().zip(&nodes) {
-        if order(end, positions[node]).is_lt() {
-            positions[node] = end;
+    let positions = members
+        .iter()
+        .zip(ends)
+        .map(|(members, &end)| position(members.iter().map(|&i| ends[i])).unwrap_or(end))
+        .collect();
+    (node, positions)
+}
+
+/// The position of a node, one of its ends: the point that most of them share, the first in the
+/// order of positions among equals, and there the first of them; `None` without ends.
+fn position(ends: impl Iterator<Item = Pos>) -> Option<Pos> {
+    // -0 is 0, so a point written either way is one.
+    let point = |p: Pos| (p.lon + 0.0, p.lat + 0.0);
+    let mut ends: Vec<Pos> = ends.collect();
+    ends.sort_by(|&a, &b| {
+        let (a_point, b_point) = (point(a), point(b));
+        let lon = a_point.0.total_cmp(&b_point.0);
+        lon.then(a_point.1.total_cmp(&b_point.1)).then(order(a, b))
+    });
+    let mut best: Option<&[Pos]> = None;
+    for shared in ends.chunk_by(|&a, &b| same_point(a, b)) {
+        if best.is_none_or(|best| shared.len() > best.len()) {
+            best = Some(shared);
         }
     }
-    (nodes, positions)
+    best.map(|shared| shared[0])
+}
+
+/// Whether two positions are one point of the source: the same longitude and latitude, -0 being
+/// 0. A point that lines share in `OpenStreetMap` has the very same coordinates in each.
+#[allow(
+    clippy::float_cmp,
+    reason = "a point is shared exactly, never within a margin"
+)]
+fn same_point(a: Pos, b: Pos) -> bool {
+    a.lon == b.lon && a.lat == b.lat
 }
 
 /// Whether a distance in metres is within the tolerance, the tolerance included.

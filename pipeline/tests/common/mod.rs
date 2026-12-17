@@ -341,3 +341,61 @@ fn consistent(bundle: &Value) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The distance in metres between two positions `[lon, lat, …]`: the haversine on the mean
+/// radius of the Earth, 6 371 008.8 m, not the tangent plane of the pipeline.
+pub fn metres(a: &Value, b: &Value) -> f64 {
+    let angle = |p: &Value, i: usize| p[i].as_f64().unwrap().to_radians();
+    let (lon, lat) = (angle(b, 0) - angle(a, 0), angle(b, 1) - angle(a, 1));
+    let h = (lat / 2.0).sin().powi(2)
+        + angle(a, 1).cos() * angle(b, 1).cos() * (lon / 2.0).sin().powi(2);
+    2.0 * 6_371_008.8 * h.sqrt().asin()
+}
+
+/// The first and last positions of the line of a feature, and whether it is closed: its first
+/// longitude and latitude are its last.
+fn source_ends(feature: &Value) -> (Value, Value, bool) {
+    let geometry = &feature["geometry"];
+    let line = if geometry["type"] == "MultiLineString" {
+        &geometry["coordinates"][0]
+    } else {
+        &geometry["coordinates"]
+    };
+    let line = line.as_array().unwrap();
+    let (first, last) = (line[0].clone(), line[line.len() - 1].clone());
+    let closed = first[0].as_f64() == last[0].as_f64() && first[1].as_f64() == last[1].as_f64();
+    (first, last, closed)
+}
+
+/// Whether each end of each run and lift of the bundle, as `features` draw it, is at most 15 m
+/// from the position of its node, and the two ends of a line are two nodes unless it is closed.
+/// The haversine and the plane of the pipeline differ by far less than the 1 mm allowed.
+pub fn ends_hold(features: &[Value], bundle: &Value) -> Result<(), String> {
+    let near = |a: &Value, b: &Value| metres(a, b) <= 15.001;
+    let source = |id: &Value| {
+        let feature = features.iter().find(|f| f["properties"]["id"] == *id);
+        source_ends(feature.unwrap())
+    };
+    for run in bundle["runs"].as_array().unwrap() {
+        let (first, last, closed) = source(&run["id"]);
+        let segments = run["segments"].as_array().unwrap();
+        let (start, end) = (&segments[0], &segments[segments.len() - 1]);
+        let line = end["line"].as_array().unwrap();
+        if !near(&first, &start["line"][0]) || !near(&last, &line[line.len() - 1]) {
+            return Err(format!("run {}: an end moved more than 15 m", run["id"]));
+        }
+        if !closed && start["from"] == end["to"] {
+            return Err(format!("run {}: its two ends are one node", run["id"]));
+        }
+    }
+    for lift in bundle["lifts"].as_array().unwrap() {
+        let (first, last, _) = source(&lift["id"]);
+        let line = lift["line"].as_array().unwrap();
+        let (bottom, top) = (&line[0], &line[line.len() - 1]);
+        // A lift drawn down goes up: its ends are either way round.
+        if !(near(&first, bottom) && near(&last, top) || near(&first, top) && near(&last, bottom)) {
+            return Err(format!("lift {}: an end moved more than 15 m", lift["id"]));
+        }
+    }
+    Ok(())
+}

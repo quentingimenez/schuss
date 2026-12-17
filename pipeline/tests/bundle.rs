@@ -319,20 +319,50 @@ fn runs_that_cross_on_a_shared_position_are_cut_there_once() {
 }
 
 #[test]
-fn a_lift_whose_ends_are_one_node_is_left_out() {
-    let short = feature(
-        json!({"id": "l", "liftType": "magic_carpet"}),
-        &[[0.0, 0.0, 100.0], [0.0001, 0.0, 101.0]],
+fn a_closed_lift_is_left_out_and_a_short_open_one_keeps_its_two_ends() {
+    let lift =
+        |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "liftType": "magic_carpet"}), line);
+    let short = lift("s", &[[0.0, 0.0, 100.0], [degrees(10.0), 0.0, 101.0]]);
+    let closed = lift(
+        "c",
+        &[[1.0, 1.0, 100.0], [1.001, 1.0, 101.0], [1.0, 1.0, 100.0]],
     );
-    let run = feature(
-        json!({"id": "r", "uses": ["downhill"]}),
-        &[[0.0, 0.01, 300.0], [0.0, 0.02, 200.0]],
-    );
-    let (bundle, report) = small(&[run], &[short]);
-    assert_eq!(bundle["lifts"], json!([]));
+    let (bundle, report) = small(&[], &[short, closed]);
     assert_eq!(
         report.left_out,
-        [("lift l".to_owned(), "its two ends are one node".to_owned())]
+        [("lift c".to_owned(), "its two ends are one node".to_owned())]
+    );
+    let lift = &bundle["lifts"][0];
+    assert_ne!(lift["from"], lift["to"]);
+    assert_eq!(
+        lift["line"],
+        json!([[0.0, 0.0, 100.0], [degrees(10.0), 0.0, 101.0]])
+    );
+}
+
+#[test]
+fn a_run_of_15_metres_or_less_keeps_its_two_ends_unless_it_is_closed() {
+    let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["downhill"]}), line);
+    let short = run("s", &[[0.0, 0.0, 110.0], [degrees(10.0), 0.0, 100.0]]);
+    let closed = run(
+        "c",
+        &[
+            [1.0, 1.0, 100.0],
+            [1.001, 1.0, 100.0],
+            [1.001, 1.001, 100.0],
+            [1.0, 1.0, 100.0],
+        ],
+    );
+    let (bundle, report) = small(&[short, closed], &[]);
+    assert_eq!(report.left_out, Vec::<(String, String)>::new());
+    let segments = |run: usize| bundle["runs"][run]["segments"].as_array().unwrap().clone();
+    let (closed, short) = (segments(0), segments(1));
+    assert_eq!((closed.len(), short.len()), (1, 1));
+    assert_eq!(closed[0]["from"], closed[0]["to"]);
+    assert_ne!(short[0]["from"], short[0]["to"]);
+    assert_eq!(
+        short[0]["line"],
+        json!([[0.0, 0.0, 110.0], [degrees(10.0), 0.0, 100.0]])
     );
 }
 
@@ -366,6 +396,57 @@ fn a_coordinate_is_read_to_its_nearest_double_however_it_is_written() {
 /// Degrees on the equator for `metres`, east or north, on the mean radius of the Earth.
 fn degrees(metres: f64) -> f64 {
     metres / (6_371_008.8 * std::f64::consts::PI / 180.0)
+}
+
+#[test]
+fn ends_0_10_and_20_metres_apart_are_two_nodes_each_at_most_15_metres_from_its_ends() {
+    // The bottoms of three lifts, 0, 10 and 20 m east on the equator: each is 10 m from the
+    // next, and the first is 20 m from the last.
+    let bottoms = [0.0, 10.0, 20.0].map(degrees);
+    let lifts: Vec<Value> = [("l0", 0.001), ("l1", 0.002), ("l2", 0.003)]
+        .into_iter()
+        .zip(bottoms)
+        .map(|((id, top), east)| {
+            feature(
+                json!({"id": id, "liftType": "chair_lift"}),
+                &[[east, 0.0, 100.0], [east, top, 200.0]],
+            )
+        })
+        .collect();
+    let (bundle, report) = small(&[], &lifts);
+    assert_eq!(report.left_out, Vec::<(String, String)>::new());
+    let from = |lift: usize| bundle["lifts"][lift]["from"].clone();
+    assert_ne!(from(0), from(2));
+    assert_ne!(from(1) == from(0), from(1) == from(2));
+    for (lift, east) in bottoms.into_iter().enumerate() {
+        let node = &bundle["lifts"][lift]["line"][0];
+        let lon = node[0].as_f64().unwrap();
+        assert!(bottoms.contains(&lon), "lift {lift}: its node is no end");
+        assert_eq!(node[1], 0.0, "lift {lift}");
+        assert!((lon - east).abs() <= degrees(15.0), "lift {lift}");
+    }
+}
+
+#[test]
+fn a_node_is_at_the_position_that_most_of_its_ends_share() {
+    // Two runs end on one point of OpenStreetMap, and a lift starts 5 m west of it.
+    let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["downhill"]}), line);
+    let a = run("a", &[[0.0, 0.001, 300.0], [0.0, 0.0, 200.0]]);
+    let b = run("b", &[[0.001, 0.001, 300.0], [0.0, 0.0, 200.0]]);
+    let lift = feature(
+        json!({"id": "l", "liftType": "chair_lift"}),
+        &[[-degrees(5.0), 0.0, 200.0], [-degrees(5.0), -0.001, 300.0]],
+    );
+    let (bundle, _) = small(&[a, b], &[lift]);
+    let shared = json!([0.0, 0.0, 200.0]);
+    for run in 0..2 {
+        let segments = bundle["runs"][run]["segments"].as_array().unwrap();
+        let line = segments[segments.len() - 1]["line"].as_array().unwrap();
+        assert_eq!(line[line.len() - 1], shared, "run {run}");
+    }
+    let lift = &bundle["lifts"][0];
+    assert_eq!(lift["line"][0], shared);
+    assert_eq!(lift["from"], bundle["runs"][0]["segments"][0]["to"]);
 }
 
 #[test]

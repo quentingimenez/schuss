@@ -75,6 +75,9 @@ fn each_run_and_lift_of_val_cenis_is_in_its_bundle_or_left_out_with_its_reason()
         let difficulty = &source.unwrap()["properties"]["difficulty"];
         assert_eq!(&run["difficulty"], difficulty, "{}", run["id"]);
     }
+    // Each end of a line is at most 15 m from its node, and an open line keeps two nodes.
+    let lines = [features(&inputs[1]), features(&inputs[2])].concat();
+    assert_eq!(common::ends_hold(&lines, &bundle), Ok(()));
     let golden = std::fs::read("tests/data/val-cenis.bundle.json").unwrap();
     assert!(
         bytes == golden,
