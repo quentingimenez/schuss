@@ -64,3 +64,6 @@ uniffi = { version = "=0.33.0", default-features = false, features = ["build"] }
 # Read contracts/schuss.udl in the parity test, as UniFFI reads it.
 uniffi_udl = "=0.33.0"
 uniffi_meta = "=0.33.0"
+# Reads the expected summaries and the corpus of fixtures/; `float_roundtrip` reads each number as
+# the nearest double, as the core does.
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }

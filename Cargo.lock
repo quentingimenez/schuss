@@ -581,6 +581,7 @@ version = "0.0.0"
 dependencies = [
  "camino",
  "schuss-core",
+ "serde_json",
  "uniffi",
  "uniffi_bindgen",
  "uniffi_meta",
@@ -604,6 +605,7 @@ version = "0.0.0"
 dependencies = [
  "js-sys",
  "schuss-core",
+ "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-test",
 ]

@@ -1,0 +1,274 @@
+// The marks of the identity, from tokens.json, for dist/: the logo (with its wordmark, alone, and
+// in one colour) and the app icons of iOS, Android, the web and the SideStore source.
+// Decision 0001: the logo of Poudreuse, and Archivo for the titles. The icons take the colours of
+// Givre, the default theme. SVG goes through resvg (WebAssembly) and PNG through fast-png (pure
+// JavaScript): the same bytes on every machine.
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+import { SCHEMES, THEMES } from './build.mjs';
+import { resolve } from './gate.mjs';
+
+const require = createRequire(import.meta.url);
+// The disable below hides one mutant, as in build.mjs: an empty encoding gives a Buffer, which
+// JSON.parse turns into text as UTF-8 too. Residual risk: none, tokens.json is UTF-8.
+// Stryker disable next-line StringLiteral: equivalent, JSON.parse decodes a Buffer as UTF-8 too
+const TOKENS = JSON.parse(readFileSync(new URL('tokens.json', import.meta.url), 'utf8'));
+// The theme of the app icons.
+const ICON_THEME = 'givre';
+
+let tools;
+// The renderer, the PNG codec and the font reader, loaded once and only to make a mark: the
+// command line of the build does without them when it refuses its arguments.
+function load() {
+  tools ??= (async () => {
+    const [{ initWasm, Resvg }, { decode, encode }, { create }, { default: woff2 }] = await Promise.all([
+      import('@resvg/resvg-wasm'),
+      import('fast-png'),
+      import('fontkit'),
+      import('wawoff2'),
+    ]);
+    await initWasm(readFileSync(require.resolve('@resvg/resvg-wasm/index_bg.wasm')));
+    return { Resvg, decode, encode, create, woff2 };
+  })();
+  return tools;
+}
+
+// A number with two decimals at most, as SVG takes it.
+const n = (value) => String(Math.round(value * 100) / 100);
+const svg = (width, height, body, more = '') =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${n(width)}" height="${n(height)}" viewBox="0 0 ${n(width)} ${n(height)}"${more}>\n${body}</svg>\n`;
+
+// design/directions.html, monogram() of Poudreuse, in a box of 100: the trace of a run in powder,
+// dots of 8.5 every 11.2, and a ring where it starts. For 32 px and less, the small monogram: the
+// same trace in beads of 12 that touch, and a thicker ring, each a pixel wide or more at 16 px.
+const WHOLE = { dot: 8.5, radius: 8.5, ring: 2.5 };
+const SMALL = { dot: 12, radius: 10.5, ring: 6.5 };
+const monogram = ({ ink, inside }, { dot, radius, ring } = WHOLE) =>
+  `<path d="M73,17 C47,6 19,21 31,40 C40,54 67,47 73,63 C80,84 52,94 27,84" fill="none" stroke="${ink}" stroke-width="${dot}" stroke-linecap="round" stroke-dasharray="0 11.2"/>\n` +
+  `<circle cx="73" cy="17" r="${radius}" fill="${inside}" stroke="${ink}" stroke-width="${ring}"/>\n`;
+
+let truetype;
+// Archivo at the coordinates of its axes. fontkit varies the advances of a WOFF2 (HVAR) but not
+// its outlines (gvar): it reads its glyphs decoded in advance. So the WOFF2 goes back to the
+// TrueType it was made from (wawoff2, the woff2 of Google), whose coordinates, set before any
+// glyph is read, vary both.
+export async function archivo(axes) {
+  const { create, woff2 } = await load();
+  truetype ??= woff2.decompress(readFileSync(require.resolve('@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2')));
+  const font = create(Buffer.from(await truetype));
+  font.variationCoords = font.fvar.axis.map((axis) => axes[axis.axisTag]);
+  return font;
+}
+
+// "Schuss" as one path: Archivo at width 75 and weight 800 (the titles of Givre) and their
+// tracking of -0.005 em, set as on the board, at 84/112 of the monogram and 22/112 from it, its
+// capitals centred on it. Archivo is a TrueType font: its outlines are lines and quadratic curves
+// only.
+async function wordmark() {
+  const font = await archivo({ wght: 800, wdth: 75 });
+  const size = (100 * 84) / 112;
+  const scale = size / font.unitsPerEm;
+  const tracking = -0.005 * size;
+  const baseline = 50 + (font.capHeight * scale) / 2;
+  const LETTERS = { moveTo: 'M', lineTo: 'L', quadraticCurveTo: 'Q', closePath: 'Z' };
+  let x = 100 + (100 * 22) / 112;
+  const { glyphs, positions } = font.layout('Schuss');
+  const d = glyphs.map((glyph, index) => {
+    const left = x;
+    x += positions[index].xAdvance * scale + tracking;
+    return glyph.path.commands
+      .map(({ command, args }) => LETTERS[command] + args.map((value, at) => n(at % 2 === 0 ? left + value * scale : baseline - value * scale)).join(' '))
+      .join('');
+  });
+  return d.join('');
+}
+
+// The logo, drawn once to be measured: resvg draws it at 4 px per unit in a frame far too wide,
+// and the frame ends past the word by the room that the monogram leaves on its left, its dots
+// included.
+async function logo() {
+  const { Resvg } = await load();
+  const d = await wordmark();
+  const body = (paint) => `${monogram(paint)}<path d="${d}" fill="${paint.ink}"/>\n`;
+  const { pixels, width } = render(Resvg, svg(1000, 100, body({ ink: BLACK, inside: BLACK })), 4000);
+  // resvg premultiplies its pixels by their alpha: a clear pixel is 0 in each of its 4 bytes.
+  const columns = new Set();
+  pixels.forEach((value, at) => {
+    if (value > 0) columns.add(Math.floor(at / 4) % width);
+  });
+  return { body, width: (Math.min(...columns) + Math.max(...columns) + 1) / 4 };
+}
+
+// A mark made once, the first time it is asked for.
+function once(make) {
+  let made;
+  return () => (made ??= Promise.resolve().then(make));
+}
+
+// The logo in each palette, then in currentColor: the text, with the accent inside the ring. The
+// monogram comes alone, whole and small.
+function logos() {
+  const word = once(logo);
+  const paints = [
+    ...THEMES.flatMap((theme) =>
+      SCHEMES.map((scheme) => {
+        const colour = (role) => resolve(TOKENS, `{color.${theme}.${scheme}.${role}}`);
+        return [`${theme}_${scheme}`, { ink: colour('text'), inside: colour('accent') }];
+      }),
+    ),
+    ['mono', { ink: 'currentColor', inside: 'currentColor' }],
+  ];
+  const label = ' role="img" aria-label="Schuss"';
+  return [
+    ...paints.map(([name, paint]) => [
+      `logo/schuss_${name}.svg`,
+      async () => {
+        const { body, width } = await word();
+        return svg(width, 100, body(paint), label);
+      },
+    ]),
+    ...paints.map(([name, paint]) => [`logo/monogram_${name}.svg`, () => svg(100, 100, monogram(paint), label)]),
+    ...paints.map(([name, paint]) => [`logo/monogram_small_${name}.svg`, () => svg(100, 100, monogram(paint, SMALL), label)]),
+  ];
+}
+
+// The colours of each app icon: its ground (none for a layer), its ink, and the inside of the
+// ring. As on the board: the text on the accent in light, the accent on black in dark; the
+// tinted icon of iOS is grey, and a monochrome layer of Android is read for its alpha alone.
+const BLACK = '#000000';
+function inks() {
+  const colour = (path) => resolve(TOKENS, `{color.${ICON_THEME}.${path}}`);
+  const light = { ground: colour('light.accent'), ink: colour('light.onAccent'), inside: colour('light.onAccent') };
+  return {
+    light,
+    dark: { ground: colour('dark.bg'), ink: colour('dark.accent'), inside: colour('dark.bg') },
+    tinted: { ground: BLACK, ink: '#FFFFFF', inside: BLACK },
+    foreground: { ...light, ground: 'none' },
+    monochrome: { ground: 'none', ink: BLACK, inside: BLACK },
+  };
+}
+
+// An app icon: the monogram at 70 % of the visible icon, in the middle of a canvas; the board's
+// icons round their corners by 22.4 %. Android shows 72 dp of its layers of 108 dp. A favicon is
+// drawn at 32 px and less: its monogram is the small one.
+export function icon(variant, { canvas = 100, box = 70, round = false, small = false } = {}) {
+  const { ground, ...paint } = inks()[variant];
+  const corner = round ? ' rx="22.4"' : '';
+  const back = `<rect width="${canvas}" height="${canvas}"${corner} fill="${ground}"/>\n`;
+  const offset = n((canvas - box) / 2);
+  return svg(canvas, canvas, `${back}<g transform="translate(${offset} ${offset}) scale(${n(box / 100)})">\n${monogram(paint, small ? SMALL : WHOLE)}</g>\n`);
+}
+const ANDROID = { canvas: 108, box: (70 * 72) / 100 };
+
+const render = (Resvg, text, width) => new Resvg(text, { fitTo: { mode: 'width', value: width } }).render();
+
+// An SVG drawn at `width` px: its width, height and straight RGBA pixels.
+export async function rasterize(text, width) {
+  const { Resvg, decode } = await load();
+  return decode(render(Resvg, text, width).asPng());
+}
+
+// A square PNG of `side` px: RGBA as resvg writes it, or RGB for an icon that must be opaque.
+// resvg's pixels are premultiplied by their alpha, so where it is full they are the colours.
+export async function png(text, side, opaque) {
+  const { Resvg, encode } = await load();
+  const image = render(Resvg, text, side);
+  if (!opaque) return image.asPng();
+  const rgba = image.pixels;
+  const rgb = new Uint8Array((rgba.length / 4) * 3);
+  for (let from = 0, to = 0; from < rgba.length; from += 4, to += 3) {
+    if (rgba[from + 3] !== 255) throw new Error('an opaque icon with a clear pixel');
+    rgb[to] = rgba[from];
+    rgb[to + 1] = rgba[from + 1];
+    rgb[to + 2] = rgba[from + 2];
+  }
+  return encode({ width: side, height: side, data: rgb, channels: 3, depth: 8 });
+}
+
+// An ICO file of PNG images: its header, one entry per image (side, 1 plane, 32 bits, length,
+// offset), then the images.
+function ico(images) {
+  const head = Buffer.alloc(6 + 16 * images.length);
+  head.writeUInt16LE(1, 2);
+  head.writeUInt16LE(images.length, 4);
+  let offset = head.length;
+  for (const [index, [side, image]] of images.entries()) {
+    const at = 6 + 16 * index;
+    head.writeUInt8(side, at);
+    head.writeUInt8(side, at + 1);
+    head.writeUInt16LE(1, at + 4);
+    head.writeUInt16LE(32, at + 6);
+    head.writeUInt32LE(image.length, at + 8);
+    head.writeUInt32LE(offset, at + 12);
+    offset += image.length;
+  }
+  return Buffer.concat([head, ...images.map(([, image]) => image)]);
+}
+
+// A PNG of dist/: the SVG it is drawn from, its side in pixels, and whether it must be opaque.
+const picture = (svg, side, opaque) => ({ svg, side, opaque });
+
+// The app icons: iOS (Xcode 16, one image per appearance), Android (an adaptive icon, its layers
+// in each density), the web, and the SideStore source.
+function icons() {
+  const ios = 'icons/ios/AppIcon.appiconset';
+  const appearance = (value) => ({ appearances: [{ appearance: 'luminosity', value }] });
+  const catalog = {
+    images: [
+      { filename: 'AppIcon-light.png', idiom: 'universal', platform: 'ios', size: '1024x1024' },
+      { ...appearance('dark'), filename: 'AppIcon-dark.png', idiom: 'universal', platform: 'ios', size: '1024x1024' },
+      { ...appearance('tinted'), filename: 'AppIcon-tinted.png', idiom: 'universal', platform: 'ios', size: '1024x1024' },
+    ],
+    info: { author: 'xcode', version: 1 },
+  };
+  const xml = '<?xml version="1.0" encoding="utf-8"?>\n';
+  const light = icon('light');
+  const round = icon('light', { round: true });
+  const favicon = icon('light', { round: true, small: true });
+  const densities = [['mdpi', 108], ['hdpi', 162], ['xhdpi', 216], ['xxhdpi', 324], ['xxxhdpi', 432]];
+  return [
+    [`${ios}/Contents.json`, () => `${JSON.stringify(catalog, null, 2)}\n`],
+    ...['light', 'dark', 'tinted'].map((variant) => [`${ios}/AppIcon-${variant}.png`, picture(icon(variant), 1024, true)]),
+    [
+      'icons/android/res/mipmap-anydpi-v26/ic_launcher.xml',
+      () =>
+        `${xml}<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n` +
+        '    <background android:drawable="@color/ic_launcher_background" />\n' +
+        '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n' +
+        '    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />\n</adaptive-icon>\n',
+    ],
+    [
+      'icons/android/res/values/ic_launcher_background.xml',
+      () => `${xml}<resources>\n    <color name="ic_launcher_background">${inks().light.ground}</color>\n</resources>\n`,
+    ],
+    ...densities.flatMap(([density, side]) =>
+      ['foreground', 'monochrome'].map((layer) => [`icons/android/res/mipmap-${density}/ic_launcher_${layer}.png`, picture(icon(layer, ANDROID), side, false)]),
+    ),
+    ['icons/web/favicon.svg', () => favicon],
+    ['icons/web/favicon.ico', async () => ico(await Promise.all([16, 32, 48].map(async (side) => [side, await png(side <= 32 ? favicon : round, side, false)])))],
+    ['icons/web/icon-192.png', picture(round, 192, false)],
+    ['icons/web/icon-512.png', picture(round, 512, false)],
+    // The maskable icon and the source of SideStore are the same image.
+    ['icons/web/icon-maskable-512.png', picture(light, 512, true)],
+    ['icons/web/apple-touch-icon.png', picture(light, 180, true)],
+    ['icons/sidestore/source-icon.png', picture(light, 512, true)],
+  ];
+}
+
+// The PNGs of dist/, path → what each is drawn from: its SVG, its side and whether it is opaque.
+export const pictures = () => new Map(icons().filter(([, make]) => typeof make !== 'function'));
+
+let made;
+// Every mark, path in dist/ → a function that makes it once, in a stable order: a PNG is its SVG
+// drawn at its side. The names come without making anything: checking a dist/ that is missing
+// draws nothing.
+export function marks() {
+  made ??= [...logos(), ...icons()].map(([name, make]) => [name, once(typeof make === 'function' ? make : () => png(make.svg, make.side, make.opaque))]);
+  return made;
+}
+
+// Every mark, path in dist/ → text or bytes, in the same order.
+export async function assets() {
+  return new Map(await Promise.all(marks().map(async ([name, make]) => [name, await make()])));
+}

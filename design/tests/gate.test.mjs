@@ -20,17 +20,18 @@ function withToken(path, value) {
   return tokens;
 }
 
-test('the decided palettes pass the gate: 33 contrasts in each, 16 distances in light, 20 in dark', () => {
+test('the decided palettes pass the gate: 33 contrasts and 16 distances in light, 34 and 20 in dark', () => {
   const results = gate(TOKENS, CHECKS);
   assert.deepEqual(failures(results), []);
-  // In dark, the accent is also measured against the casing of the black run, in four visions.
+  // In dark, the accent is also measured against the casing of the black run, in four visions,
+  // and the accent of the dark app icon against its black.
   for (const palette of PALETTES) {
     const own = results.filter((result) => result.palette === palette);
-    assert.equal(own.filter((result) => result.vision === undefined).length, 33, palette);
+    assert.equal(own.filter((result) => result.vision === undefined).length, palette.endsWith('dark') ? 34 : 33, palette);
     assert.equal(own.filter((result) => result.vision !== undefined).length, palette.endsWith('dark') ? 20 : 16, palette);
   }
-  assert.equal(results.length, 2 * (33 + 16) + 2 * (33 + 20));
-  assert.equal(results.length, 204);
+  assert.equal(results.length, 2 * (33 + 16) + 2 * (34 + 20));
+  assert.equal(results.length, 206);
   assert.ok(results.every((result) => result.pass && result.value >= result.required));
 });
 
@@ -83,7 +84,8 @@ test('each palette is held to the levels of docs/identite.md: AAA for map names 
     'altitude / shaded relief',
     'altitude / lit relief',
   ];
-  const counts = { light: { AA: 15, AAA: 10, graphic: 8 }, dark: { AA: 16, AAA: 10, graphic: 7 } };
+  // The dark app icon is a graphic (WCAG 1.4.11).
+  const counts = { light: { AA: 15, AAA: 10, graphic: 8 }, dark: { AA: 16, AAA: 10, graphic: 7 + 1 } };
   const results = gate(TOKENS, CHECKS);
   for (const palette of PALETTES) {
     const own = results.filter((result) => result.palette === palette && result.vision === undefined);
@@ -173,7 +175,7 @@ test('resolve follows aliases to a colour, and refuses a reference to anything e
     ['{color.givre.light.bg', 'not a reference: {color.givre.light.bg'],
     ['x{color.givre.light.bg}', 'not a reference: x{color.givre.light.bg}'],
     ['{color.givre.light.bg}x', 'not a reference: {color.givre.light.bg}x'],
-    ['{font.text}', 'font.text is not a colour: "Archivo"'],
+    ['{font.text}', 'font.text is not a colour: ["Archivo","system-ui","sans-serif"]'],
     ['{touchTarget}', 'touchTarget is not a colour: {"value":56,"unit":"px"}'],
   ];
   for (const [ref, message] of refused) assert.throws(() => resolve(TOKENS, ref), { message }, ref);

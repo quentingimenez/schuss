@@ -24,6 +24,46 @@ reçoivent une palette par thème et par mode (`SchussTokens.givreLight`…). Un
 Le test de contraste ([`checks.json`](checks.json)) mesure chaque paire de la planche dans les
 quatre palettes, et l'écart entre l'accent et chaque piste en daltonisme simulé.
 
+Les mêmes fichiers donnent les constantes de mise en page, les mêmes sur chaque plateforme :
+- les polices `font` : Archivo pour le texte ; pour les chiffres, Schuss Mono, la police de la
+  décision 0001 (Atkinson Hyperlegible Mono au 8 de la variante A2), pas encore construite, puis
+  Atkinson Hyperlegible Mono en attendant (toutes sous SIL Open Font License 1.1). Le web reçoit
+  la liste entière, les polices de l'appareil en dernier (`ui-monospace` pour les chiffres) ; les
+  apps embarquent les polices et nomment la première ;
+- l'échelle de texte `type` : douze rôles (`display`, `title`, `figure`, `heading`,
+  `headline`, `button`, `body`, `bodyFigure`, `callout`, `label`, `caption`, `mapLabel`),
+  chacun avec sa famille, sa taille, son interligne, sa graisse, sa largeur (l'axe `wdth`
+  d'Archivo), son approche en em et ses chiffres. La taille suit le réglage de texte de chaque
+  plateforme : en rem sur le web (16 px le rem), avec un style de Dynamic Type sur iOS
+  (`relativeTo`), en sp sur Android. Les rôles de chiffres (`display`, `figure`, `bodyFigure`)
+  ont des chiffres tabulaires, qui gardent leur largeur quand ils changent :
+  `font-variant-numeric: tabular-nums`, `.monospacedDigit()`, `fontFeatureSettings = "tnum"`.
+  En CSS, sept variables par rôle (`--schuss-type-title-size`…) ; en Swift et en Kotlin, un
+  `SchussTextStyle` (`typeTitle`…) ;
+- les espacements `space` (`xs` 4 à `xxxxl` 48), les rayons `radius` (`xs` 4 à `xl` 30, et
+  `pill`), et la cible tactile `touchTarget` de 56.
+
+## Le logo et les icônes
+
+[`marks.mjs`](marks.mjs) les génère dans `dist/` avec les jetons, à la même commande. Les choix
+du 16 décembre ([décision 0018](../docs/decisions/0018-pictogrammes-de-la-carte.md)) : le logo de
+Poudreuse avec le mot en Archivo 800, largeur 75 (la police des titres de Givre), et les icônes
+d'app aux couleurs de Givre, le thème par défaut.
+- `logo/` : le S pointillé et « Schuss », dans chaque palette et en `currentColor`
+  (`schuss_mono.svg`), puis le monogramme seul. Le mot est en contours : le logo ne dépend
+  d'aucune police installée. À 32 px et moins, le petit monogramme (`monogram_small_…`) : le
+  même tracé en perles qui se touchent et un anneau plus épais, chaque trait large d'un pixel au
+  moins à 16 px, là où les points du grand se fondent ;
+- `icons/` : iOS, un catalogue Xcode avec les variantes claire, sombre et teintée en 1024 px.
+  Android, l'icône adaptative, avec ses calques avant et monochrome dans chaque densité. Le web,
+  `favicon.svg` et `favicon.ico` (au petit monogramme en 16 et 32 px), les icônes PWA (192, 512,
+  masquable) et `apple-touch-icon.png`. SideStore, l'icône de la source.
+
+Le rendu en PNG passe par resvg en WebAssembly : les mêmes octets sur chaque machine. Les tests
+vérifient la taille et le format de chaque fichier, les zones sûres des icônes masquées et le
+contraste de chaque marque sur ses fonds dans les quatre palettes. [`review.html`](review.html)
+les montre côte à côte dans les quatre palettes (par le serveur local, comme les planches).
+
 ## Les planches
 
 - [`directions.html`](directions.html) : les trois directions d'identité proposées au cadrage.
@@ -46,3 +86,7 @@ ne se chargent pas depuis un fichier.
 Les extraits retouchés portent un nom propre à Schuss et gardent les copyrights d'origine dans
 leur table de noms. Les autres polices des planches sont chargées depuis Google Fonts, pas
 redistribuées.
+
+Le mot du logo est dessiné avec les contours d'Archivo (Omnibus-Type, SIL Open Font License
+1.1), lus dans le paquet `@fontsource-variable/archivo` : c'est une image, pas une police
+redistribuée.
