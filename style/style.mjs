@@ -108,9 +108,10 @@ const RUN = 2.5;
 const CASING = RUN + 2;
 const LIFT = RUN / 2;
 const DASHES = [2, 1.5];
-// The runs of the alpine area: its runs, its connections and its snow parks. The other
-// activities (cross-country, sledging, ski touring) come with J4 (docs/cadrage.md).
-const alpine = ['match', ['get', 'kind'], ['downhill', 'connection', 'snow_park'], true, false];
+// The runs of the alpine area: its runs and its connections. The other activities
+// (cross-country, sledging, ski touring) and the snow parks come with J4 (docs/cadrage.md): a snow
+// park in the colour of its difficulty would read as a run.
+const alpine = ['match', ['get', 'kind'], ['downhill', 'connection'], true, false];
 
 export function style(theme, scheme, palette) {
   const token = (name) => tokenOf(palette, name, `${theme} ${scheme}`);

@@ -74,8 +74,7 @@
         ],
         [
           "downhill",
-          "connection",
-          "snow_park"
+          "connection"
         ],
         true,
         false
@@ -187,8 +186,7 @@
           ],
           [
             "downhill",
-            "connection",
-            "snow_park"
+            "connection"
           ],
           true,
           false
@@ -378,8 +376,7 @@
           ],
           [
             "downhill",
-            "connection",
-            "snow_park"
+            "connection"
           ],
           true,
           false
@@ -573,8 +570,7 @@
           ],
           [
             "downhill",
-            "connection",
-            "snow_park"
+            "connection"
           ],
           true,
           false
@@ -738,8 +734,7 @@
           ],
           [
             "downhill",
-            "connection",
-            "snow_park"
+            "connection"
           ],
           true,
           false
@@ -918,8 +913,7 @@
         ],
         [
           "downhill",
-          "connection",
-          "snow_park"
+          "connection"
         ],
         true,
         false

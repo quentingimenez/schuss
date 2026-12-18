@@ -25,8 +25,9 @@ const CONVENTIONS = SCHEMA.resort.properties.difficulty_convention.enum;
 const DIFFICULTIES = SCHEMA.run.properties.difficulty.enum;
 const KINDS = SCHEMA.run.properties.kind.enum;
 // The kinds of runs drawn now, in the alpine style. The others (nordic, ski touring, sledging,
-// walking, play areas) wait for J4 (docs/cadrage.md).
-const ALPINE = ['downhill', 'connection', 'snow_park'];
+// walking, play areas, snow parks) wait for J4 (docs/cadrage.md): a snow park in the colour of its
+// difficulty would read as a run.
+const ALPINE = ['downhill', 'connection'];
 
 // Decision 0016, after decision 0005 and the levels of contracts/README.md: the European green,
 // blue, red and black; the green, blue, black and double black of North America; Japan's green,
@@ -479,7 +480,7 @@ test('a lift is a thin line, at most half as wide as a run, and nothing but a ru
   }
 });
 
-test('only the runs of the alpine area are drawn: nordic, touring, sledging, walking and play wait for J4', () => {
+test('only the runs of the alpine area are drawn: nordic, touring, sledging, walking, play and snow parks wait for J4', () => {
   for (const { name, style: s } of STYLES) {
     for (const kind of [...KINDS, 'Downhill', null, undefined]) {
       for (const difficulty of ['easy', 'freeride', null]) {
