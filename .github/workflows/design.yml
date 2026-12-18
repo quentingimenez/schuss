@@ -12,6 +12,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "design/**"
+      # The tests of the pictograms read the difficulties of the bundle and their levels.
+      - "contracts/bundle.schema.json"
+      - "contracts/README.md"
       - "scripts/ci/npm-audit.mjs"
       - "scripts/ci/npm-audit-allow-design.json"
       - ".github/workflows/design.yml"
