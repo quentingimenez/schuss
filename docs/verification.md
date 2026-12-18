@@ -3,13 +3,14 @@
 > **État : en place pour Rust, les scripts du dépôt, le design, le web, iOS et Android.**
 > `cargo xtask verify` et la CI existent pour les crates Rust (le cœur et le pipeline, des
 > squelettes pour l'instant), les scripts du dépôt, les workflows, le couloir design (jetons et
-> contraste), le couloir web (une coquille : format, lint, types, Vitest, build, Playwright avec
-> axe), SchussKit (iOS, sous Linux) et le couloir android (une coquille : ktlint, Android Lint,
-> tests JVM, Paparazzi, build debug, OSV-Scanner ; l'émulateur en CI seulement) ; `--mutants`
-> mute le diff Rust, les scripts de `scripts/ci/`, le JavaScript de `design/` et les lignes
-> changées de `web/` et d'`android/`, et la CI mute le diff Rust de chaque PR. L'app iOS se
-> construit et se teste en CI macOS seulement ; Muter y mute les fichiers source de SchussKit
-> que la PR change ([décision 0014](decisions/0014-couloir-ios.md)).
+> contraste, et le style de carte de `style/`), le couloir web (une coquille : format, lint,
+> types, Vitest, build, Playwright avec axe), SchussKit (iOS, sous Linux) et le couloir android
+> (une coquille : ktlint, Android Lint, tests JVM, Paparazzi, build debug, OSV-Scanner ;
+> l'émulateur en CI seulement) ; `--mutants` mute le diff Rust, les scripts de `scripts/ci/`, le
+> JavaScript de `design/` et de `style/` et les lignes changées de `web/` et d'`android/`, et la
+> CI mute le diff Rust de chaque PR. L'app iOS se construit et se teste en CI macOS seulement ;
+> Muter y mute les fichiers source de SchussKit que la PR change
+> ([décision 0014](decisions/0014-couloir-ios.md)).
 > Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Tant
 > qu'une étape n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
 
@@ -108,7 +109,8 @@ Comme dans LiveChat :
   changées depuis la base commune de `HEAD` et de la base du diff (plus bas), puis
   `gate-mutation` (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate,
   l'audit npm et le garde-fou des fixtures dorées), `design-mutation`
-  (`npm --prefix design run test:mutation`, Stryker sur tout le JavaScript de `design/`) et
+  (`npm --prefix design run test:mutation`, Stryker sur tout le JavaScript de `design/`),
+  `style-mutation` (`npm --prefix style run test:mutation`, de même sur `style/`) et
   `web-mutation` (`npm --prefix web run test:mutation`, Stryker sur les lignes de `web/src` et
   des scripts de `web/scripts` changées depuis la même base ; sa ligne donne le nombre de mutants
   testés, `PASS web-mutation (35 mutants tested)`, ou `(nothing to mutate)` sans ligne
@@ -199,6 +201,11 @@ Les étapes en place :
 | design-dist | `npm --prefix design run check` : `design/dist/` est, octet pour octet, ce qu'écrit la génération, sans l'écraser | `design.yml` |
 | design-audit | `node scripts/ci/npm-audit.mjs design` : l'audit de `npm-audit` sur `design/package-lock.json` | `design.yml` |
 | design-mutation (`--mutants`) | `npm --prefix design run test:mutation` | `design.yml`, sur une PR |
+| style-npm | `npm --prefix style ci --ignore-scripts` : le lockfile du style de carte | `style.yml` |
+| style-tests | `npm --prefix style test` : chaque style valide pour `@maplibre/maplibre-gl-style-spec`, ses couleurs toutes des jetons de `design/dist/`, la couleur et le pictogramme de chaque difficulté dans chaque convention, un rendu neutre pour le reste, le contraste des noms (AAA) et des pistes sur le fond, dans les quatre palettes ([décision 0016](decisions/0016-style-de-carte.md)) | `style.yml` |
+| style-dist | `npm --prefix style run check` : `style/dist/` et `style/review.html` sont, octet pour octet, ce qu'écrit la génération | `style.yml` |
+| style-audit | `node scripts/ci/npm-audit.mjs style` : l'audit de `npm-audit` sur `style/package-lock.json` | `style.yml` |
+| style-mutation (`--mutants`) | `npm --prefix style run test:mutation` | `style.yml`, sur une PR |
 | web-npm | `npm --prefix web ci --ignore-scripts` : le lockfile du couloir web | `web.yml` |
 | web-format, web-lint, web-types | `npm --prefix web run format:check` (Prettier), `run lint` (ESLint avec les types, 0 avertissement), `run typecheck` (`tsc`) | `web.yml` |
 | web-tests | `npm --prefix web test` : Vitest, sous jsdom, avec fast-check ([décision 0011](decisions/0011-couloir-web.md)) | `web.yml` |
@@ -249,15 +256,16 @@ workflow, dans le même ordre. Un nouveau workflow doit être rejoué ou exclu a
 dépendance, dès le niveau modéré pour npm. Une alerte se corrige d'abord : mise à jour, ou
 `overrides` dans `package.json`, limité au paquet qui tire la version touchée. Un override
 garde un test qui échoue dès que sa raison change (`scripts/tests/dependencies.test.mjs`, et
-`design/tests/dependencies.test.mjs` et `web/tests/dependencies.test.ts` pour les lockfiles de
-ces couloirs) : il part quand le paquet demande enfin une version saine.
+`design/tests/dependencies.test.mjs`, `style/tests/dependencies.test.mjs` et
+`web/tests/dependencies.test.ts` pour les lockfiles de ces couloirs) : il part quand le paquet
+demande enfin une version saine.
 
 Quand aucune version corrigée n'existe, l'alerte entre dans la liste d'exceptions, avec sa
 raison : ce qui est touché, pourquoi le risque est acceptable ici, et ce qu'on attend pour la
 retirer.
 - Rust : `deny.toml` et `.cargo/audit.toml`, avec la même raison dans les deux.
 - npm : `scripts/ci/npm-audit-allow.json` (identifiant GHSA → raison), et
-  `npm-audit-allow-<couloir>.json` pour le lockfile d'un couloir (`design`, `web`). Une
+  `npm-audit-allow-<couloir>.json` pour le lockfile d'un couloir (`design`, `style`, `web`). Une
   exception sans raison, ou que npm ne signale plus, fait échouer l'audit : la liste ne garde
   que ce qui sert.
 

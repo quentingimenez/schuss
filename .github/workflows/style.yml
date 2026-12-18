@@ -1,0 +1,66 @@
+name: style
+
+# The checks of the map style, style/ (the design lane, decision 0016): its tests (the style spec of
+# MapLibre, the tokens of design/dist/, the colour and pictogram of each difficulty, the contrast on
+# the map, the levels of contracts/README.md, the features of the reference resort), the committed
+# styles and review page against what the build writes, byte for byte and without writing over
+# them, the npm audit of the style lockfile, and on a PR the mutation testing of style/
+# (style/stryker.config.mjs: every mutant killed, or justified next to the code). `cargo xtask
+# verify` replays these command lines verbatim: every single-line `run:` here is a stage of
+# xtask/src/verify.rs.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "style/**"
+      - "design/dist/**"
+      - "design/color.mjs"
+      - "contracts/bundle.schema.json"
+      - "contracts/README.md"
+      - "fixtures/pralouvet-1850/**"
+      - "scripts/ci/npm-audit.mjs"
+      - "scripts/ci/npm-audit-allow-style.json"
+      - ".github/workflows/style.yml"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: style-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  style:
+    name: style
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: style/package-lock.json
+
+      - name: Install tooling
+        run: npm --prefix style ci --ignore-scripts
+
+      - name: Tests
+        run: npm --prefix style test
+
+      - name: Committed styles and review page against the build
+        run: npm --prefix style run check
+
+      - name: npm audit of style
+        run: node scripts/ci/npm-audit.mjs style
+
+      # On main the diff is merged and checked: the mutation runs on PRs only.
+      - name: Mutation testing
+        if: github.event_name == 'pull_request'
+        run: npm --prefix style run test:mutation

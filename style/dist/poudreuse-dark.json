@@ -1,0 +1,1009 @@
+{
+  "version": 8,
+  "name": "Schuss poudreuse dark",
+  "metadata": {
+    "schuss:theme": "poudreuse",
+    "schuss:scheme": "dark"
+  },
+  "glyphs": "glyphs/{fontstack}/{range}.pbf",
+  "sources": {
+    "runs": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      },
+      "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>, OpenSkiMap"
+    },
+    "lifts": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      },
+      "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>, OpenSkiMap"
+    },
+    "stations": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      },
+      "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>, OpenSkiMap"
+    },
+    "pois": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      },
+      "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>, OpenSkiMap"
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#0b0a10"
+      }
+    },
+    {
+      "id": "slot-relief",
+      "type": "background",
+      "layout": {
+        "visibility": "none"
+      }
+    },
+    {
+      "id": "slot-basemap",
+      "type": "background",
+      "layout": {
+        "visibility": "none"
+      }
+    },
+    {
+      "id": "run-casings",
+      "type": "line",
+      "source": "runs",
+      "filter": [
+        "match",
+        [
+          "get",
+          "kind"
+        ],
+        [
+          "downhill",
+          "connection"
+        ],
+        true,
+        false
+      ],
+      "paint": {
+        "line-color": [
+          "match",
+          [
+            "get",
+            "convention"
+          ],
+          "europe",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "#000000",
+            "easy",
+            "#000000",
+            "intermediate",
+            "#000000",
+            "advanced",
+            "#848b94",
+            "expert",
+            "#848b94",
+            "freeride",
+            "#0a0b0d",
+            "extreme",
+            "#848b94",
+            "#000000"
+          ],
+          "north_america",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "#000000",
+            "easy",
+            "#000000",
+            "intermediate",
+            "#000000",
+            "advanced",
+            "#848b94",
+            "expert",
+            "#848b94",
+            "freeride",
+            "#0a0b0d",
+            "extreme",
+            "#848b94",
+            "#000000"
+          ],
+          "japan",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "#000000",
+            "easy",
+            "#000000",
+            "intermediate",
+            "#000000",
+            "advanced",
+            "#848b94",
+            "expert",
+            "#848b94",
+            "freeride",
+            "#0a0b0d",
+            "extreme",
+            "#848b94",
+            "#000000"
+          ],
+          "#000000"
+        ],
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          2.25,
+          17,
+          6.75
+        ]
+      }
+    },
+    {
+      "id": "runs",
+      "type": "line",
+      "source": "runs",
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "get",
+            "kind"
+          ],
+          [
+            "downhill",
+            "connection"
+          ],
+          true,
+          false
+        ],
+        [
+          "match",
+          [
+            "get",
+            "convention"
+          ],
+          "europe",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            true,
+            "easy",
+            true,
+            "intermediate",
+            true,
+            "advanced",
+            true,
+            "expert",
+            true,
+            "freeride",
+            false,
+            "extreme",
+            false,
+            false
+          ],
+          "north_america",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            true,
+            "easy",
+            true,
+            "intermediate",
+            true,
+            "advanced",
+            true,
+            "expert",
+            true,
+            "freeride",
+            false,
+            "extreme",
+            false,
+            false
+          ],
+          "japan",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            true,
+            "easy",
+            true,
+            "intermediate",
+            true,
+            "advanced",
+            true,
+            "expert",
+            true,
+            "freeride",
+            false,
+            "extreme",
+            false,
+            false
+          ],
+          false
+        ]
+      ],
+      "paint": {
+        "line-color": [
+          "match",
+          [
+            "get",
+            "convention"
+          ],
+          "europe",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "#199540",
+            "easy",
+            "#207ff4",
+            "intermediate",
+            "#e84547",
+            "advanced",
+            "#0a0b0d",
+            "expert",
+            "#0a0b0d",
+            "freeride",
+            "#ffd23f",
+            "extreme",
+            "#0a0b0d",
+            "#a6a1ba"
+          ],
+          "north_america",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "#199540",
+            "easy",
+            "#199540",
+            "intermediate",
+            "#207ff4",
+            "advanced",
+            "#0a0b0d",
+            "expert",
+            "#0a0b0d",
+            "freeride",
+            "#ffd23f",
+            "extreme",
+            "#0a0b0d",
+            "#a6a1ba"
+          ],
+          "japan",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "#199540",
+            "easy",
+            "#199540",
+            "intermediate",
+            "#e84547",
+            "advanced",
+            "#0a0b0d",
+            "expert",
+            "#0a0b0d",
+            "freeride",
+            "#ffd23f",
+            "extreme",
+            "#0a0b0d",
+            "#a6a1ba"
+          ],
+          "#a6a1ba"
+        ],
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          1.25,
+          17,
+          3.75
+        ]
+      }
+    },
+    {
+      "id": "runs-dashed",
+      "type": "line",
+      "source": "runs",
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "get",
+            "kind"
+          ],
+          [
+            "downhill",
+            "connection"
+          ],
+          true,
+          false
+        ],
+        [
+          "match",
+          [
+            "get",
+            "convention"
+          ],
+          "europe",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            false,
+            "easy",
+            false,
+            "intermediate",
+            false,
+            "advanced",
+            false,
+            "expert",
+            false,
+            "freeride",
+            true,
+            "extreme",
+            true,
+            false
+          ],
+          "north_america",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            false,
+            "easy",
+            false,
+            "intermediate",
+            false,
+            "advanced",
+            false,
+            "expert",
+            false,
+            "freeride",
+            true,
+            "extreme",
+            true,
+            false
+          ],
+          "japan",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            false,
+            "easy",
+            false,
+            "intermediate",
+            false,
+            "advanced",
+            false,
+            "expert",
+            false,
+            "freeride",
+            true,
+            "extreme",
+            true,
+            false
+          ],
+          false
+        ]
+      ],
+      "paint": {
+        "line-color": [
+          "match",
+          [
+            "get",
+            "convention"
+          ],
+          "europe",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "#199540",
+            "easy",
+            "#207ff4",
+            "intermediate",
+            "#e84547",
+            "advanced",
+            "#0a0b0d",
+            "expert",
+            "#0a0b0d",
+            "freeride",
+            "#ffd23f",
+            "extreme",
+            "#0a0b0d",
+            "#a6a1ba"
+          ],
+          "north_america",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "#199540",
+            "easy",
+            "#199540",
+            "intermediate",
+            "#207ff4",
+            "advanced",
+            "#0a0b0d",
+            "expert",
+            "#0a0b0d",
+            "freeride",
+            "#ffd23f",
+            "extreme",
+            "#0a0b0d",
+            "#a6a1ba"
+          ],
+          "japan",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "#199540",
+            "easy",
+            "#199540",
+            "intermediate",
+            "#e84547",
+            "advanced",
+            "#0a0b0d",
+            "expert",
+            "#0a0b0d",
+            "freeride",
+            "#ffd23f",
+            "extreme",
+            "#0a0b0d",
+            "#a6a1ba"
+          ],
+          "#a6a1ba"
+        ],
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          1.25,
+          17,
+          3.75
+        ],
+        "line-dasharray": [
+          2,
+          1.5
+        ]
+      }
+    },
+    {
+      "id": "runs-unrated",
+      "type": "line",
+      "source": "runs",
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "get",
+            "kind"
+          ],
+          [
+            "downhill",
+            "connection"
+          ],
+          true,
+          false
+        ],
+        [
+          "!",
+          [
+            "match",
+            [
+              "get",
+              "convention"
+            ],
+            "europe",
+            [
+              "match",
+              [
+                "get",
+                "difficulty"
+              ],
+              "novice",
+              true,
+              "easy",
+              true,
+              "intermediate",
+              true,
+              "advanced",
+              true,
+              "expert",
+              true,
+              "freeride",
+              true,
+              "extreme",
+              true,
+              false
+            ],
+            "north_america",
+            [
+              "match",
+              [
+                "get",
+                "difficulty"
+              ],
+              "novice",
+              true,
+              "easy",
+              true,
+              "intermediate",
+              true,
+              "advanced",
+              true,
+              "expert",
+              true,
+              "freeride",
+              true,
+              "extreme",
+              true,
+              false
+            ],
+            "japan",
+            [
+              "match",
+              [
+                "get",
+                "difficulty"
+              ],
+              "novice",
+              true,
+              "easy",
+              true,
+              "intermediate",
+              true,
+              "advanced",
+              true,
+              "expert",
+              true,
+              "freeride",
+              true,
+              "extreme",
+              true,
+              false
+            ],
+            false
+          ]
+        ]
+      ],
+      "paint": {
+        "line-color": "#a6a1ba",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          1.25,
+          17,
+          3.75
+        ],
+        "line-dasharray": [
+          2,
+          1.5
+        ]
+      }
+    },
+    {
+      "id": "lifts",
+      "type": "line",
+      "source": "lifts",
+      "paint": {
+        "line-color": "#f0eef8",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          0.625,
+          17,
+          1.875
+        ]
+      }
+    },
+    {
+      "id": "stations",
+      "type": "circle",
+      "source": "stations",
+      "paint": {
+        "circle-color": "#f0eef8",
+        "circle-radius": 3.5,
+        "circle-stroke-color": "#000000",
+        "circle-stroke-width": 1.5
+      }
+    },
+    {
+      "id": "pois",
+      "type": "circle",
+      "source": "pois",
+      "paint": {
+        "circle-color": "#1a1724",
+        "circle-radius": 11,
+        "circle-stroke-color": "#f0eef8",
+        "circle-stroke-width": 1
+      }
+    },
+    {
+      "id": "runs-difficulty",
+      "type": "symbol",
+      "source": "runs",
+      "filter": [
+        "all",
+        [
+          "match",
+          [
+            "get",
+            "kind"
+          ],
+          [
+            "downhill",
+            "connection"
+          ],
+          true,
+          false
+        ],
+        [
+          "match",
+          [
+            "get",
+            "convention"
+          ],
+          "europe",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            true,
+            "easy",
+            true,
+            "intermediate",
+            true,
+            "advanced",
+            true,
+            "expert",
+            true,
+            "freeride",
+            true,
+            "extreme",
+            true,
+            false
+          ],
+          "north_america",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            true,
+            "easy",
+            true,
+            "intermediate",
+            true,
+            "advanced",
+            true,
+            "expert",
+            true,
+            "freeride",
+            true,
+            "extreme",
+            true,
+            false
+          ],
+          "japan",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            true,
+            "easy",
+            true,
+            "intermediate",
+            true,
+            "advanced",
+            true,
+            "expert",
+            true,
+            "freeride",
+            true,
+            "extreme",
+            true,
+            false
+          ],
+          false
+        ]
+      ],
+      "layout": {
+        "visibility": "none",
+        "symbol-placement": "line",
+        "symbol-spacing": 180,
+        "icon-image": [
+          "match",
+          [
+            "get",
+            "convention"
+          ],
+          "europe",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "run_green",
+            "easy",
+            "run_blue",
+            "intermediate",
+            "run_red",
+            "advanced",
+            "run_black",
+            "expert",
+            "run_double_black",
+            "freeride",
+            "run_freeride",
+            "extreme",
+            "run_extreme",
+            ""
+          ],
+          "north_america",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "run_green",
+            "easy",
+            "run_green",
+            "intermediate",
+            "run_blue",
+            "advanced",
+            "run_black",
+            "expert",
+            "run_double_black",
+            "freeride",
+            "run_freeride",
+            "extreme",
+            "run_extreme",
+            ""
+          ],
+          "japan",
+          [
+            "match",
+            [
+              "get",
+              "difficulty"
+            ],
+            "novice",
+            "run_green",
+            "easy",
+            "run_green",
+            "intermediate",
+            "run_red",
+            "advanced",
+            "run_black",
+            "expert",
+            "run_double_black",
+            "freeride",
+            "run_freeride",
+            "extreme",
+            "run_extreme",
+            ""
+          ],
+          ""
+        ],
+        "icon-rotation-alignment": "viewport"
+      }
+    },
+    {
+      "id": "run-labels",
+      "type": "symbol",
+      "source": "runs",
+      "filter": [
+        "match",
+        [
+          "get",
+          "kind"
+        ],
+        [
+          "downhill",
+          "connection"
+        ],
+        true,
+        false
+      ],
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "ref"
+          ]
+        ],
+        "text-font": [
+          "Archivo SemiBold"
+        ],
+        "text-size": 13,
+        "symbol-placement": "line-center"
+      },
+      "paint": {
+        "text-color": "#f0eef8",
+        "text-halo-color": "#000000",
+        "text-halo-width": 1.5
+      }
+    },
+    {
+      "id": "lift-labels",
+      "type": "symbol",
+      "source": "lifts",
+      "layout": {
+        "text-field": [
+          "coalesce",
+          [
+            "get",
+            "name"
+          ],
+          [
+            "get",
+            "ref"
+          ]
+        ],
+        "text-font": [
+          "Archivo SemiBold"
+        ],
+        "text-size": 13,
+        "symbol-placement": "line-center"
+      },
+      "paint": {
+        "text-color": "#f0eef8",
+        "text-halo-color": "#000000",
+        "text-halo-width": 1.5
+      }
+    },
+    {
+      "id": "poi-labels",
+      "type": "symbol",
+      "source": "pois",
+      "layout": {
+        "text-field": [
+          "get",
+          "name"
+        ],
+        "text-font": [
+          "Archivo SemiBold"
+        ],
+        "text-size": 13,
+        "icon-image": [
+          "concat",
+          "place_",
+          [
+            "get",
+            "kind"
+          ]
+        ],
+        "text-anchor": "top",
+        "text-offset": [
+          0,
+          1.2
+        ],
+        "text-optional": true
+      },
+      "paint": {
+        "text-color": "#f0eef8",
+        "text-halo-color": "#000000",
+        "text-halo-width": 1.5,
+        "icon-color": "#f0eef8"
+      }
+    }
+  ]
+}

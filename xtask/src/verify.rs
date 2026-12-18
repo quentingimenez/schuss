@@ -5,15 +5,15 @@
 //!
 //! `--mutants` adds, after the battery, the mutation testing of the diff: cargo-mutants on the
 //! `.rs` lines changed since the merge base of `HEAD` and [`upstream`], then Stryker on the
-//! gate scripts, as the `gate mutation` workflow runs it, on design/, on the changed lines of
-//! web/, and Pitest on the changed lines of the pure Kotlin of android/ ([`crate::pitest`]). The
-//! verdict line of the Rust step notes how many mutants cargo-mutants tested: a pass without
-//! mutants shows `0 mutants tested`. The one of `web-mutation` notes how many mutants Stryker
-//! tested, or `nothing to mutate`, from the last line of `web/scripts/mutate-diff.mjs`; the one of
-//! `android-mutation`, how many mutants Pitest tested, or `nothing to mutate`. A mutation stage
-//! whose workflow filters the paths of its PRs runs only when the change touches one of them, as
-//! on a PR; otherwise its line is `SKIP <name>: <why>`, which is not a failure
-//! ([`crate::path_filter`]).
+//! gate scripts, as the `gate mutation` workflow runs it, on design/, on style/, on the changed
+//! lines of web/, and Pitest on the changed lines of the pure Kotlin of android/
+//! ([`crate::pitest`]). The verdict line of the Rust step notes how many mutants cargo-mutants
+//! tested: a pass without mutants shows `0 mutants tested`. The one of `web-mutation` notes how
+//! many mutants Stryker tested, or `nothing to mutate`, from the last line of
+//! `web/scripts/mutate-diff.mjs`; the one of `android-mutation`, how many mutants Pitest tested,
+//! or `nothing to mutate`. A mutation stage whose workflow filters the paths of its PRs runs only
+//! when the change touches one of them, as on a PR; otherwise its line is `SKIP <name>: <why>`,
+//! which is not a failure ([`crate::path_filter`]).
 //!
 //! Every stage runs a command line of a workflow verbatim. The mutation steps of Rust and Android
 //! are the exceptions: `rust.yml` runs the first through `cargo xtask mutants` ([`MUTANTS_CI`]),
@@ -61,6 +61,8 @@ pub enum Workflow {
     Ffi,
     /// `.github/workflows/design.yml`.
     Design,
+    /// `.github/workflows/style.yml`.
+    Style,
     /// `.github/workflows/web.yml`.
     Web,
     /// `.github/workflows/ios.yml`.
@@ -79,6 +81,7 @@ impl Workflow {
             Workflow::GateMutation => "gate-mutation.yml",
             Workflow::Ffi => "ffi.yml",
             Workflow::Design => "design.yml",
+            Workflow::Style => "style.yml",
             Workflow::Web => "web.yml",
             Workflow::Ios => "ios.yml",
             Workflow::Android => "android.yml",
@@ -292,6 +295,32 @@ pub const STAGES: &[Stage] = &[
         command: &["node", "scripts/ci/npm-audit.mjs", "design"],
         offline: None,
     },
+    // The map style of the design lane, with its own lockfile, from the root as well.
+    Stage {
+        name: "style-npm",
+        workflow: Workflow::Style,
+        command: &["npm", "--prefix", "style", "ci", "--ignore-scripts"],
+        offline: Some((5, "--offline")),
+    },
+    Stage {
+        name: "style-tests",
+        workflow: Workflow::Style,
+        command: &["npm", "--prefix", "style", "test"],
+        offline: None,
+    },
+    Stage {
+        name: "style-dist",
+        workflow: Workflow::Style,
+        command: &["npm", "--prefix", "style", "run", "check"],
+        offline: None,
+    },
+    // As npm-audit: without the network, the stage fails.
+    Stage {
+        name: "style-audit",
+        workflow: Workflow::Style,
+        command: &["node", "scripts/ci/npm-audit.mjs", "style"],
+        offline: None,
+    },
     // The web lane, from the root as well. Its end-to-end tests need the build of the stage before,
     // and the browser of Playwright, which the image has ([`PLAYWRIGHT_INSTALL`]).
     Stage {
@@ -466,6 +495,12 @@ pub const MUTATION_STAGES: &[Stage] = &[
         name: "design-mutation",
         workflow: Workflow::Design,
         command: &["npm", "--prefix", "design", "run", "test:mutation"],
+        offline: None,
+    },
+    Stage {
+        name: "style-mutation",
+        workflow: Workflow::Style,
+        command: &["npm", "--prefix", "style", "run", "test:mutation"],
         offline: None,
     },
     // The changed lines of web/, from the merge base with the upstream of `run_mutants`.
@@ -981,6 +1016,7 @@ mod tests {
     const GATE_MUTATION_YML: &str = include_str!("../../.github/workflows/gate-mutation.yml");
     const FFI_YML: &str = include_str!("../../.github/workflows/ffi.yml");
     const DESIGN_YML: &str = include_str!("../../.github/workflows/design.yml");
+    const STYLE_YML: &str = include_str!("../../.github/workflows/style.yml");
     const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
     const IOS_YML: &str = include_str!("../../.github/workflows/ios.yml");
     const ANDROID_YML: &str = include_str!("../../.github/workflows/android.yml");
@@ -991,7 +1027,7 @@ mod tests {
     const EMULATOR: &str = "android-emulator.yml";
 
     /// The workflows that `verify` replays, by file name: each one runs only its own stages.
-    const REPLAYED: [(&str, Workflow); 8] = [
+    const REPLAYED: [(&str, Workflow); 9] = [
         ("android.yml", Workflow::Android),
         ("design.yml", Workflow::Design),
         ("ffi.yml", Workflow::Ffi),
@@ -999,6 +1035,7 @@ mod tests {
         ("ios.yml", Workflow::Ios),
         ("repo.yml", Workflow::Repo),
         ("rust.yml", Workflow::Rust),
+        ("style.yml", Workflow::Style),
         ("web.yml", Workflow::Web),
     ];
 
@@ -1298,6 +1335,7 @@ sudo udevadm trigger --name-match=kvm
             Workflow::GateMutation => GATE_MUTATION_YML,
             Workflow::Ffi => FFI_YML,
             Workflow::Design => DESIGN_YML,
+            Workflow::Style => STYLE_YML,
             Workflow::Web => WEB_YML,
             Workflow::Ios => IOS_YML,
             Workflow::Android => ANDROID_YML,
@@ -1352,6 +1390,7 @@ sudo udevadm trigger --name-match=kvm
                 "mutants",
                 "gate-mutation",
                 "design-mutation",
+                "style-mutation",
                 "web-mutation",
                 "android-mutation"
             ]
@@ -1462,6 +1501,10 @@ sudo udevadm trigger --name-match=kvm
                 "design-tests",
                 "design-dist",
                 "design-audit",
+                "style-npm",
+                "style-tests",
+                "style-dist",
+                "style-audit",
                 "web-npm",
                 "web-format",
                 "web-lint",
@@ -1522,6 +1565,7 @@ sudo udevadm trigger --name-match=kvm
         for lane in [
             "package-lock.json",
             "design/package-lock.json",
+            "style/package-lock.json",
             "web/package-lock.json",
         ] {
             assert!(lockfiles.contains(&lane), "{lane} is not in {lockfiles:?}");
@@ -1630,6 +1674,7 @@ sudo udevadm trigger --name-match=kvm
             Workflow::Ios,
             Workflow::Repo,
             Workflow::Rust,
+            Workflow::Style,
             Workflow::Android,
         ] {
             assert!(!exempt(workflow, &job, &install), "{workflow:?}");
@@ -2031,9 +2076,11 @@ sudo udevadm trigger --name-match=kvm
                 (_, "fetch-depth") => &["0"],
                 (_, "cache") => &["npm"],
                 // The lockfile that keys the cache of a lane.
-                (_, "cache-dependency-path") => {
-                    &["design/package-lock.json", "web/package-lock.json"]
-                }
+                (_, "cache-dependency-path") => &[
+                    "design/package-lock.json",
+                    "style/package-lock.json",
+                    "web/package-lock.json",
+                ],
                 (_, "path") => &UPLOADS,
                 (_, "if-no-files-found") => &["error", "ignore"],
                 (_, "save-if") => &["${{ github.ref == 'refs/heads/main' }}"],
@@ -2484,14 +2531,21 @@ sudo udevadm trigger --name-match=kvm
         assert_eq!(found, known);
     }
 
-    #[test]
-    fn offline_puts_each_flag_where_its_tool_reads_it() {
-        let offline: Vec<(&str, String)> = STAGES
+    /// The name and the offline command line of each stage of `stages`.
+    fn offline(stages: &[super::Stage]) -> Vec<(&'static str, String)> {
+        stages
             .iter()
             .map(|stage| (stage.name, stage.argv(true).join(" ")))
-            .collect();
+            .collect()
+    }
+
+    /// The stages of the Rust toolchain, first in [`STAGES`]: the others follow from `npm`.
+    const RUST_STAGES: usize = 13;
+
+    #[test]
+    fn offline_puts_each_flag_where_cargo_reads_it() {
         assert_eq!(
-            offline,
+            offline(&STAGES[..RUST_STAGES]),
             [
                 ("fmt", "cargo fmt --all --check".to_owned()),
                 (
@@ -2533,6 +2587,15 @@ sudo udevadm trigger --name-match=kvm
                      aarch64-apple-ios-sim --locked --offline"
                         .to_owned()
                 ),
+            ]
+        );
+    }
+
+    #[test]
+    fn offline_puts_each_flag_where_the_other_tools_read_it() {
+        assert_eq!(
+            offline(&STAGES[RUST_STAGES..]),
+            [
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),
@@ -2547,6 +2610,16 @@ sudo udevadm trigger --name-match=kvm
                 (
                     "design-audit",
                     "node scripts/ci/npm-audit.mjs design".to_owned()
+                ),
+                (
+                    "style-npm",
+                    "npm --prefix style ci --ignore-scripts --offline".to_owned()
+                ),
+                ("style-tests", "npm --prefix style test".to_owned()),
+                ("style-dist", "npm --prefix style run check".to_owned()),
+                (
+                    "style-audit",
+                    "node scripts/ci/npm-audit.mjs style".to_owned()
                 ),
                 (
                     "web-npm",
@@ -2565,7 +2638,8 @@ sudo udevadm trigger --name-match=kvm
                 ),
                 (
                     "ios-kit",
-                    "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors".to_owned()
+                    "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors"
+                        .to_owned()
                 ),
                 (
                     "ios-shellcheck",

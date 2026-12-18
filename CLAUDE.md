@@ -70,13 +70,15 @@ l'orchestrateur l'ajoute sur `main`, puis tu rebases.
 
 ## Les contrats
 
-`contracts/`, `fixtures/`, `strings/fr.json`, `design/dist/` et `docs/specs/` sont la seule
-source de vérité entre les couloirs. **Seul l'orchestrateur les modifie.** Il écrit une note
-dans `docs/decisions/` et monte la version du contrat. Si tu as besoin d'un changement de
+`contracts/`, `fixtures/`, `strings/fr.json`, `design/dist/`, `style/dist/` et `docs/specs/` sont
+la seule source de vérité entre les couloirs. **Seul l'orchestrateur les modifie.** Il écrit une
+note dans `docs/decisions/` et monte la version du contrat. Si tu as besoin d'un changement de
 contrat, demande-le dans ton rapport de fin ; ne le fais pas toi-même. Une exception :
-`design/dist/`, que le couloir design régénère depuis `design/tokens.json` dans sa propre PR.
-Cette PR le signale comme un changement de contrat, et renommer ou retirer un jeton demande une
-note de décision, car les apps le lisent ([décision 0010](docs/decisions/0010-couloir-design.md)).
+`design/dist/` et `style/dist/`, que le couloir design régénère depuis leurs sources dans sa
+propre PR. Cette PR le signale comme un changement de contrat. Renommer ou retirer un jeton, une
+source, un emplacement (`slot-*`) ou une image du style demande une note de décision, car les apps
+les lisent (décisions [0010](docs/decisions/0010-couloir-design.md) et
+[0016](docs/decisions/0016-style-de-carte.md)).
 Les fixtures dorées (`fixtures/golden/`) sont intouchables.
 
 ## Le flux d'une tâche
