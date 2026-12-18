@@ -2,15 +2,15 @@
 // check that finds them missing or changed without writing over them.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { main, outputs } from '../build.mjs';
+import { main, outputs, pictograms, PICTOGRAMS } from '../build.mjs';
 import { features } from '../features.mjs';
-import { review } from '../review.mjs';
+import { images, legendMarkup, review } from '../review.mjs';
 import { legend, palettes } from '../style.mjs';
 
 const STYLE = fileURLToPath(new URL('..', import.meta.url));
@@ -89,16 +89,23 @@ test('the review page shows the four styles of dist/, as they are, on the refere
   const found = palettes(readFileSync(new URL('../../design/dist/schuss-theme.css', import.meta.url), 'utf8'));
   const [, json] = page.match(/<script type="application\/json" id="data">(.*?)<\/script>/s) ?? assert.fail('no data');
   assert.equal(bundle.resort.difficulty_convention, 'europe');
+  // The drawings of design/dist/pictograms, in the scheme of each map, the places in its ink.
+  const drawings = pictograms(fileURLToPath(new URL('../../design/dist/pictograms', import.meta.url)));
+  const pictures = Object.fromEntries(NAMES.map((name) => [name, images(drawings, name.split('-')[1], found[name].poiFg)]));
+  // The styles carry the credit of their sources: the page adds none of its own.
   assert.deepEqual(JSON.parse(json), {
     styles: Object.fromEntries(NAMES.map((name) => [name, JSON.parse(files[`dist/${name}.json`])])),
     features: features(bundle),
     bbox: bundle.resort.bbox,
-    attribution: bundle.attribution,
-    // The legend of the convention of the resort, in the palette of each map.
-    legends: Object.fromEntries(NAMES.map((name) => [name, legend(name.split('-')[1], found[name], 'europe')])),
+    pictures,
   });
+  assert.match(page, /<h1>Pralouvet 1850, dans les quatre palettes<\/h1>/);
+  // Each map, then the legend of the convention of the resort, in its palette.
   const captions = ['Givre clair', 'Givre sombre', 'Poudreuse clair', 'Poudreuse sombre'];
-  const maps = NAMES.map((name, index) => `<figure><figcaption>${captions[index]}</figcaption><div class="map" id="${name}"></div></figure>`);
+  const maps = NAMES.map((name, index) => {
+    const entries = legend(name.split('-')[1], found[name], 'europe');
+    return `<figure><figcaption>${captions[index]}</figcaption><div class="map" id="${name}"></div>${legendMarkup(JSON.parse(files[`dist/${name}.json`]), entries, pictures[name])}</figure>`;
+  });
   assert.ok(page.includes(`<main>\n${maps.join('\n')}\n</main>`));
   // MapLibre GL JS comes pinned by its hashes, and the script that draws the maps parses.
   const pinned = (file, tag) => new RegExp(`<${tag} [a-z]+="https://unpkg\\.com/maplibre-gl@5\\.24\\.2/dist/maplibre-gl\\.${file}" integrity="sha384-[A-Za-z0-9+/]{64}"`);
@@ -107,6 +114,54 @@ test('the review page shows the four styles of dist/, as they are, on the refere
   const [, script] = page.match(/<script>\n(.*?)<\/script>/s) ?? assert.fail('no script');
   assert.doesNotThrow(() => new Function(script));
   assert.match(script, /new maplibregl\.Map\(/);
+  // The page draws no shape and writes no credit of its own: the drawings come from design/dist,
+  // the credit from the styles.
+  assert.doesNotMatch(script, /getContext|createElement|customAttribution/);
+});
+
+test('the build reads the drawings of a directory, and none when design/dist has no pictograms yet', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'schuss-pictograms-'));
+  try {
+    mkdirSync(join(dir, 'pictograms'));
+    writeFileSync(join(dir, 'pictograms', 'place_bar.svg'), '<svg/>');
+    writeFileSync(join(dir, 'pictograms', 'run_green_light.svg'), '<svg>light</svg>');
+    assert.deepEqual(pictograms(join(dir, 'pictograms')), { 'place_bar.svg': '<svg/>', 'run_green_light.svg': '<svg>light</svg>' });
+    assert.deepEqual(pictograms(join(dir, 'none')), {});
+    assert.equal(existsSync(join(dir, 'none')), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the review page gives each map the drawings of its scheme from the pictograms of design/dist', () => {
+  // The directory the build reads by default, which the apps read too (decision 0016).
+  assert.equal(PICTOGRAMS, fileURLToPath(new URL('../../design/dist/pictograms', import.meta.url)));
+  const found = palettes(readFileSync(new URL('../../design/dist/schuss-theme.css', import.meta.url), 'utf8'));
+  const run = (size, fill) => `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24"><circle r="8" fill="${fill}"/></svg>`;
+  const place = (size, ink) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24"><path stroke="${ink}"/></svg>`;
+  const dir = mkdtempSync(join(tmpdir(), 'schuss-pictograms-'));
+  try {
+    writeFileSync(join(dir, 'run_green_light.svg'), run(24, '#111111'));
+    writeFileSync(join(dir, 'run_green_dark.svg'), run(24, '#222222'));
+    writeFileSync(join(dir, 'place_bar.svg'), place(24, 'currentColor'));
+    const [, json] = outputs(dir)['review.html'].match(/<script type="application\/json" id="data">(.*?)<\/script>/s) ?? assert.fail('no data');
+    // At 48 pixels of the image, 16 of the map; the places in the ink of each palette.
+    assert.deepEqual(JSON.parse(json).pictures, {
+      'givre-light': { run_green: run(48, '#111111'), place_bar: place(48, found['givre-light'].poiFg) },
+      'givre-dark': { run_green: run(48, '#222222'), place_bar: place(48, found['givre-dark'].poiFg) },
+      'poudreuse-light': { run_green: run(48, '#111111'), place_bar: place(48, found['poudreuse-light'].poiFg) },
+      'poudreuse-dark': { run_green: run(48, '#222222'), place_bar: place(48, found['poudreuse-dark'].poiFg) },
+    });
+    // The legend of each map shows the drawing of its scheme.
+    const legends = [...outputs(dir)['review.html'].matchAll(/<ul class="legend".*?<\/ul>/g)].map(([markup]) => markup);
+    assert.equal(legends.length, NAMES.length);
+    legends.forEach((markup, index) => {
+      const shown = [...markup.matchAll(/src="data:image\/svg\+xml;base64,([^"]+)"/g)].map(([, data]) => Buffer.from(data, 'base64').toString('utf8'));
+      assert.deepEqual(shown, [run(48, index % 2 === 0 ? '#111111' : '#222222')], NAMES[index]);
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the review page takes its own colours from the tokens of Givre clair', () => {
@@ -119,10 +174,15 @@ test('the review page takes its own colours from the tokens of Givre clair', () 
 });
 
 test('the review page keeps its data out of the markup', () => {
-  const bundle = { resort: { bbox: [0, 0, 1, 1] }, attribution: '<b>' };
-  const legends = { 'givre-light': [{ rating: '</script>' }] };
-  const page = review({ 'givre-light': { name: '</script><script>alert(1)</script>' } }, {}, bundle, { bg: '#ffffff', text: '#000000' }, legends);
+  const bundle = { resort: { name: 'Pralouvet', bbox: [0, 0, 1, 1] }, attribution: '<b>' };
+  const layers = [
+    { id: 'background', type: 'background', paint: { 'background-color': '#ffffff' } },
+    { id: 'run-labels', type: 'symbol', paint: { 'text-color': '#000000' } },
+  ];
+  const styles = { 'givre-light': { name: '</script><script>alert(1)</script>', layers } };
+  const pictures = { 'givre-light': { run_green: '<svg></script>' } };
+  const page = review(styles, {}, bundle, { bg: '#ffffff', text: '#000000' }, { 'givre-light': [] }, pictures);
   const [, json] = page.match(/<script type="application\/json" id="data">(.*?)<\/script>/s);
-  assert.deepEqual(JSON.parse(json), { styles: { 'givre-light': { name: '</script><script>alert(1)</script>' } }, features: {}, bbox: [0, 0, 1, 1], attribution: '<b>', legends });
+  assert.deepEqual(JSON.parse(json), { styles, features: {}, bbox: [0, 0, 1, 1], pictures });
   assert.doesNotMatch(json, /</);
 });
