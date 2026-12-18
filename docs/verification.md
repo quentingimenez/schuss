@@ -1,14 +1,16 @@
 # Vérification : le pipeline de LiveChat, appliqué à Schuss
 
-> **État : en place pour Rust, les scripts du dépôt, le design et le web.** `cargo xtask verify`
-> et la CI existent pour les crates Rust (le cœur et le pipeline, des squelettes pour
-> l'instant), les scripts du dépôt, les workflows, le couloir design (jetons et contraste, et
-> le style de carte de `style/`) et le couloir web (une coquille : format, lint, types,
-> Vitest, build, Playwright avec axe) ; `--mutants` mute le diff Rust, les scripts de
-> `scripts/ci/`, le JavaScript de `design/` et de `style/` et les lignes changées de `web/`, et
-> la CI mute le diff Rust de chaque PR.
+> **État : en place pour Rust, les scripts du dépôt, le design, le web et iOS.**
+> `cargo xtask verify` et la CI existent pour les crates Rust (le cœur et le pipeline, des
+> squelettes pour l'instant), les scripts du dépôt, les workflows, le couloir design (jetons et
+> contraste, et le style de carte de `style/`), le couloir web (une coquille : format, lint,
+> types, Vitest, build, Playwright avec axe) et SchussKit (iOS, sous Linux) ; `--mutants` mute le
+> diff Rust, les scripts de `scripts/ci/`, le JavaScript de `design/` et de `style/` et les lignes
+> changées de `web/`, et la CI mute le diff Rust de chaque PR. L'app iOS se construit et se teste
+> en CI macOS seulement ; Muter y mute les fichiers source de SchussKit que la PR change
+> ([décision 0014](decisions/0014-couloir-ios.md)).
 > Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Android
-> et iOS arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape n'existe pas, rien de ce
+> arrive avec son couloir au jalon 0 ; tant qu'une étape n'existe pas, rien de ce
 > qu'elle couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
@@ -22,8 +24,8 @@ La logique vit dans le cœur Rust, où les tests sont rapides, tournent dans Cod
 bien à la mutation. Chaque app garde à part sa logique propre, dans un module sans interface,
 comme le `android/core` de LiveChat :
 - `android/core` en Kotlin pur ;
-- `ios/SchussKit`, un package Swift sans UIKit ni SwiftUI, que `swift test` peut aussi lancer
-  sous Linux dans Coder (à confirmer au jalon 0) ;
+- `ios/SchussKit`, un package Swift sans UIKit ni SwiftUI, que `swift test` lance aussi sous
+  Linux dans Coder ;
 - `web/src/lib`.
 
 Les vues ne contiennent aucune logique.
@@ -117,7 +119,7 @@ Comme dans LiveChat :
 - Une étape de mutation dont le workflow filtre les chemins de ses PR (`on.pull_request.paths`)
   ne tourne que si le changement touche l'un d'eux, comme en CI. Sinon, sa ligne dit pourquoi :
   `SKIP gate-mutation: nothing under scripts/ci/**, … changed since <base>`. Un saut n'est pas
-  un échec, et la ligne de fin le compte à part (`32 passed, 2 skipped, 0 failed`).
+  un échec, et la ligne de fin le compte à part (`35 passed, 2 skipped, 0 failed`).
   - Les motifs sont lus dans le workflow au lancement (`xtask/src/path_filter.rs`), jamais
     recopiés. GitHub lit le workflow du commit de fusion : les motifs de l'arbre de travail
     comptent, et ceux de la branche amont aussi (`git show origin/main:<workflow>`). Si cette
@@ -151,8 +153,8 @@ Comme dans LiveChat :
   strict. Si la base de la PR change, `ci-gate` refuse les contrôles de l'ancienne : rebase la
   branche et pousse.
 - Les commandes écrivent leur sortie sur stderr ; stdout ne porte que les lignes de verdict.
-- Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS) ne tournent que dans GitHub
-  Actions.
+- Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS et Muter) ne tournent que
+  dans GitHub Actions, dans les jobs macOS de `ios.yml`.
 - Les outils ont les mêmes versions dans Coder et dans la CI : le test `xtask/tests/ci_pins.rs`
   compare `.devcontainer/Dockerfile`, `rust-toolchain.toml` et les workflows
   ([décision 0004](decisions/0004-ci-sans-image-commune.md)).
@@ -207,6 +209,9 @@ Les étapes en place :
 | web-e2e | `npm --prefix web run e2e` : `web/scripts/e2e.mjs` construit l'app (un build raté arrête l'étape), puis Playwright la teste, servie par `vite preview` sur un port libre de 127.0.0.1 propre à chaque lancement, sur ordinateur et sur mobile, en clair et en sombre, avec axe | `web.yml` |
 | web-audit | `node scripts/ci/npm-audit.mjs web` : l'audit de `npm-audit` sur `web/package-lock.json` | `web.yml` |
 | web-mutation (`--mutants`) | `npm --prefix web run test:mutation` | `web.yml`, sur une PR |
+| ios-format | `swift format lint --strict --recursive ios` : le format du Swift du couloir ios | `ios.yml` |
+| ios-kit | `swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors` : l'apparence et la génération des textes ([décision 0014](decisions/0014-couloir-ios.md)) | `ios.yml` |
+| ios-shellcheck | `shellcheck` sur chaque script de `ios/scripts/`, nommé un par un : ceux que seuls les jobs macOS lancent | `ios.yml` |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et
 n'admet que des listes fermées, à chaque niveau :
@@ -215,19 +220,25 @@ n'admet que des listes fermées, à chaque niveau :
 - les variables d'environnement ;
 - une seule condition de pas, `github.event_name == 'pull_request'`. Le contrôle des commits en
   a besoin, comme la mutation du diff : sur `main`, il n'y a ni plage de commits ni diff, et
-  `verify` a toujours les deux. Le test l'admet sur n'importe quel pas. Le job `rust mutants` la
-  met sur chacun de ses pas : sur `main`, il n'installe ni ne lance rien, et un test le vérifie.
-  Une seule autre, `failure()`, et sur `upload-artifact` seulement : il garde le rapport d'un
-  run rouge, après le verdict ;
+  `verify` a toujours les deux. Le test l'admet sur n'importe quel pas. Les jobs de mutation
+  (`rust mutants`, `ios mutation`) la mettent sur chacun de leurs pas : sur `main`, ils
+  n'installent ni ne lancent rien, et un test le vérifie. Un envoi d'artefact
+  (`upload-artifact`) peut aussi tourner sans condition, `always()` ou `failure()` : il ne
+  lance rien et ne change aucun verdict. Le web garde le rapport d'un run rouge (`failure()`),
+  iOS ses captures (`always()`), le détail d'un échec et son `.ipa` ;
 - cinq actions (checkout, setup-node, install-action, rust-cache, upload-artifact), épinglées par
   commit, chacune avec une liste fermée d'entrées. Les valeurs qui touchent une commande sont
   fixées : un `tool` nomme une variable `CARGO_*` de la liste, `cache-dependency-path` le
-  lockfile d'un couloir, et `ci_pins` compare ces versions et celle de Node au Dockerfile ;
-- un seul bloc `run:` multiligne, l'installation d'actionlint et de shellcheck, au texte exact ;
-- deux commandes d'une ligne hors des étapes : `rustup target add`, avec des cibles des apps
-  (`xtask/src/no_std.rs`) seulement, et l'installation du navigateur de Playwright, mot pour mot
-  (`PLAYWRIGHT_INSTALL`) : elle installe des paquets système, et l'image Coder a le même
-  navigateur, à la version de `@playwright/test` du lockfile (`ci_pins`).
+  lockfile d'un couloir, un `path` d'artefact l'un des chemins de la liste, et `ci_pins` compare
+  ces versions et celle de Node au Dockerfile ;
+- trois blocs `run:` multilignes, aux textes exacts : l'installation d'actionlint et de
+  shellcheck, celle de Swift pour Linux, et celle de shellcheck dans le job Linux de `ios.yml` ;
+- trois sortes de commandes d'une ligne hors des étapes : `rustup target add`, avec des cibles
+  des apps (`xtask/src/no_std.rs`) seulement ; l'installation du navigateur de Playwright, mot
+  pour mot (`PLAYWRIGHT_INSTALL`), dans `web.yml` seulement : elle installe des paquets système,
+  et l'image Coder a le même navigateur, à la version de `@playwright/test` du lockfile
+  (`ci_pins`) ; et dans un job macOS de `ios.yml` seulement, les six scripts de `ios/scripts/`
+  de la liste `MACOS_ONLY` (`xtask/src/verify.rs`), que ni Linux ni Coder ne peuvent lancer.
 
 Chaque commande d'une ligne, mot pour mot, est une étape, et chaque étape est une commande d'un
 workflow, dans le même ordre. Un nouveau workflow doit être rejoué ou exclu avec sa raison.
@@ -256,7 +267,6 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 | Étape | Ce qu'elle lance |
 |---|---|
 | android | `./gradlew verify` : ktlint, Android Lint, tests unitaires, build debug |
-| schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
 | generated | les textes générés sont à jour ; les liaisons et les jetons le sont déjà (`bindings`, `design-dist`) |
 | mutants des couloirs (`--mutants`) | Pitest (Android), en tuer ou justifier |
 

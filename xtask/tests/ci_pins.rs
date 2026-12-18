@@ -18,7 +18,15 @@ const STYLE_YML: &str = include_str!("../../.github/workflows/style.yml");
 const WEB_YML: &str = include_str!("../../.github/workflows/web.yml");
 const WEB_LOCK: &str = include_str!("../../web/package-lock.json");
 const VITE_CONFIG: &str = include_str!("../../web/vite.config.ts");
+const IOS_YML: &str = include_str!("../../.github/workflows/ios.yml");
+const ACTIONLINT_YAML: &str = include_str!("../../.github/actionlint.yaml");
 const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
+const CARGO_TOML: &str = include_str!("../../Cargo.toml");
+const FR_JSON: &str = include_str!("../../strings/fr.json");
+const PROJECT_YML: &str = include_str!("../../ios/project.yml");
+const TEST_SH: &str = include_str!("../../ios/scripts/test.sh");
+const IPA_SH: &str = include_str!("../../ios/scripts/ipa.sh");
+const MUTATE_SH: &str = include_str!("../../ios/scripts/mutate.sh");
 
 /// The text of the nightly workflow.
 fn nightly_yml() -> String {
@@ -217,6 +225,11 @@ fn actionlint_and_shellcheck_have_the_same_versions_and_checksums() {
     ] {
         let image = after(DOCKERFILE, &format!("ARG {name}="));
         assert_eq!(after(REPO_YML, &format!("{name}: \"")), image, "{name}");
+    }
+    // The Linux job of ios.yml runs shellcheck on the scripts of the macOS jobs.
+    for name in ["SHELLCHECK_VERSION", "SHELLCHECK_SHA256"] {
+        let image = after(DOCKERFILE, &format!("ARG {name}="));
+        assert_eq!(ios_env(name), image, "{name} in ios.yml");
     }
 }
 
@@ -470,4 +483,456 @@ fn after_reads_a_version_and_stops_at_its_end() {
     assert_eq!(after("v: \"abc123\"", "v: \""), "abc123");
     assert_eq!(after("end tool@9.", "tool@"), "9");
     assert_eq!(all_after("a@1 b a@2\na@3", "a@"), ["1", "2", "3"]);
+}
+
+/// The value of `name` that the top-level `env:` of ios.yml sets, between its quotes. Panics when
+/// it sets it other than once, at the top level.
+fn ios_env(name: &str) -> &'static str {
+    let set = format!("\n  {name}: \"");
+    assert_eq!(
+        IOS_YML.matches(&set).count(),
+        1,
+        "ios.yml sets {name} once, in env"
+    );
+    let rest = &IOS_YML[IOS_YML.find(&set).unwrap() + set.len()..];
+    let value = &rest[..rest.find('"').unwrap()];
+    assert!(!value.is_empty() && !value.contains('$'), "{name}: {value}");
+    value
+}
+
+/// Whether `text` is 64 lower-case hexadecimal digits, a SHA-256.
+fn sha256(text: &str) -> bool {
+    text.len() == 64 && text.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+}
+
+/// `swift test` of `SchussKit` in Coder replays the Linux job of ios.yml only with its Swift: the
+/// same release, each for its system, the Debian 12 of the image and the Ubuntu of the job.
+#[test]
+fn swift_has_the_same_version_in_ci_and_in_the_workspace() {
+    let version = after(DOCKERFILE, "ARG SWIFT_VERSION=");
+    assert_eq!(ios_env("SWIFT_VERSION"), version);
+    assert!(
+        sha256(after(DOCKERFILE, "ARG SWIFT_SHA256=")),
+        "the Dockerfile"
+    );
+    assert!(sha256(ios_env("SWIFT_SHA256")), "ios.yml");
+    assert!(after(DOCKERFILE, "FROM rust:").ends_with("-bookworm"));
+    for (name, text, tarball) in [
+        (
+            "Dockerfile",
+            DOCKERFILE,
+            "/debian12/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-debian12.tar.gz",
+        ),
+        (
+            "ios.yml",
+            IOS_YML,
+            "/ubuntu2404/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu24.04.tar.gz",
+        ),
+    ] {
+        assert_eq!(text.matches(tarball).count(), 1, "{name}: {tarball}");
+        assert_eq!(text.matches("download.swift.org").count(), 1, "{name}");
+        assert!(
+            text.contains("echo \"${SWIFT_SHA256}  "),
+            "{name} checks no checksum"
+        );
+    }
+    // The job that installs the Ubuntu tarball runs on that Ubuntu, and it runs the tests.
+    let jobs = xtask::workflow::read(IOS_YML).unwrap().jobs;
+    let installs = jobs
+        .iter()
+        .find(|job| {
+            job.steps.iter().any(|step| {
+                step.run
+                    .as_deref()
+                    .is_some_and(|run| run.contains("ubuntu24.04.tar.gz"))
+            })
+        })
+        .expect("no job of ios.yml installs Swift");
+    assert_eq!(installs.runs_on.as_deref(), Some("ubuntu-24.04"));
+    let stage = xtask::verify::STAGES
+        .iter()
+        .find(|stage| stage.name == "ios-kit")
+        .unwrap()
+        .command
+        .join(" ");
+    assert!(
+        installs
+            .steps
+            .iter()
+            .any(|step| step.run.as_deref() == Some(stage.as_str())),
+        "the job that installs Swift does not run {stage}"
+    );
+}
+
+/// The files of the ios lane that the macOS jobs run or read: its scripts, the spec of its
+/// Xcode project, and the configuration of Muter.
+fn macos_files() -> Vec<(String, String)> {
+    let ios = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ios");
+    let mut paths: Vec<std::path::PathBuf> = std::fs::read_dir(ios.join("scripts"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    paths.sort();
+    paths.push(ios.join("project.yml"));
+    paths.push(ios.join("SchussKit/muter.conf.yml"));
+    paths
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).unwrap();
+            (path.display().to_string(), text)
+        })
+        .collect()
+}
+
+/// Whether `text` writes the version `version` itself: a run of digits and dots that is the
+/// version, as in `Xcode_27.2.app` for 27.2, but not `17.0` for 17.
+fn writes_version(text: &str, version: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .any(|run| run.trim_matches('.') == version)
+}
+
+/// Xcode, its simulator, `XcodeGen` and Muter are each pinned once, in the env of ios.yml: the
+/// scripts and the spec of the lane read each pin from there, and never write its value.
+#[test]
+fn each_pin_of_the_macos_jobs_is_set_in_one_place() {
+    let files = macos_files();
+    assert!(files.len() > 2, "{files:?}");
+    for name in [
+        "XCODE_VERSION",
+        "SIMULATOR",
+        "SIMULATOR_OS",
+        "XCODEGEN_VERSION",
+        "XCODEGEN_SHA256",
+        "MUTER_VERSION",
+        "MUTER_SHA256",
+    ] {
+        let value = ios_env(name);
+        let read = format!("${{{name}}}");
+        assert!(
+            files.iter().any(|(_, text)| text.contains(&read)),
+            "no script of the lane reads {read}"
+        );
+        for (path, text) in &files {
+            let written = if value.chars().all(|c| c.is_ascii_digit() || c == '.') {
+                writes_version(text, value)
+            } else {
+                text.contains(value)
+            };
+            assert!(!written, "{path} writes {value}, the pin of {name}");
+        }
+    }
+    assert!(sha256(ios_env("XCODEGEN_SHA256")));
+    assert!(sha256(ios_env("MUTER_SHA256")));
+}
+
+#[test]
+fn writes_version_finds_a_version_and_only_it() {
+    assert!(writes_version("/Applications/Xcode_27.2.app", "27.2"));
+    assert!(writes_version("OS=27.2", "27.2"));
+    assert!(writes_version("muter-17-macos", "17"));
+    assert!(writes_version("download/2.49.1/xcodegen.zip", "2.49.1"));
+    assert!(!writes_version("iOS: \"17.0\"", "17"));
+    assert!(!writes_version("Xcode_${XCODE_VERSION}.app", "27.2"));
+    assert!(!writes_version("27.21 127.2 2.49.10", "27.2"));
+    assert!(!writes_version("x", "27.2"));
+}
+
+/// The macOS jobs run on the image of the Xcode they select, `xcode-` and its major version:
+/// another image would not have it. actionlint knows that label from its configuration only.
+#[test]
+fn the_macos_jobs_run_on_the_image_of_their_xcode() {
+    let major = ios_env("XCODE_VERSION").split('.').next().unwrap();
+    let label = format!("xcode-{major}");
+    let jobs = xtask::workflow::read(IOS_YML).unwrap().jobs;
+    let macos: Vec<&str> = jobs
+        .iter()
+        .filter_map(|job| job.runs_on.as_deref())
+        .filter(|runs_on| !runs_on.starts_with("ubuntu-"))
+        .collect();
+    assert_eq!(macos, [label.as_str(), label.as_str()], "{jobs:?}");
+    let labels: Vec<&str> = ACTIONLINT_YAML
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("- "))
+        .collect();
+    assert_eq!(
+        labels,
+        [label.as_str()],
+        "the runner labels of .github/actionlint.yaml"
+    );
+}
+
+/// Only `swift` of its toolchain is on the PATH of the workspace, linked into /usr/local/bin: it
+/// finds `swift test`, `swift run` and `swift format` next to itself, and the clang, lld and LLVM
+/// tools of the toolchain, which the Ubuntu of the CI does not have, stay off the PATH.
+#[test]
+fn only_swift_of_its_toolchain_is_on_the_path_of_the_workspace() {
+    let link = "ln -s /opt/swift/usr/bin/swift /usr/local/bin/swift";
+    assert_eq!(
+        DOCKERFILE.matches(link).count(),
+        1,
+        "the Dockerfile: {link}"
+    );
+    assert_eq!(
+        DOCKERFILE.matches("/opt/swift/usr/bin").count(),
+        1,
+        "the Dockerfile names the binaries of the toolchain outside {link}"
+    );
+    for line in DOCKERFILE
+        .lines()
+        .filter(|line| !line.starts_with('#') && line.contains("PATH"))
+    {
+        assert!(!line.contains("/opt/swift"), "the Dockerfile: {line}");
+    }
+}
+
+/// The version of the workspace in Cargo.toml, which `core_version()` returns.
+fn workspace_version() -> &'static str {
+    let section = &CARGO_TOML[CARGO_TOML.find("[workspace.package]\n").unwrap()..];
+    let line = section
+        .lines()
+        .find(|line| line.starts_with("version = \""))
+        .unwrap();
+    line.strip_prefix("version = \"")
+        .unwrap()
+        .strip_suffix('"')
+        .unwrap()
+}
+
+/// The app has the name of the text `app.name` of strings/fr.json on the home screen, and the
+/// version of the core, which the shell shows, in its Info.plist.
+#[test]
+fn the_app_is_named_and_versioned_as_the_contract_and_the_core() {
+    let texts: serde_json::Value = serde_json::from_str(FR_JSON).unwrap();
+    let name = texts["app.name"].as_str().unwrap();
+    let project = &yaml_rust2::YamlLoader::load_from_str(PROJECT_YML).unwrap()[0];
+    assert_eq!(
+        project["targets"]["Schuss"]["settings"]["base"]["INFOPLIST_KEY_CFBundleDisplayName"]
+            .as_str(),
+        Some(name),
+        "the name of the app in ios/project.yml"
+    );
+    assert_eq!(
+        project["settings"]["base"]["MARKETING_VERSION"].as_str(),
+        Some(workspace_version()),
+        "the version of the app in ios/project.yml"
+    );
+}
+
+/// The macOS jobs run every test of the app, and sign nothing: test.sh tests the scheme whose test
+/// action holds both test targets, with no test left out; ipa.sh builds without signing, and
+/// nothing gives the project a team, a profile or an entitlement.
+#[test]
+fn the_macos_scripts_run_every_test_and_sign_nothing() {
+    assert_eq!(
+        TEST_SH.matches("xcodebuild test \\\n").count(),
+        1,
+        "test.sh"
+    );
+    assert_eq!(TEST_SH.matches("-scheme Schuss \\\n").count(), 1, "test.sh");
+    for option in [
+        "-only-testing",
+        "-skip-testing",
+        "-testPlan",
+        "-only-test-configuration",
+        "-skip-test-configuration",
+        "-test-iterations",
+        "-retry-tests-on-failure",
+    ] {
+        assert!(!TEST_SH.contains(option), "test.sh: {option}");
+    }
+    let project = &yaml_rust2::YamlLoader::load_from_str(PROJECT_YML).unwrap()[0];
+    let tested: Vec<&str> = project["schemes"]["Schuss"]["test"]["targets"]
+        .as_vec()
+        .unwrap()
+        .iter()
+        .map(|target| target.as_str().unwrap())
+        .collect();
+    assert_eq!(tested, ["SchussTests", "SchussUITests"], "ios/project.yml");
+    assert_eq!(
+        IPA_SH.matches("CODE_SIGNING_ALLOWED=NO\n").count(),
+        1,
+        "ipa.sh"
+    );
+    for signing in [
+        "codesign",
+        "DEVELOPMENT_TEAM",
+        "CODE_SIGN_IDENTITY",
+        "PROVISIONING_PROFILE",
+        "-allowProvisioningUpdates",
+        "-exportArchive",
+        "mobileprovision",
+    ] {
+        assert!(!IPA_SH.contains(signing), "ipa.sh: {signing}");
+    }
+    assert_eq!(
+        project["settings"]["base"]["DEVELOPMENT_TEAM"].as_str(),
+        Some(""),
+        "ios/project.yml"
+    );
+    for setting in [
+        "CODE_SIGN_ENTITLEMENTS",
+        "PROVISIONING_PROFILE",
+        "entitlements",
+    ] {
+        assert!(!PROJECT_YML.contains(setting), "ios/project.yml: {setting}");
+    }
+}
+
+/// mutate.sh takes the verdict of muter-verdict.sh, on the files it gave Muter.
+#[test]
+fn mutate_sh_takes_the_verdict_on_the_files_it_gave_muter() {
+    let verdict = "bash ios/scripts/muter-verdict.sh \"$report\" \"${files[@]}\"\n";
+    assert_eq!(
+        MUTATE_SH.matches(verdict).count(),
+        1,
+        "mutate.sh: {verdict}"
+    );
+    assert!(
+        MUTATE_SH.ends_with(verdict),
+        "mutate.sh does more after the verdict"
+    );
+}
+
+/// A JSON report of Muter, as the `JsonReporter` of its release `MUTER_VERSION` writes it: for each
+/// file, its name, without its directory, and the outcome of the tests on each of its mutants.
+fn muter_report(files: &[(&str, &[&str])]) -> String {
+    let reports: Vec<String> = files
+        .iter()
+        .map(|(name, outcomes)| {
+            let operators: Vec<String> = outcomes
+                .iter()
+                .map(|outcome| {
+                    format!(
+                        r#"{{"mutationPoint":{{"mutationOperatorId":"RemoveSideEffects","position":{{"column":9,"line":1}}}},"mutationSnapshot":{{"after":"removed line","before":"f()","description":"removed line"}},"testSuiteOutcome":"{outcome}"}}"#
+                    )
+                })
+                .collect();
+            format!(
+                r#"{{"appliedOperators":[{}],"fileName":"{name}","mutationScore":0}}"#,
+                operators.join(",")
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"fileReports":[{}],"globalMutationScore":0,"numberOfKilledMutants":0,"timeElapsed":"1s","totalAppliedMutationOperators":0}}"#,
+        reports.join(",")
+    )
+}
+
+/// ios/scripts/muter-verdict.sh on `report`, for `files`: its exit code, its output and errors.
+fn muter_verdict(report: &str, files: &[&str]) -> (Option<i32>, String) {
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("muter-{run}.json"));
+    std::fs::write(&path, report).unwrap();
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ios/scripts/muter-verdict.sh"
+    );
+    let output = std::process::Command::new("bash")
+        .arg(script)
+        .arg(&path)
+        .args(files)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    (output.status.code(), text)
+}
+
+/// Muter passes when it reports exactly the files it was given, with every mutant killed: a test
+/// failed, the tests crashed or ran out of time. Anything else fails, a report of nothing first.
+/// Its report names a file without its directory: two given files of the same name fail.
+#[test]
+fn muter_passes_only_on_every_given_file_with_every_mutant_killed() {
+    let files = [
+        "Sources/SchussKit/Appearance.swift",
+        "Sources/SchussTexts/TextsSource.swift",
+    ];
+    let killed = muter_report(&[
+        ("Appearance.swift", &["failed", "runtimeError"]),
+        ("TextsSource.swift", &["timeout"]),
+    ]);
+    let (code, out) = muter_verdict(&killed, &files);
+    assert_eq!(code, Some(0), "{out}");
+    assert!(out.contains("3 mutants tested, all killed"), "{out}");
+    assert_eq!(muter_verdict(&killed, &[files[1], files[0]]).0, Some(0));
+    for outcome in ["passed", "buildError", "noCoverage", "skipped", ""] {
+        let report = muter_report(&[
+            ("Appearance.swift", &["failed", outcome]),
+            ("TextsSource.swift", &["timeout"]),
+        ]);
+        let (code, out) = muter_verdict(&report, &files);
+        assert_eq!(code, Some(1), "{outcome:?}: {out}");
+        assert!(
+            out.contains("1 of 3 mutants not killed"),
+            "{outcome:?}: {out}"
+        );
+    }
+    let other = "Muter reports other files than it was given";
+    let appearance = muter_report(&[("Appearance.swift", &["failed"])]);
+    for (report, given) in [
+        (killed.clone(), &files[..1]),
+        (
+            killed.clone(),
+            &[
+                "Sources/SchussKit/Appearance.swift",
+                "Sources/SchussKit/Other.swift",
+            ][..],
+        ),
+        (appearance.clone(), &files[..]),
+        (muter_report(&[]), &files[..]),
+        (
+            muter_report(&[
+                ("Appearance.swift", &["failed"]),
+                ("Appearance.swift", &["failed"]),
+            ]),
+            &files[..1],
+        ),
+        (
+            muter_report(&[("Sources/SchussKit/Appearance.swift", &["failed"])]),
+            &files[..1],
+        ),
+    ] {
+        let (code, out) = muter_verdict(&report, given);
+        assert_eq!(code, Some(1), "{given:?}: {out}");
+        assert!(out.contains(other), "{given:?}: {out}");
+    }
+    let twins = [
+        "Sources/SchussKit/Appearance.swift",
+        "Sources/SchussTexts/Appearance.swift",
+    ];
+    let both = muter_report(&[
+        ("Appearance.swift", &["failed"]),
+        ("Appearance.swift", &["failed"]),
+    ]);
+    let (code, out) = muter_verdict(&both, &twins);
+    assert_eq!(code, Some(1), "{out}");
+    assert!(out.contains("two of its files have the same name"), "{out}");
+    assert_eq!(muter_verdict(&killed, &[]).0, Some(1));
+}
+
+/// shellcheck, in `verify` and the Linux job of ios.yml, reads every script of ios/scripts, and
+/// only those: the stage names each one, since it runs without a shell to expand a glob.
+#[test]
+fn shellcheck_reads_every_script_of_the_ios_lane() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../ios/scripts");
+    let mut scripts: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .map(|name| format!("ios/scripts/{name}"))
+        .collect();
+    scripts.sort();
+    assert!(
+        scripts.iter().all(|script| {
+            std::path::Path::new(script).extension() == Some(std::ffi::OsStr::new("sh"))
+        }),
+        "{scripts:?}"
+    );
+    let stage = xtask::verify::STAGES
+        .iter()
+        .find(|stage| stage.name == "ios-shellcheck")
+        .unwrap();
+    assert_eq!(stage.command[0], "shellcheck");
+    assert_eq!(stage.command[1..], scripts);
 }

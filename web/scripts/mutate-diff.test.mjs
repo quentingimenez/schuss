@@ -252,7 +252,11 @@ function changed() {
   return repo;
 }
 
-test('the diff of git, read from web/, gives the changed lines and the new files', () => {
+// The tests that make a repository of git and run git, and the script, in it: about 1.5 s alone,
+// more than the 5 s of Vitest when the workspace is busy.
+const SLOW = { timeout: 30_000 };
+
+test('the diff of git, read from web/, gives the changed lines and the new files', SLOW, () => {
   const { web } = changed();
   const bin = standIns({ stryker: STRYKER });
   const lines = [];
@@ -271,7 +275,7 @@ test.each([
   ['fail', /^output of stryker\nmutate-diff: stryker failed: exit code 3\n$/, 3],
   ['stop', /^output of stryker\nmutate-diff: stryker failed: SIGTERM\n$/, 1],
   ['missing', /^mutate-diff: could not start stryker: .*ENOENT\n$/, 2],
-])('the command runs main and exits with its code: stryker %s', (does, stdout, status) => {
+])('the command runs main and exits with its code: stryker %s', SLOW, (does, stdout, status) => {
   const { web } = changed();
   const bin = does === 'missing' ? scratch() : standIns({ stryker: STRYKER });
   const fixture = join(scratch(), 'report.json');

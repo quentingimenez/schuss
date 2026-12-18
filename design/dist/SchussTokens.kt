@@ -3,7 +3,11 @@
 package io.github.quentingimenez.schuss.design
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 
 /** The colours of a theme in a scheme, light or dark. */
 data class SchussPalette(
@@ -40,11 +44,48 @@ data class SchussPalette(
     val bannerText: Color,
 )
 
+/** A role of the type scale: its font, its size in points (sp), its line height as a multiple of the size, its weight from 100 to 900, its width in percent (font-stretch), its tracking in ems, and fontFeatureSettings "tnum" for tabular figures. */
+data class SchussTextStyle(
+    val family: String,
+    val size: TextUnit,
+    val lineHeight: TextUnit,
+    val weight: FontWeight,
+    val width: Float,
+    val tracking: TextUnit,
+    val fontFeatureSettings: String?,
+)
+
 /** The tokens of the identity. Givre is the default theme. */
 object SchussTokens {
     val fontText = "Archivo"
     val fontDigits = "Schuss Mono"
     val touchTarget = 56.dp
+    val typeDisplay = SchussTextStyle(family = "Schuss Mono", size = 112.sp, lineHeight = 0.95.em, weight = FontWeight(600), width = 100f, tracking = (-0.02).em, fontFeatureSettings = "tnum")
+    val typeTitle = SchussTextStyle(family = "Archivo", size = 36.sp, lineHeight = 1.02.em, weight = FontWeight(800), width = 75f, tracking = (-0.005).em, fontFeatureSettings = null)
+    val typeFigure = SchussTextStyle(family = "Schuss Mono", size = 28.sp, lineHeight = 1.em, weight = FontWeight(600), width = 100f, tracking = 0.em, fontFeatureSettings = "tnum")
+    val typeHeading = SchussTextStyle(family = "Archivo", size = 25.sp, lineHeight = 1.em, weight = FontWeight(800), width = 75f, tracking = (-0.005).em, fontFeatureSettings = null)
+    val typeHeadline = SchussTextStyle(family = "Archivo", size = 19.sp, lineHeight = 1.3.em, weight = FontWeight(800), width = 100f, tracking = 0.em, fontFeatureSettings = null)
+    val typeButton = SchussTextStyle(family = "Archivo", size = 18.sp, lineHeight = 1.3.em, weight = FontWeight(700), width = 100f, tracking = 0.em, fontFeatureSettings = null)
+    val typeBody = SchussTextStyle(family = "Archivo", size = 17.sp, lineHeight = 1.3.em, weight = FontWeight(400), width = 100f, tracking = 0.em, fontFeatureSettings = null)
+    val typeBodyFigure = SchussTextStyle(family = "Schuss Mono", size = 17.sp, lineHeight = 1.3.em, weight = FontWeight(600), width = 100f, tracking = 0.em, fontFeatureSettings = "tnum")
+    val typeCallout = SchussTextStyle(family = "Archivo", size = 15.sp, lineHeight = 1.3.em, weight = FontWeight(400), width = 100f, tracking = 0.em, fontFeatureSettings = null)
+    val typeLabel = SchussTextStyle(family = "Archivo", size = 14.sp, lineHeight = 1.2.em, weight = FontWeight(700), width = 100f, tracking = 0.em, fontFeatureSettings = null)
+    val typeCaption = SchussTextStyle(family = "Archivo", size = 13.sp, lineHeight = 1.3.em, weight = FontWeight(400), width = 100f, tracking = 0.em, fontFeatureSettings = null)
+    val typeMapLabel = SchussTextStyle(family = "Archivo", size = 11.5.sp, lineHeight = 1.3.em, weight = FontWeight(700), width = 100f, tracking = 0.em, fontFeatureSettings = null)
+    val spaceXs = 4.dp
+    val spaceS = 8.dp
+    val spaceM = 12.dp
+    val spaceL = 16.dp
+    val spaceXl = 20.dp
+    val spaceXxl = 24.dp
+    val spaceXxxl = 32.dp
+    val spaceXxxxl = 48.dp
+    val radiusXs = 4.dp
+    val radiusS = 18.dp
+    val radiusM = 22.dp
+    val radiusL = 26.dp
+    val radiusXl = 30.dp
+    val radiusPill = 999.dp
 
     val givreLight = SchussPalette(
         bg = Color(0xffedf1f4),
