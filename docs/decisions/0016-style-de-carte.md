@@ -74,7 +74,7 @@ de l'utilisateur le 16 décembre 2026 ([décision 0018](0018-pictogrammes-de-la-
 | `intermediate` | rouge, `run_red` | bleue, `run_blue` | rouge, `run_red` |
 | `advanced` | noire, `run_black` | noire, `run_black` | noire, `run_black` |
 | `expert` | double noire, `run_double_black` | double noire, `run_double_black` | double noire, `run_double_black` |
-| `freeride` | noire en tirets, `run_freeride` | noire en tirets, `run_freeride` | noire en tirets, `run_freeride` |
+| `freeride` | jaune en tirets, `run_freeride` | jaune en tirets, `run_freeride` | jaune en tirets, `run_freeride` |
 | `extreme` | noire en tirets, `run_extreme` | noire en tirets, `run_extreme` | noire en tirets, `run_extreme` |
 
 Ce sont les niveaux de [`contracts/README.md`](../../contracts/README.md#la-difficulté) : un
@@ -83,16 +83,22 @@ test du style lit ce tableau et vérifie que chaque difficulté y prend son nive
 Les dessins viennent de `design/dist/pictograms`, tels que l'utilisateur les a choisis sur la
 planche ([décision 0018](0018-pictogrammes-de-la-carte.md)) : le freeride est un losange jaune
 avec une trace en S et un contour d'encre ([décision 0019](0019-jaune-du-freeride.md)),
-l'extrême deux losanges avec un « ! ». En clair, aucun pictogramme n'a de contour ; en sombre,
-le losange noir garde un contour intérieur de 2 px de `runCasingBlack` (#848B94), qui le détache
-du fond. `legend` le dit (`outline`), et un test le garde.
+l'extrême deux losanges avec un « ! ». En sombre, chaque niveau noir garde un contour de 2 px de
+`runCasingBlack` (#848B94), qui le détache du fond. Le freeride a son contour d'encre
+(`runBlack`) dans les deux schémas : en clair, son jaune ne se pose jamais seul sur un fond
+([design](../../design/README.md)). Les autres n'ont pas de contour. `legend` le dit (`outline`,
+dans le liseré de la piste), et un test compare chaque niveau de la légende à son dessin : sa
+couleur, la couleur et la largeur de son contour. Un autre test vérifie que chaque image nommée
+par le style a son dessin dans `design/dist/pictograms`, et que chaque dessin y est nommé.
 
 Une difficulté connue ne ressemble jamais à une difficulté inconnue : `expert`, `freeride` et
-`extreme` gardent leur niveau partout, jamais gris ni orange ; leur trait est noir pour
-l'instant (le freeride passe au jaune plus bas, « Pas encore »). Seule une difficulté `null`,
-inconnue ou hors de la convention est neutre : trait gris (`text2`) en tirets, sans
-pictogramme. Une piste n'a jamais une couleur qu'elle n'a pas sur le terrain. La noire a le
-liseré `runCasingBlack`, qui la détache du fond sombre.
+`extreme` gardent leur niveau partout, jamais gris ni orange : l'expert et l'extrême en noir,
+le freeride en jaune (`runFreeride`, #F5C518 en clair, #FFD23F en sombre,
+[décision 0019](0019-jaune-du-freeride.md)), en tirets comme l'extrême, sur un liseré d'encre
+(`runBlack`), comme son pictogramme. Seule une difficulté `null`, inconnue ou hors de la
+convention est neutre : trait gris (`text2`) en tirets, sans pictogramme. Une piste n'a jamais
+une couleur qu'elle n'a pas sur le terrain. La noire a le liseré `runCasingBlack`, qui la
+détache du fond sombre.
 
 **L'option d'accessibilité.** Pour qui ne distingue pas les couleurs, une option des apps,
 désactivée par défaut, montre les pictogrammes sur la carte : ils attendent, le long de chaque
@@ -142,9 +148,6 @@ deux couleurs par type et par palette, ce que donnera le sprite de J1 ; regroupe
 la source (`cluster`) en serait une autre voie, à décider.
 
 - Vague 2 : l'API 2 du cœur donne les sources ; la forme ci-dessus devient un contrat.
-- Après la PR du couloir design qui ajoute le jeton `runFreeride` (#F5C518 en clair, #FFD23F en
-  sombre, [décision 0019](0019-jaune-du-freeride.md)) : le trait du freeride, toujours en
-  tirets, prend ce jeton au lieu de `runBlack`, dans une PR de suite.
 - J1 : le fond de plan (tuiles vectorielles, PMTiles), le relief (ombrage et courbes, jetons
   `mapLo`, `mapHi`, `contour`, `contourIdx`), les glyphes d'Archivo, le sprite des
   pictogrammes de `design/dist/pictograms`, le traitement gravé de Givre et tramé de Poudreuse
