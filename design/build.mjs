@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import StyleDictionary from 'style-dictionary';
 
-const DIST = fileURLToPath(new URL('dist', import.meta.url));
+export const DIST = fileURLToPath(new URL('dist', import.meta.url));
 const TOKENS = new URL('tokens.json', import.meta.url);
 // The themes and schemes of the palettes, as tokens.json groups them and checks.json measures them,
 // and the groups that every palette shares.
@@ -53,13 +53,69 @@ function palettes(tokens) {
   return all;
 }
 
-// The tokens that are not colours, each written by `write.font` or `write.dimension`.
+// A family and the fonts of the device after it: the web takes them all, a generic family (a
+// keyword, in lower case) bare; the apps carry the fonts and take the first.
+const families = (value) => ({
+  stack: [value].flat().map((family) => (/^[a-z-]+$/.test(family) ? family : JSON.stringify(family))).join(', '),
+  first: JSON.stringify([value].flat()[0]),
+});
+
+// A role of the type scale, from a DTCG typography value with the members that tokens.json adds.
+function style(name, { fontFamily, fontSize, lineHeight, fontWeight, fontWidth, letterSpacing, fontVariantNumeric, textStyle }) {
+  if (fontSize.unit !== 'px') throw new Error(`${name}: a size in ${fontSize.unit}, not px`);
+  if (letterSpacing.unit !== 'em') throw new Error(`${name}: a tracking in ${letterSpacing.unit}, not em`);
+  if (!['normal', 'tabular-nums'].includes(fontVariantNumeric)) throw new Error(`${name}: font-variant-numeric ${fontVariantNumeric}, not normal or tabular-nums`);
+  const { stack, first } = families(fontFamily);
+  return { stack, family: first, size: fontSize.value, textStyle, lineHeight, weight: fontWeight, width: fontWidth, tracking: letterSpacing.value, tabular: fontVariantNumeric === 'tabular-nums' };
+}
+
+// A role of the type scale on each platform: its fields, with their types and their values. The
+// web counts in rem, 16 px each, so that its sizes follow the text size of the browser; iOS scales
+// each role with a text style of Dynamic Type, and Android counts in sp.
+const TEXT_STYLE = {
+  css: [
+    ['family', (role) => role.stack],
+    ['size', (role) => `${role.size / 16}rem`],
+    ['line-height', (role) => role.lineHeight],
+    ['weight', (role) => role.weight],
+    ['width', (role) => `${role.width}%`],
+    ['tracking', (role) => `${role.tracking}em`],
+    ['numeric', (role) => (role.tabular ? 'tabular-nums' : 'normal')],
+  ],
+  swift: [
+    ['family', 'String', (role) => role.family],
+    ['size', 'CGFloat', (role) => role.size],
+    ['relativeTo', 'Font.TextStyle', (role) => `.${role.textStyle}`],
+    ['lineHeight', 'CGFloat', (role) => role.lineHeight],
+    ['weight', 'Int', (role) => role.weight],
+    ['width', 'CGFloat', (role) => role.width],
+    ['tracking', 'CGFloat', (role) => role.tracking],
+    ['monospacedDigit', 'Bool', (role) => role.tabular],
+  ],
+  // A negative number takes parentheses: -0.005.em would be -(0.005.em).
+  kotlin: [
+    ['family', 'String', (role) => role.family],
+    ['size', 'TextUnit', (role) => `${role.size}.sp`],
+    ['lineHeight', 'TextUnit', (role) => `${role.lineHeight}.em`],
+    ['weight', 'FontWeight', (role) => `FontWeight(${role.weight})`],
+    ['width', 'Float', (role) => `${role.width}f`],
+    ['tracking', 'TextUnit', (role) => `${role.tracking < 0 ? `(${role.tracking})` : role.tracking}.em`],
+    ['fontFeatureSettings', 'String?', (role) => (role.tabular ? '"tnum"' : 'null')],
+  ],
+};
+const TEXT_STYLE_DOC = [
+  'A role of the type scale: its font, its size in points',
+  'its line height as a multiple of the size, its weight from 100 to 900, its width in percent (font-stretch), its tracking in ems',
+];
+
+// The tokens that are not colours, each written by `write.font`, `write.dimension` or `write.text`.
 function constants(tokens, write) {
   return tokens
     .filter((token) => token.$type !== 'color')
-    .map((token) => {
+    .flatMap((token) => {
       const name = camel(token.path);
-      if (token.$type === 'fontFamily') return write.font(name, JSON.stringify(token.$value));
+      if (token.$type === 'fontFamily') return write.font(name, families(token.$value));
+      if (token.$type === 'typography') return write.text(name, style(name, token.$value));
       if (token.$type !== 'dimension') throw new Error(`${name}: no output for a token of type ${token.$type}`);
       if (token.$value.unit !== 'px') throw new Error(`${name}: a dimension in ${token.$value.unit}, not px`);
       return write.dimension(name, token.$value.value);
@@ -82,8 +138,9 @@ function css({ dictionary }) {
     '   follows the device, or data-scheme="light" or "dark" on the root element. */',
     '',
     block('', ':root', constants(dictionary.allTokens, {
-      font: (name, value) => `--schuss-${kebab(name)}: ${value};`,
+      font: (name, { stack }) => `--schuss-${kebab(name)}: ${stack};`,
       dimension: (name, value) => `--schuss-${kebab(name)}: ${value}px;`,
+      text: (name, role) => TEXT_STYLE.css.map(([property, value]) => `--schuss-${kebab(name)}-${property}: ${value(role)};`),
     })),
     '',
     ...scheme('light').flatMap((palette) => [block('', root(palette), variables(palette)), '']),
@@ -113,11 +170,24 @@ function swift({ dictionary }) {
     '    }',
     '}',
     '',
+    `/// ${TEXT_STYLE_DOC[0]}, scaled by Dynamic Type with the text style`,
+    `/// relativeTo, ${TEXT_STYLE_DOC[1]}, and monospacedDigit for tabular figures.`,
+    'public struct SchussTextStyle: Sendable {',
+    ...TEXT_STYLE.swift.map(([name, type]) => `    public let ${name}: ${type}`),
+    '',
+    '    public init(',
+    TEXT_STYLE.swift.map(([name, type]) => `        ${name}: ${type}`).join(',\n'),
+    '    ) {',
+    ...TEXT_STYLE.swift.map(([name]) => `        self.${name} = ${name}`),
+    '    }',
+    '}',
+    '',
     '/// The tokens of the identity. Givre is the default theme.',
     'public enum SchussTokens {',
     ...constants(dictionary.allTokens, {
-      font: (name, value) => `    public static let ${name} = ${value}`,
+      font: (name, { first }) => `    public static let ${name} = ${first}`,
       dimension: (name, value) => `    public static let ${name}: CGFloat = ${value}`,
+      text: (name, role) => `    public static let ${name} = SchussTextStyle(${TEXT_STYLE.swift.map(([field, , value]) => `${field}: ${value(role)}`).join(', ')})`,
     }),
     ...all.flatMap((palette) => [
       '',
@@ -138,18 +208,28 @@ function kotlin({ dictionary }) {
     'package io.github.quentingimenez.schuss.design',
     '',
     'import androidx.compose.ui.graphics.Color',
+    'import androidx.compose.ui.text.font.FontWeight',
+    'import androidx.compose.ui.unit.TextUnit',
     'import androidx.compose.ui.unit.dp',
+    'import androidx.compose.ui.unit.em',
+    'import androidx.compose.ui.unit.sp',
     '',
     '/** The colours of a theme in a scheme, light or dark. */',
     'data class SchussPalette(',
     ...all[0].colours.map(([name]) => `    val ${name}: Color,`),
     ')',
     '',
+    `/** ${TEXT_STYLE_DOC[0]} (sp), ${TEXT_STYLE_DOC[1]}, and fontFeatureSettings "tnum" for tabular figures. */`,
+    'data class SchussTextStyle(',
+    ...TEXT_STYLE.kotlin.map(([name, type]) => `    val ${name}: ${type},`),
+    ')',
+    '',
     '/** The tokens of the identity. Givre is the default theme. */',
     'object SchussTokens {',
     ...constants(dictionary.allTokens, {
-      font: (name, value) => `    val ${name} = ${value}`,
+      font: (name, { first }) => `    val ${name} = ${first}`,
       dimension: (name, value) => `    val ${name} = ${value}.dp`,
+      text: (name, role) => `    val ${name} = SchussTextStyle(${TEXT_STYLE.kotlin.map(([field, , value]) => `${field} = ${value(role)}`).join(', ')})`,
     }),
     ...all.flatMap((palette) => [
       '',
