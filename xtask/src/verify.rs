@@ -2531,14 +2531,21 @@ sudo udevadm trigger --name-match=kvm
         assert_eq!(found, known);
     }
 
-    #[test]
-    fn offline_puts_each_flag_where_its_tool_reads_it() {
-        let offline: Vec<(&str, String)> = STAGES
+    /// The name and the offline command line of each stage of `stages`.
+    fn offline(stages: &[super::Stage]) -> Vec<(&'static str, String)> {
+        stages
             .iter()
             .map(|stage| (stage.name, stage.argv(true).join(" ")))
-            .collect();
+            .collect()
+    }
+
+    /// The stages of the Rust toolchain, first in [`STAGES`]: the others follow from `npm`.
+    const RUST_STAGES: usize = 13;
+
+    #[test]
+    fn offline_puts_each_flag_where_cargo_reads_it() {
         assert_eq!(
-            offline,
+            offline(&STAGES[..RUST_STAGES]),
             [
                 ("fmt", "cargo fmt --all --check".to_owned()),
                 (
@@ -2580,6 +2587,15 @@ sudo udevadm trigger --name-match=kvm
                      aarch64-apple-ios-sim --locked --offline"
                         .to_owned()
                 ),
+            ]
+        );
+    }
+
+    #[test]
+    fn offline_puts_each_flag_where_the_other_tools_read_it() {
+        assert_eq!(
+            offline(&STAGES[RUST_STAGES..]),
+            [
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),
@@ -2622,7 +2638,8 @@ sudo udevadm trigger --name-match=kvm
                 ),
                 (
                     "ios-kit",
-                    "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors".to_owned()
+                    "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors"
+                        .to_owned()
                 ),
                 (
                     "ios-shellcheck",
