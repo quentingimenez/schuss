@@ -12,8 +12,8 @@ l'utilisateur dans la demande en cours l'emporte.
 ## État du projet
 
 **Jalon 0, vague 0 en cours.** En place : `ci-gate`, commitlint, `cargo xtask verify` (Rust,
-scripts du dépôt, workflows, audit npm, design, web, SchussKit, `--mutants`), la CI Rust,
-l'étape et la nightly du fuzz (`fuzz-check`, `nightly.yml`), le devcontainer, et les
+scripts du dépôt, workflows, audit npm, design, web, SchussKit, android, `--mutants`), la CI
+Rust, l'étape et la nightly du fuzz (`fuzz-check`, `nightly.yml`), le devcontainer, et les
 contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
 l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
 ([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Les couloirs core
@@ -21,8 +21,10 @@ l'API 1 du cœur, les textes, la spec de la connexité et la station de référe
 ffi ([`ffi/CLAUDE.md`](ffi/CLAUDE.md), avec `ffi.yml`), design
 ([`design/CLAUDE.md`](design/CLAUDE.md), avec `design.yml` : jetons, `design/dist/` et test de
 contraste), web ([`web/CLAUDE.md`](web/CLAUDE.md), avec `web.yml` : la coquille de l'app,
-Vitest, Playwright et axe) et ios ([`ios/CLAUDE.md`](ios/CLAUDE.md), avec `ios.yml` : SchussKit
-sous Linux, l'app et Muter sur macOS) sont ouverts. Pas encore : android, et la carte de l'app.
+Vitest, Playwright et axe), ios ([`ios/CLAUDE.md`](ios/CLAUDE.md), avec `ios.yml` : SchussKit
+sous Linux, l'app et Muter sur macOS) et android ([`android/CLAUDE.md`](android/CLAUDE.md), avec
+`android.yml` et `android-emulator.yml` : la coquille de l'app, Gradle, Paparazzi, Pitest et
+l'émulateur en CI) sont ouverts. Pas encore : la carte de l'app.
 Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a pas lancé.
 
 ## Où trouver quoi

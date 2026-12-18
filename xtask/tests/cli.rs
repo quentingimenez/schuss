@@ -1,6 +1,7 @@
 //! The `xtask` binary: a usage error exits with 64, prints the reason and the usage on stderr,
 //! and runs nothing; `verify` runs each command line of the CI, in order, and reports on stdout;
-//! `mutants` runs the Rust mutation step alone; `fuzz-check` and `fuzz` print one verdict line.
+//! `mutants` runs the Rust mutation step alone, and `pitest` the one of android/; `fuzz-check` and
+//! `fuzz` print one verdict line.
 //!
 //! The `verify` and `mutants` tests put stand-in programs on the PATH (Unix only: they are shell
 //! scripts), so that no real tool runs and the battery cannot start itself again. The fuzz tasks
@@ -15,7 +16,7 @@ use std::process::Command;
 
 #[test]
 fn a_usage_error_exits_with_64_and_prints_the_usage() {
-    let cases: [(&[&str], &str); 8] = [
+    let cases: [(&[&str], &str); 9] = [
         (&[], "xtask: missing task\n"),
         (&["build"], "xtask: unknown task: build\n"),
         (
@@ -39,6 +40,10 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
             &["bindings", "--mutants"],
             "xtask: unknown flag for bindings: --mutants\n",
         ),
+        (
+            &["pitest", "--mutants"],
+            "xtask: unknown flag for pitest: --mutants\n",
+        ),
     ];
     for (args, reason) in cases {
         let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
@@ -54,7 +59,8 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
                  cargo xtask no-std [--offline]\n       \
                  cargo xtask fuzz-check [--offline]\n       \
                  cargo xtask fuzz --seconds <n>\n       \
-                 cargo xtask bindings [--offline]\n"
+                 cargo xtask bindings [--offline]\n       \
+                 cargo xtask pitest [--offline]\n"
             ),
             "{args:?}"
         );
@@ -62,7 +68,7 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 33] = [
+const STAGES: [&str; 35] = [
     "fmt",
     "clippy",
     "doc",
@@ -96,6 +102,8 @@ const STAGES: [&str; 33] = [
     "ios-format",
     "ios-kit",
     "ios-shellcheck",
+    "android",
+    "android-audit",
 ];
 
 /// A directory of stand-ins for the programs `verify` and `no-std` start. Each one appends its
@@ -137,6 +145,8 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
         "wasm-bindgen",
         "swift",
         "shellcheck",
+        "sh",
+        "osv-scanner",
     ] {
         let code = codes
             .iter()
@@ -302,13 +312,15 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "swift format lint --strict --recursive ios",
             "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors",
             "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
+            "sh android/gradlew -p android --continue verify",
+            "osv-scanner scan source --recursive android",
         ])
     );
     // The pass of fuzz-check counts the fuzz workspaces, as `cargo xtask fuzz-check` does: a pass
     // without any says so.
     let line = "PASS fuzz-check (1 fuzz workspace)\n";
     let passed = verdicts("PASS").replace("PASS fuzz-check\n", line);
-    let expected = format!("{passed}verify: 33 passed, 0 failed\n");
+    let expected = format!("{passed}verify: 35 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -355,6 +367,8 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "swift format lint --strict --recursive ios",
             "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors",
             "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
+            "sh android/gradlew -p android --continue --offline verify",
+            "osv-scanner scan source --recursive android",
         ])
     );
     assert_eq!(output.status.code(), Some(0));
@@ -368,7 +382,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 59, "{cwds}");
+    assert_eq!(cwds.lines().count(), 70, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -390,6 +404,8 @@ fn verify_sends_the_output_of_the_commands_to_stderr() {
         "actionlint",
         "swift",
         "shellcheck",
+        "sh",
+        "osv-scanner",
     ] {
         assert!(
             stderr.contains(&format!("output of {program}\n")),
@@ -406,7 +422,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 33 failed ({})\n",
+        "{}verify: 0 passed, 35 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -414,7 +430,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(33));
+    assert_eq!(output.status.code(), Some(35));
 }
 
 #[cfg(unix)]
@@ -437,7 +453,7 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL ios-kit (could not start swift: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(33));
+    assert_eq!(output.status.code(), Some(35));
 }
 
 #[cfg(unix)]
@@ -446,18 +462,19 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let dir = stand_ins("stand-ins-mutants", 0);
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
-    assert_eq!(calls[34..], after_the_battery([true, true, true]));
-    assert_eq!(calls.len(), 59, "{calls:?}");
+    assert_eq!(calls[36..], after_the_battery([true, true, true, true]));
+    assert_eq!(calls.len(), 70, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with(
+        stdout.ends_with(&format!(
             "PASS mutants (0 mutants tested)
 PASS gate-mutation
 PASS design-mutation
 PASS web-mutation (nothing to mutate)
-verify: 37 passed, 0 failed
+PASS android-mutation ({NOTHING_CHANGED})
+verify: 40 passed, 0 failed
 "
-        ),
+        )),
         "{stdout}"
     );
     assert_eq!(output.status.code(), Some(0));
@@ -471,12 +488,13 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     let output = verify_with(&dir, &["--mutants"]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with(
+        stdout.ends_with(&format!(
             "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\n\
-             PASS web-mutation (nothing to mutate)\n\
-             verify: 23 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
-             audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
-        ),
+                 PASS web-mutation (nothing to mutate)\n\
+                 PASS android-mutation ({NOTHING_CHANGED})\n\
+                 verify: 26 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
+                 audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
+        )),
         "{stdout}"
     );
     assert_eq!(output.status.code(), Some(14));
@@ -494,7 +512,10 @@ fn verify_mutants_notes_how_many_mutants_stryker_tested_in_web() {
     let output = verify_with(&dir, &["--mutants"]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with("PASS web-mutation (35 mutants tested)\nverify: 37 passed, 0 failed\n"),
+        stdout.ends_with(&format!(
+            "PASS web-mutation (35 mutants tested)\nPASS android-mutation ({NOTHING_CHANGED})\n\
+             verify: 40 passed, 0 failed\n"
+        )),
         "{stdout}"
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -513,10 +534,11 @@ fn verify_mutants_fails_the_mutation_of_web_when_it_does_not_say_what_it_tested(
     let output = verify_with(&dir, &["--mutants"]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with(
+        stdout.ends_with(&format!(
             "FAIL web-mutation (it did not say what it tested)\n\
-             verify: 36 passed, 1 failed (web-mutation)\n"
-        ),
+             PASS android-mutation ({NOTHING_CHANGED})\n\
+             verify: 39 passed, 1 failed (web-mutation)\n"
+        )),
         "{stdout}"
     );
     assert_eq!(output.status.code(), Some(1));
@@ -535,7 +557,10 @@ fn verify_mutants_fails_the_mutation_of_web_when_stryker_fails() {
     let output = verify_with(&dir, &["--mutants"]);
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
-        stdout.ends_with("FAIL web-mutation\nverify: 36 passed, 1 failed (web-mutation)\n"),
+        stdout.ends_with(&format!(
+            "FAIL web-mutation\nPASS android-mutation ({NOTHING_CHANGED})\n\
+             verify: 39 passed, 1 failed (web-mutation)\n"
+        )),
         "{stdout}"
     );
     assert_eq!(output.status.code(), Some(1));
@@ -579,7 +604,15 @@ fn verify_mutants_fails_when_a_rust_file_is_untracked() {
             .any(|call| call.starts_with(&argvs(&["cargo mutants"])[0])),
         "cargo-mutants ran on a diff without the untracked files"
     );
-    assert_eq!(output.status.code(), Some(1));
+    // The stand-in of git lists them whatever the paths: the step of android fails as well.
+    assert!(
+        stdout.contains(
+            "FAIL android-mutation (untracked files left out of the diff: core/src/new.rs, \
+             xtask/src/other.rs; run `git add -N .` first)\n"
+        ),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(2));
 }
 
 #[cfg(unix)]
@@ -604,7 +637,8 @@ fn verify_names_the_first_line_git_wrote_when_it_fails() {
 /// The change that the git stand-in prints by default: a path under the filter of paths of each
 /// mutation stage, which therefore runs.
 #[cfg(unix)]
-const CHANGED: &str = "scripts/ci/gate.mjs\0design/tokens.json\0web/src/main.ts\0";
+const CHANGED: &str =
+    "scripts/ci/gate.mjs\0design/tokens.json\0web/src/main.ts\0android/core/build.gradle.kts\0";
 
 /// The calls with which a mutation stage of `workflow` reads the change (the working tree, HEAD,
 /// the index, the untracked files) and the filter of the upstream, before it runs or is skipped.
@@ -622,22 +656,24 @@ fn filter_calls(workflow: &str) -> Vec<String> {
 }
 
 /// The calls of `verify --mutants` after the battery: the Rust mutation step, then each mutation
-/// stage reading its change and its filter, followed by its command line when `runs` says it runs.
+/// stage reading its change and its filter, followed by its calls when `runs` says it runs: a
+/// command line, or for android-mutation, which runs in the process of xtask, those of its step.
 #[cfg(unix)]
-fn after_the_battery(runs: [bool; 3]) -> Vec<Vec<String>> {
+fn after_the_battery(runs: [bool; 4]) -> Vec<Vec<String>> {
     let mut lines: Vec<String> = MUTATION_CALLS
         .iter()
         .map(|line| (*line).to_owned())
         .collect();
-    let stages = [
-        ("gate-mutation.yml", "npm run test:mutation"),
-        ("design.yml", "npm --prefix design run test:mutation"),
-        ("web.yml", "npm --prefix web run test:mutation"),
+    let stages: [(&str, &[&str]); 4] = [
+        ("gate-mutation.yml", &["npm run test:mutation"]),
+        ("design.yml", &["npm --prefix design run test:mutation"]),
+        ("web.yml", &["npm --prefix web run test:mutation"]),
+        ("android.yml", &PITEST_CALLS),
     ];
-    for ((workflow, command), runs) in stages.into_iter().zip(runs) {
+    for ((workflow, commands), runs) in stages.into_iter().zip(runs) {
         lines.extend(filter_calls(workflow));
         if runs {
-            lines.push(command.to_owned());
+            lines.extend(commands.iter().map(|line| (*line).to_owned()));
         }
     }
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
@@ -648,14 +684,15 @@ fn after_the_battery(runs: [bool; 3]) -> Vec<Vec<String>> {
 #[test]
 fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change() {
     let dir = stand_ins("stand-ins-mutants-filtered", 0);
-    // Only web/ changed: as on a PR, the mutation of the gate and of design does not run.
+    // Only web/ changed: as on a PR, the mutation of the gate, of design and of android does not
+    // run.
     std::fs::write(dir.join("changed"), "web/src/main.ts\0web/package.json\0").unwrap();
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
-    assert_eq!(calls[34..], after_the_battery([false, false, true]));
+    assert_eq!(calls[36..], after_the_battery([false, false, true, false]));
     let stdout = String::from_utf8(output.stdout).unwrap();
-    // The patterns of gate-mutation.yml and design.yml, in their order: a change of a filter
-    // changes these lines.
+    // The patterns of gate-mutation.yml, design.yml and android.yml, in their order: a change of a
+    // filter changes these lines.
     let expected = "PASS mutants (0 mutants tested)\n\
          SKIP gate-mutation: nothing under scripts/ci/**, stryker.config.mjs, package.json, \
          package-lock.json, .github/workflows/gate-mutation.yml changed since 0123abc\n\
@@ -663,7 +700,10 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
          scripts/ci/npm-audit-allow-design.json, .github/workflows/design.yml changed since \
          0123abc\n\
          PASS web-mutation (nothing to mutate)\n\
-         verify: 35 passed, 2 skipped, 0 failed\n";
+         SKIP android-mutation: nothing under android/**, core/**, ffi/**, contracts/**, \
+         design/dist/**, strings/**, Cargo.toml, Cargo.lock, rust-toolchain.toml, \
+         xtask/src/pitest.rs, .github/workflows/android.yml changed since 0123abc\n\
+         verify: 37 passed, 3 skipped, 0 failed\n";
     assert!(stdout.ends_with(expected), "{stdout}");
     // The battery runs whole, whatever the change.
     assert_eq!(
@@ -671,9 +711,36 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
             .lines()
             .filter(|line| line.starts_with("PASS "))
             .count(),
-        35
+        37
     );
     assert!(stdout.contains("PASS design-npm\n"), "{stdout}");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_runs_pitest_alone_when_the_change_touches_a_path_of_android_yml_alone() {
+    let dir = stand_ins("stand-ins-mutants-android-only", 0);
+    // The judge of Pitest is a path of the filter of android.yml, and of no other.
+    std::fs::write(dir.join("changed"), "xtask/src/pitest.rs\0").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let calls = calls(&dir);
+    assert_eq!(calls[36..], after_the_battery([false, false, false, true]));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let expected = format!(
+        "PASS mutants (0 mutants tested)\n\
+         SKIP gate-mutation: nothing under scripts/ci/**, stryker.config.mjs, package.json, \
+         package-lock.json, .github/workflows/gate-mutation.yml changed since 0123abc\n\
+         SKIP design-mutation: nothing under design/**, scripts/ci/npm-audit.mjs, \
+         scripts/ci/npm-audit-allow-design.json, .github/workflows/design.yml changed since \
+         0123abc\n\
+         SKIP web-mutation: nothing under web/**, design/dist/**, strings/**, \
+         scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-web.json, .github/workflows/web.yml \
+         changed since 0123abc\n\
+         PASS android-mutation ({NOTHING_CHANGED})\n\
+         verify: 37 passed, 3 skipped, 0 failed\n"
+    );
+    assert!(stdout.ends_with(&expected), "{stdout}");
     assert_eq!(output.status.code(), Some(0));
 }
 
@@ -697,19 +764,20 @@ fn verify_mutants_runs_every_mutation_stage_when_the_base_is_unknown() {
         stdout.ends_with(
             "FAIL mutants (git merge-base HEAD origin/main failed: no message)\n\
              PASS gate-mutation\nPASS design-mutation\nPASS web-mutation (nothing to mutate)\n\
-             verify: 35 passed, 2 failed (commits, mutants)\n"
+             FAIL android-mutation (git merge-base HEAD origin/main failed: no message)\n\
+             verify: 37 passed, 3 failed (commits, mutants, android-mutation)\n"
         ),
         "{stdout}"
     );
     let stderr = String::from_utf8(output.stderr).unwrap();
-    for workflow in ["gate-mutation.yml", "design.yml", "web.yml"] {
+    for workflow in ["gate-mutation.yml", "design.yml", "web.yml", "android.yml"] {
         let why = format!(
             ".github/workflows/{workflow}: the stage runs without its filter of paths: \
              git merge-base HEAD origin/main failed: no message\n"
         );
         assert!(stderr.contains(&why), "{stderr}");
     }
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(3));
 }
 
 #[cfg(unix)]
@@ -723,10 +791,13 @@ fn verify_mutants_filters_the_change_since_the_branch_a_pr_merges_into() {
         .iter()
         .filter(|call| call.get(1).is_some_and(|arg| arg == "merge-base"))
         .collect();
-    // The commit check, then the Rust mutation step and the three stages.
+    // The commit check, then the Rust mutation step, the filter of each of the four stages, and
+    // the step of android.
     let stacked = "git merge-base HEAD origin/feat/base";
     let expected = argvs(&[
         "git merge-base HEAD origin/main",
+        stacked,
+        stacked,
         stacked,
         stacked,
         stacked,
@@ -745,6 +816,7 @@ fn verify_mutants_filters_the_change_since_the_branch_a_pr_merges_into() {
             "origin/feat/base:.github/workflows/gate-mutation.yml",
             "origin/feat/base:.github/workflows/design.yml",
             "origin/feat/base:.github/workflows/web.yml",
+            "origin/feat/base:.github/workflows/android.yml",
         ]
     );
     assert_eq!(output.status.code(), Some(0));
@@ -760,6 +832,63 @@ const MUTATION_CALLS: [&str; 4] = [
     "cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features \
      --copy-vcs=true --cargo-arg=--locked",
 ];
+
+/// The calls of the mutation step of android/ when no line changed, as `verify --mutants` and
+/// `pitest` make them: the stand-in of git prints no diff.
+#[cfg(unix)]
+const PITEST_CALLS: [&str; 3] = [
+    "git merge-base HEAD origin/main",
+    "git ls-files --others --exclude-standard -- android/core/src/main android/strings/src/main",
+    "git diff --no-color --no-ext-diff --no-relative --no-renames -U0 --src-prefix=a/ \
+     --dst-prefix=b/ 0123abc -- android/core/src/main android/strings/src/main",
+];
+
+/// The note of the mutation step of android/ when no line changed since the merge base of the
+/// stand-in of git.
+#[cfg(unix)]
+const NOTHING_CHANGED: &str =
+    "nothing to mutate: no line of android/core or android/strings changed since 0123abc";
+
+#[cfg(unix)]
+#[test]
+fn pitest_runs_nothing_and_says_so_when_no_line_changed() {
+    let dir = stand_ins("stand-ins-pitest", 0);
+    let output = xtask_with(&dir, &["pitest", "--offline"]);
+    assert_eq!(calls(&dir), argvs(&PITEST_CALLS));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("PASS android-mutation ({NOTHING_CHANGED})\npitest: 1 passed, 0 failed\n")
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
+    assert_eq!(cwds(&dir), vec![root; 3]);
+}
+
+#[cfg(unix)]
+#[test]
+fn pitest_fails_with_the_git_reason_before_gradle_runs() {
+    let dir = stand_ins_with("stand-ins-pitest-git-fails", 0, &[("git", 1)]);
+    let output = xtask_with(&dir, &["pitest"]);
+    assert_eq!(calls(&dir), argvs(&PITEST_CALLS[..1]));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "FAIL android-mutation (git merge-base HEAD origin/main failed: no message)\n\
+         pitest: 0 passed, 1 failed (android-mutation)\n"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn pitest_diffs_a_pr_against_the_branch_it_merges_into() {
+    let dir = stand_ins("stand-ins-pitest-stacked", 0);
+    let output = xtask_with_env(&dir, &["pitest"], &[("GITHUB_BASE_REF", "feat/base")]);
+    assert_eq!(
+        calls(&dir).first(),
+        argvs(&["git merge-base HEAD origin/feat/base"]).first()
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
 
 #[cfg(unix)]
 #[test]
