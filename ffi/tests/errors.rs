@@ -38,20 +38,49 @@ fn verdict(bytes: &[u8]) -> (Value, Option<String>) {
     }
 }
 
+/// The bytes that `text` writes in base64 (RFC 4648, padded), as `core/tests/corpus.rs` reads them.
+fn base64(text: &str) -> Vec<u8> {
+    const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let sextets: Vec<u32> = text
+        .bytes()
+        .filter(|&byte| byte != b'=')
+        .map(|byte| u32::try_from(DIGITS.iter().position(|&d| d == byte).unwrap()).unwrap())
+        .collect();
+    let mut bytes = Vec::new();
+    for chunk in sextets.chunks(4) {
+        let bits = chunk
+            .iter()
+            .zip([18, 12, 6, 0])
+            .fold(0, |bits, (sextet, shift)| bits | sextet << shift);
+        bytes.extend_from_slice(&bits.to_be_bytes()[1..chunk.len()]);
+    }
+    bytes
+}
+
+/// The bytes of a case of the corpus: its `text`, or its `base64`, which only holds bytes that are
+/// not UTF-8.
+fn bytes_of(case: &Value) -> Vec<u8> {
+    match (&case["text"], &case["base64"]) {
+        (Value::String(text), _) => text.clone().into_bytes(),
+        (_, Value::String(encoded)) => {
+            let bytes = base64(encoded);
+            assert!(std::str::from_utf8(&bytes).is_err(), "{case}");
+            bytes
+        }
+        _ => panic!("a case without bytes: {case}"),
+    }
+}
+
 #[test]
 fn each_case_of_the_corpus_gives_its_variant_and_its_field() {
     let corpus = std::fs::read_to_string("../fixtures/minimal/corpus.jsonl").unwrap();
     let mut seen = BTreeSet::new();
     let mut wrong = Vec::new();
-    // The cases in base64, bytes that are not UTF-8, are all Malformed: the text ones have each
-    // variant, and the core reads both alike.
-    let cases = corpus
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap());
-    for case in cases.filter(|case: &Value| case["text"].is_string()) {
-        let bytes = case["text"].as_str().unwrap().as_bytes();
-        let (read, reason) = verdict(bytes);
-        if read != case["expected"] || reason != reason_of_the_core(bytes) {
+    for line in corpus.lines() {
+        let case: Value = serde_json::from_str(line).unwrap();
+        let bytes = bytes_of(&case);
+        let (read, reason) = verdict(&bytes);
+        if read != case["expected"] || reason != reason_of_the_core(&bytes) {
             wrong.push(format!("{}: {read} {reason:?}", case["name"]));
         }
         seen.insert(case["expected"].to_string());
