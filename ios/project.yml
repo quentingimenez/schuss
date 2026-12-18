@@ -1,0 +1,87 @@
+# The Xcode project of the app, for XcodeGen (ios/scripts/generate.sh). The macOS CI generates it
+# on each run; the repository does not hold it (docs/decisions/0014-couloir-ios.md).
+name: Schuss
+options:
+  bundleIdPrefix: io.github.quentingimenez
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: fr
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # No team and no certificate: the simulator runs the app signed to run locally, and the .ipa
+    # is not signed (SideStore signs it).
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+packages:
+  SchussKit:
+    path: SchussKit
+  SnapshotTesting:
+    url: https://github.com/pointfreeco/swift-snapshot-testing
+    exactVersion: 1.19.7
+targets:
+  Schuss:
+    type: application
+    platform: iOS
+    sources:
+      - path: Schuss
+      # Compiled where they are, never copied: the tokens of design/dist, the bindings of the
+      # ffi crate, and the texts of strings/fr.json, which generate.sh writes in Swift.
+      - path: ../design/dist/SchussTokens.swift
+      - path: ../ffi/bindings/swift/schuss.swift
+      - path: build/generated/Texts.swift
+    dependencies:
+      - package: SchussKit
+        product: SchussKit
+      - framework: build/SchussFFI.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.quentingimenez.schuss
+        GENERATE_INFOPLIST_FILE: true
+        INFOPLIST_KEY_CFBundleDisplayName: Schuss
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        TARGETED_DEVICE_FAMILY: "1"
+  SchussTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SchussTests
+        excludes:
+          - "__Snapshots__/**"
+    dependencies:
+      - target: Schuss
+      - package: SnapshotTesting
+        product: SnapshotTesting
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+  SchussUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: SchussUITests
+      - path: build/generated/Texts.swift
+    dependencies:
+      - target: Schuss
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+schemes:
+  Schuss:
+    build:
+      targets:
+        Schuss: all
+        SchussTests: [test]
+        SchussUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - SchussTests
+        - SchussUITests
