@@ -24,6 +24,25 @@ reçoivent une palette par thème et par mode (`SchussTokens.givreLight`…). Un
 Le test de contraste ([`checks.json`](checks.json)) mesure chaque paire de la planche dans les
 quatre palettes, et l'écart entre l'accent et chaque piste en daltonisme simulé.
 
+Les mêmes fichiers donnent les constantes de mise en page, les mêmes sur chaque plateforme :
+- les polices `font` : Archivo pour le texte ; pour les chiffres, Schuss Mono, la police de la
+  décision 0001 (Atkinson Hyperlegible Mono au 8 de la variante A2), pas encore construite, puis
+  Atkinson Hyperlegible Mono en attendant (toutes sous SIL Open Font License 1.1). Le web reçoit
+  la liste entière, les polices de l'appareil en dernier (`ui-monospace` pour les chiffres) ; les
+  apps embarquent les polices et nomment la première ;
+- l'échelle de texte `type` : douze rôles (`display`, `title`, `figure`, `heading`,
+  `headline`, `button`, `body`, `bodyFigure`, `callout`, `label`, `caption`, `mapLabel`),
+  chacun avec sa famille, sa taille, son interligne, sa graisse, sa largeur (l'axe `wdth`
+  d'Archivo), son approche en em et ses chiffres. La taille suit le réglage de texte de chaque
+  plateforme : en rem sur le web (16 px le rem), avec un style de Dynamic Type sur iOS
+  (`relativeTo`), en sp sur Android. Les rôles de chiffres (`display`, `figure`, `bodyFigure`)
+  ont des chiffres tabulaires, qui gardent leur largeur quand ils changent :
+  `font-variant-numeric: tabular-nums`, `.monospacedDigit()`, `fontFeatureSettings = "tnum"`.
+  En CSS, sept variables par rôle (`--schuss-type-title-size`…) ; en Swift et en Kotlin, un
+  `SchussTextStyle` (`typeTitle`…) ;
+- les espacements `space` (`xs` 4 à `xxxxl` 48), les rayons `radius` (`xs` 4 à `xl` 30, et
+  `pill`), et la cible tactile `touchTarget` de 56.
+
 ## Les planches
 
 - [`directions.html`](directions.html) : les trois directions d'identité proposées au cadrage.
