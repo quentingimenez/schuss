@@ -54,6 +54,16 @@ jobs:
       fail-fast: false
       matrix:
         api-level: ["26", "37.0"]
+        # The snapshot options of the tests. API 26 boots cold: started from its snapshot, its
+        # system server went down after the emulator had reported its boot ("Can't find service:
+        # settings"), the first adb command of the runner was killed (exit 137), and the kill of
+        # the emulator hung until the job timed out (2 runs out of 3 on 2026-12-18). API 37.0
+        # starts from its snapshot, which works. Neither saves its state on exit.
+        include:
+          - api-level: "26"
+            snapshot: -no-snapshot-load -no-snapshot-save
+          - api-level: "37.0"
+            snapshot: -no-snapshot-save
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,14 +144,17 @@ jobs:
       # The last line ends the crash reporter of the emulator: left running, it can hold the
       # emulator past its kill until the job times out, with every test passed
       # (ReactiveCircus/android-emulator-runner#385; API 26 on 2026-12-17).
+      # The timeout fails a hung emulator after 15 minutes, not 45: a green run takes 1 to 2
+      # (a cold boot, then both runs of the tests), and the runner gives up on a boot after 10.
       - name: Instrumented tests, light then dark
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        timeout-minutes: 15
         with:
           api-level: ${{ matrix.api-level }}
           target: default
           arch: x86_64
           force-avd-creation: false
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: ${{ matrix.snapshot }} -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
             adb shell cmd uimode night no

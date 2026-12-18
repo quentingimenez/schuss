@@ -1024,8 +1024,10 @@ mod tests {
     const STEP_KEYS: [&str; 6] = ["name", "uses", "with", "run", "env", "if"];
     const PULL_REQUEST_KEYS: [&str; 2] = ["types", "paths"];
 
-    /// What the emulator workflow may have on top: the matrix of its API levels, and the id of the
-    /// step whose cache holds the AVD. `continue-on-error` stays out, as everywhere.
+    /// What the emulator workflow may have on top: the matrix of its API levels
+    /// ([`EMULATOR_STRATEGY`]), the id of the step whose cache holds the AVD, and the timeout of
+    /// the step that runs the tests ([`EMULATOR_TESTS_TIMEOUT`]). `continue-on-error` stays out,
+    /// as everywhere.
     const EMULATOR_JOB_KEYS: [&str; 6] = [
         "name",
         "runs-on",
@@ -1034,7 +1036,39 @@ mod tests {
         "steps",
         "strategy",
     ];
-    const EMULATOR_STEP_KEYS: [&str; 7] = ["name", "uses", "with", "run", "env", "if", "id"];
+    const EMULATOR_STEP_KEYS: [&str; 8] = [
+        "name",
+        "uses",
+        "with",
+        "run",
+        "env",
+        "if",
+        "id",
+        "timeout-minutes",
+    ];
+
+    /// The strategy of the emulator job, leaf by leaf: a job by API level (`ci_pins` compares
+    /// them with the catalog), each one run to its end whatever the other gives, and the snapshot
+    /// options of its tests. API 26 boots cold: started from its snapshot, its system server went
+    /// down after the boot was reported, and the runner failed on its first adb command, then
+    /// hung on the kill of the emulator until the job timed out (2026-12-18). API 37.0 starts
+    /// from its snapshot. Neither saves its state on exit.
+    const EMULATOR_STRATEGY: [(&str, &str); 7] = [
+        ("strategy.fail-fast", "false"),
+        ("strategy.matrix.api-level[0]", "26"),
+        ("strategy.matrix.api-level[1]", "37.0"),
+        ("strategy.matrix.include[0].api-level", "26"),
+        (
+            "strategy.matrix.include[0].snapshot",
+            "-no-snapshot-load -no-snapshot-save",
+        ),
+        ("strategy.matrix.include[1].api-level", "37.0"),
+        ("strategy.matrix.include[1].snapshot", "-no-snapshot-save"),
+    ];
+
+    /// The minutes the step that runs the instrumented tests may take, the only step with a
+    /// timeout: a hung emulator fails the job then, not at the timeout of the job.
+    const EMULATOR_TESTS_TIMEOUT: &str = "15";
 
     /// The actions of the emulator workflow on top of [`ACTIONS`], and their inputs: the cache of
     /// the AVD, and the runner that starts the emulator and runs its script.
@@ -1065,13 +1099,14 @@ mod tests {
     /// already gone, and can hide no verdict of the tests.
     const EMULATOR_SCRIPTS: [&str; 2] = [
         "echo \"The AVD and its snapshot are ready.\"",
-        "adb shell cmd uimode night no
+        EMULATOR_TESTS,
+    ];
+    const EMULATOR_TESTS: &str = "adb shell cmd uimode night no
 sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=light
 adb shell cmd uimode night yes
 sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=dark
 killall -INT crashpad_handler || true
-",
-    ];
+";
 
     /// What a single-line run of the emulator workflow may not hold, as no stage replays it: an
     /// operator that could hide its failure, or run something else.
@@ -1860,6 +1895,18 @@ sudo udevadm trigger --name-match=kvm
             for step in &job.steps {
                 check_step(name, step);
             }
+            if name == EMULATOR {
+                let strategy: Vec<(&str, &str)> = job
+                    .strategy
+                    .iter()
+                    .map(|(path, text)| (path.as_str(), text.as_str()))
+                    .collect();
+                assert_eq!(
+                    strategy, EMULATOR_STRATEGY,
+                    "{name}: the strategy of {}",
+                    job.id
+                );
+            }
         }
     }
 
@@ -1930,6 +1977,17 @@ sudo udevadm trigger --name-match=kvm
             }
             _ => panic!("{workflow}: a step needs one of uses and run: {step:?}"),
         }
+        // The step that runs the instrumented tests has a timeout, and no other step has one.
+        let runs_the_tests = emulator
+            && step
+                .with
+                .iter()
+                .any(|(input, value)| input == "script" && value == EMULATOR_TESTS);
+        assert_eq!(
+            step.timeout.as_deref(),
+            runs_the_tests.then_some(EMULATOR_TESTS_TIMEOUT),
+            "{workflow}: the timeout of a step: {step:?}"
+        );
     }
 
     fn check_action(workflow: &str, uses: &str, step: &Step) {
@@ -1964,8 +2022,9 @@ sudo udevadm trigger --name-match=kvm
                 (_, "disable-animations") => &["false", "true"],
                 (_, "emulator-options") => &[
                     "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none",
-                    "-no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
-                     -camera-back none",
+                    // The snapshot options of the API level, from EMULATOR_STRATEGY.
+                    "${{ matrix.snapshot }} -no-window -gpu swiftshader_indirect -noaudio \
+                     -no-boot-anim -camera-back none",
                 ],
                 (_, "script") => &EMULATOR_SCRIPTS,
                 (_, "persist-credentials" | "force-avd-creation") => &["false"],
@@ -2221,7 +2280,78 @@ sudo udevadm trigger --name-match=kvm
                 "jobs:\n  a:\n    steps:\n      - id: x\n        run: x\n".to_owned(),
                 "a step has id",
             ),
+            (
+                plain(&format!(
+                    "run: x\n        timeout-minutes: {EMULATOR_TESTS_TIMEOUT}"
+                )),
+                "a step has timeout-minutes",
+            ),
         ]);
+    }
+
+    /// The emulator workflow, with its first `from` replaced by `to`; panics without `from`, so
+    /// that a case of a drift test cannot stop testing anything.
+    fn emulator_with(from: &str, to: &str) -> String {
+        assert!(
+            ANDROID_EMULATOR_YML.contains(from),
+            "no {from:?} in {EMULATOR}"
+        );
+        ANDROID_EMULATOR_YML.replacen(from, to, 1)
+    }
+
+    #[test]
+    fn the_drift_tests_pin_how_the_emulator_boots_and_how_long_its_tests_may_take() {
+        let options =
+            "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none";
+        let strategy = "android-emulator.yml: the strategy of emulator";
+        let timeout = "android-emulator.yml: the timeout of a step";
+        let cold = "            snapshot: -no-snapshot-load -no-snapshot-save\n";
+        let warm = "            snapshot: -no-snapshot-save\n";
+        let tests = "        timeout-minutes: 15\n";
+        let build = "      - name: Build the app and its instrumented tests\n";
+        refuse_in(
+            EMULATOR,
+            &[
+                // API 26 started from its snapshot again, or API 37.0 without it.
+                (emulator_with(cold, warm), strategy),
+                (emulator_with(warm, cold), strategy),
+                // Another level, another key of the matrix or of the strategy.
+                (
+                    emulator_with("api-level: \"26\"\n", "api-level: \"27\"\n"),
+                    strategy,
+                ),
+                (
+                    emulator_with(cold, &format!("{cold}            channel: canary\n")),
+                    strategy,
+                ),
+                (
+                    emulator_with("      fail-fast: false\n", "      fail-fast: true\n"),
+                    strategy,
+                ),
+                (
+                    emulator_with(
+                        "      fail-fast: false\n",
+                        "      fail-fast: false\n      max-parallel: 1\n",
+                    ),
+                    strategy,
+                ),
+                // The snapshot options in the runner, outside the matrix.
+                (
+                    emulator_with(
+                        &format!("${{{{ matrix.snapshot }}}} {options}"),
+                        &format!("-no-snapshot-save {options}"),
+                    ),
+                    "ReactiveCircus/android-emulator-runner with emulator-options",
+                ),
+                // The tests without their timeout, with another one, or another step with one.
+                (emulator_with(tests, ""), timeout),
+                (
+                    emulator_with(tests, "        timeout-minutes: 45\n"),
+                    timeout,
+                ),
+                (emulator_with(build, &format!("{build}{tests}")), timeout),
+            ],
+        );
     }
 
     #[test]
