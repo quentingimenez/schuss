@@ -3,7 +3,16 @@ import { resolve } from 'node:path';
 import type { MapOptions, StyleSpecification } from 'maplibre-gl';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { type Create, type MapState, mapStyle, showMap, shown, webgl2 } from './map';
+import {
+  type Create,
+  MESSAGES,
+  type MapState,
+  STATES,
+  mapStyle,
+  showMap,
+  shown,
+  webgl2,
+} from './map';
 import { THEMES, SCHEMES } from './theme';
 
 const CONTRACT = JSON.parse(
@@ -245,11 +254,65 @@ describe('showMap', () => {
     expect(stop).not.toThrow();
   });
 
-  test('says that it cannot show the map when MapLibre does not load', async () => {
+  test('says nothing when MapLibre fails to load after it was stopped', async () => {
+    canvases({ getExtension: () => null });
+    let fail: () => void = () => undefined;
+    const { maps, states, stop } = show({
+      load: () =>
+        new Promise((_, reject) => {
+          fail = () => {
+            reject(new Error('offline'));
+          };
+        }),
+    });
+    stop();
+    fail();
+    await tick();
+    expect(states).toEqual([]);
+    expect(maps).toEqual([]);
+  });
+
+  test('removes the map and says that it cannot show it when MapLibre fails after making it', async () => {
+    canvases({ getExtension: () => null });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const made: FakeMap[] = [];
+    const { states } = show({
+      create: (options) => {
+        const map = new FakeMap(options);
+        map.on = () => {
+          throw new Error('MapLibre cannot listen to its map');
+        };
+        made.push(map);
+        return map;
+      },
+    });
+    await tick();
+    await tick();
+    process.off('unhandledRejection', unhandled);
+    expect(states).toEqual(['unsupported']);
+    expect(made.map(({ removed }) => removed)).toEqual([true]);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  test('says that the map failed when MapLibre does not load, which is no refusal', async () => {
     canvases({ getExtension: () => null });
     const { maps, states } = show({ load: () => Promise.reject(new Error('offline')) });
     await tick();
-    expect(states).toEqual(['unsupported']);
+    expect(states).toEqual(['failed']);
     expect(maps).toEqual([]);
   });
+});
+
+test('every state but loading and ready has a text of the contract, which the shell shows', () => {
+  const texts = Object.values(STATES).map((state) => {
+    const key = MESSAGES[state];
+    return [state, key === undefined ? undefined : CONTRACT[key]];
+  });
+  expect(texts).toEqual([
+    [STATES.loading, undefined],
+    [STATES.ready, undefined],
+    [STATES.unsupported, CONTRACT['map.unavailable']],
+    [STATES.failed, CONTRACT['map.failed']],
+  ]);
 });

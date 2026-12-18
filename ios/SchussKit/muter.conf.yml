@@ -1,0 +1,6 @@
+# Muter, in the macOS CI of a PR (ios/scripts/mutate.sh): `swift test` of the package, without
+# -warnings-as-errors, since a mutant can make the compiler warn. One mutant at a time.
+executable: /usr/bin/swift
+arguments:
+  - test
+mutationTestWorkers: 1
