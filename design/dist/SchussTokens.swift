@@ -29,6 +29,7 @@ public struct SchussPalette: Sendable {
     public let runBlue: Color
     public let runRed: Color
     public let runBlack: Color
+    public let runFreeride: Color
     public let runCasing: Color
     public let runCasingBlack: Color
     public let sosBg: Color
@@ -62,6 +63,7 @@ public struct SchussPalette: Sendable {
         runBlue: Color,
         runRed: Color,
         runBlack: Color,
+        runFreeride: Color,
         runCasing: Color,
         runCasingBlack: Color,
         sosBg: Color,
@@ -94,6 +96,7 @@ public struct SchussPalette: Sendable {
         self.runBlue = runBlue
         self.runRed = runRed
         self.runBlack = runBlack
+        self.runFreeride = runFreeride
         self.runCasing = runCasing
         self.runCasingBlack = runCasingBlack
         self.sosBg = sosBg
@@ -103,11 +106,70 @@ public struct SchussPalette: Sendable {
     }
 }
 
+/// A role of the type scale: its font, its size in points, scaled by Dynamic Type with the text style
+/// relativeTo, its line height as a multiple of the size, its weight from 100 to 900, its width in percent (font-stretch), its tracking in ems, and monospacedDigit for tabular figures.
+public struct SchussTextStyle: Sendable {
+    public let family: String
+    public let size: CGFloat
+    public let relativeTo: Font.TextStyle
+    public let lineHeight: CGFloat
+    public let weight: Int
+    public let width: CGFloat
+    public let tracking: CGFloat
+    public let monospacedDigit: Bool
+
+    public init(
+        family: String,
+        size: CGFloat,
+        relativeTo: Font.TextStyle,
+        lineHeight: CGFloat,
+        weight: Int,
+        width: CGFloat,
+        tracking: CGFloat,
+        monospacedDigit: Bool
+    ) {
+        self.family = family
+        self.size = size
+        self.relativeTo = relativeTo
+        self.lineHeight = lineHeight
+        self.weight = weight
+        self.width = width
+        self.tracking = tracking
+        self.monospacedDigit = monospacedDigit
+    }
+}
+
 /// The tokens of the identity. Givre is the default theme.
 public enum SchussTokens {
     public static let fontText = "Archivo"
     public static let fontDigits = "Schuss Mono"
     public static let touchTarget: CGFloat = 56
+    public static let typeDisplay = SchussTextStyle(family: "Schuss Mono", size: 112, relativeTo: .largeTitle, lineHeight: 0.95, weight: 600, width: 100, tracking: -0.02, monospacedDigit: true)
+    public static let typeTitle = SchussTextStyle(family: "Archivo", size: 36, relativeTo: .largeTitle, lineHeight: 1.02, weight: 800, width: 75, tracking: -0.005, monospacedDigit: false)
+    public static let typeFigure = SchussTextStyle(family: "Schuss Mono", size: 28, relativeTo: .title, lineHeight: 1, weight: 600, width: 100, tracking: 0, monospacedDigit: true)
+    public static let typeHeading = SchussTextStyle(family: "Archivo", size: 25, relativeTo: .title2, lineHeight: 1, weight: 800, width: 75, tracking: -0.005, monospacedDigit: false)
+    public static let typeHeadline = SchussTextStyle(family: "Archivo", size: 19, relativeTo: .title3, lineHeight: 1.3, weight: 800, width: 100, tracking: 0, monospacedDigit: false)
+    public static let typeButton = SchussTextStyle(family: "Archivo", size: 18, relativeTo: .headline, lineHeight: 1.3, weight: 700, width: 100, tracking: 0, monospacedDigit: false)
+    public static let typeBody = SchussTextStyle(family: "Archivo", size: 17, relativeTo: .body, lineHeight: 1.3, weight: 400, width: 100, tracking: 0, monospacedDigit: false)
+    public static let typeBodyFigure = SchussTextStyle(family: "Schuss Mono", size: 17, relativeTo: .body, lineHeight: 1.3, weight: 600, width: 100, tracking: 0, monospacedDigit: true)
+    public static let typeCallout = SchussTextStyle(family: "Archivo", size: 15, relativeTo: .subheadline, lineHeight: 1.3, weight: 400, width: 100, tracking: 0, monospacedDigit: false)
+    public static let typeLabel = SchussTextStyle(family: "Archivo", size: 14, relativeTo: .subheadline, lineHeight: 1.2, weight: 700, width: 100, tracking: 0, monospacedDigit: false)
+    public static let typeCaption = SchussTextStyle(family: "Archivo", size: 13, relativeTo: .footnote, lineHeight: 1.3, weight: 400, width: 100, tracking: 0, monospacedDigit: false)
+    public static let typeMapLabel = SchussTextStyle(family: "Archivo", size: 11.5, relativeTo: .caption2, lineHeight: 1.3, weight: 700, width: 100, tracking: 0, monospacedDigit: false)
+    public static let spaceXs: CGFloat = 4
+    public static let spaceS: CGFloat = 8
+    public static let spaceM: CGFloat = 12
+    public static let spaceL: CGFloat = 16
+    public static let spaceXl: CGFloat = 20
+    public static let spaceXxl: CGFloat = 24
+    public static let spaceXxxl: CGFloat = 32
+    public static let spaceXxxxl: CGFloat = 48
+    public static let radiusXs: CGFloat = 4
+    public static let radiusS: CGFloat = 18
+    public static let radiusM: CGFloat = 22
+    public static let radiusL: CGFloat = 26
+    public static let radiusXl: CGFloat = 30
+    public static let radiusPill: CGFloat = 999
 
     public static let givreLight = SchussPalette(
         bg: Color(red: 0.929, green: 0.945, blue: 0.957, opacity: 1),
@@ -135,6 +197,7 @@ public enum SchussTokens {
         runBlue: Color(red: 0.122, green: 0.357, blue: 0.839, opacity: 1),
         runRed: Color(red: 0.769, green: 0.118, blue: 0.165, opacity: 1),
         runBlack: Color(red: 0.078, green: 0.090, blue: 0.102, opacity: 1),
+        runFreeride: Color(red: 0.961, green: 0.773, blue: 0.094, opacity: 1),
         runCasing: Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1),
         runCasingBlack: Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1),
         sosBg: Color(red: 1.000, green: 0.416, blue: 0.075, opacity: 1),
@@ -169,6 +232,7 @@ public enum SchussTokens {
         runBlue: Color(red: 0.125, green: 0.498, blue: 0.957, opacity: 1),
         runRed: Color(red: 0.910, green: 0.271, blue: 0.278, opacity: 1),
         runBlack: Color(red: 0.039, green: 0.043, blue: 0.051, opacity: 1),
+        runFreeride: Color(red: 1.000, green: 0.824, blue: 0.247, opacity: 1),
         runCasing: Color(red: 0.000, green: 0.000, blue: 0.000, opacity: 1),
         runCasingBlack: Color(red: 0.518, green: 0.545, blue: 0.580, opacity: 1),
         sosBg: Color(red: 1.000, green: 0.478, blue: 0.180, opacity: 1),
@@ -203,6 +267,7 @@ public enum SchussTokens {
         runBlue: Color(red: 0.122, green: 0.357, blue: 0.839, opacity: 1),
         runRed: Color(red: 0.769, green: 0.118, blue: 0.165, opacity: 1),
         runBlack: Color(red: 0.078, green: 0.090, blue: 0.102, opacity: 1),
+        runFreeride: Color(red: 0.961, green: 0.773, blue: 0.094, opacity: 1),
         runCasing: Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1),
         runCasingBlack: Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1),
         sosBg: Color(red: 1.000, green: 0.416, blue: 0.075, opacity: 1),
@@ -237,6 +302,7 @@ public enum SchussTokens {
         runBlue: Color(red: 0.125, green: 0.498, blue: 0.957, opacity: 1),
         runRed: Color(red: 0.910, green: 0.271, blue: 0.278, opacity: 1),
         runBlack: Color(red: 0.039, green: 0.043, blue: 0.051, opacity: 1),
+        runFreeride: Color(red: 1.000, green: 0.824, blue: 0.247, opacity: 1),
         runCasing: Color(red: 0.000, green: 0.000, blue: 0.000, opacity: 1),
         runCasingBlack: Color(red: 0.518, green: 0.545, blue: 0.580, opacity: 1),
         sosBg: Color(red: 1.000, green: 0.478, blue: 0.180, opacity: 1),

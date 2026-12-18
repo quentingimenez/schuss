@@ -35,11 +35,13 @@ fn core_version_is_the_version_of_the_workspace_in_webassembly_too() {
 }
 
 #[wasm_bindgen_test]
-fn javascript_reads_the_variant_and_the_reason_of_the_error_of_open_bundle() {
-    let error = JsValue::from(schuss_wasm::open_bundle(&[]).err().unwrap());
-    assert_eq!(get(&error, "variant"), "Malformed");
-    assert_eq!(get(&error, "reason"), "the core cannot read bundles yet");
-    assert!(get(&error, "found").is_undefined());
+fn javascript_reads_the_variant_and_the_field_of_the_error_of_open_bundle() {
+    // A newer format: UnsupportedVersion, with the version found (contracts/README.md).
+    let bundle = br#"{"format": "schuss.bundle", "format_version": 2}"#;
+    let error = JsValue::from(schuss_wasm::open_bundle(bundle).err().unwrap());
+    assert_eq!(get(&error, "variant"), "UnsupportedVersion");
+    assert_eq!(get(&error, "found"), 2.0);
+    assert!(get(&error, "reason").is_undefined());
 }
 
 #[wasm_bindgen_test]

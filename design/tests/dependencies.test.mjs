@@ -34,7 +34,7 @@ test('package.json declares every package that the JavaScript of the lane import
   const packages = specifiers
     .filter((specifier) => !/^(\.|\/|node:)/.test(specifier))
     .map((specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/'));
-  assert.deepEqual([...new Set(packages)], ['style-dictionary']);
+  assert.deepEqual([...new Set(packages)].sort(), ['@resvg/resvg-wasm', 'fast-png', 'fontkit', 'style-dictionary', 'wawoff2']);
   for (const name of packages) assert.ok(DECLARED.includes(name), `${name} is imported but not in package.json`);
 });
 
@@ -42,7 +42,7 @@ test('package.json declares every program that its scripts and Stryker run', () 
   // Node and npm come with Node; any other program is the bin of a declared package.
   const programs = Object.values(PACKAGE.scripts).flatMap((script) => script.split(/&&|\|\||;|\|/).map((command) => command.trim().split(/\s+/)[0]));
   programs.push(STRYKER.commandRunner.command.split(/\s+/)[0]);
-  assert.deepEqual([...new Set(programs)].sort(), ['node', 'npm', 'stryker']);
+  assert.deepEqual([...new Set(programs)].sort(), ['node', 'stryker']);
   for (const program of programs.filter((name) => !['node', 'npm'].includes(name))) {
     assert.ok(PROGRAMS.includes(program), `${program} is run but no package of package.json installs it`);
   }

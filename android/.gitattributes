@@ -1,0 +1,9 @@
+# The wrapper of Windows keeps its line endings, the jar of the wrapper its bytes.
+gradlew.bat text eol=crlf
+*.jar binary
+# Written by Gradle (`wrapper`, `--write-locks`, `--write-verification-metadata sha256`): never by hand.
+gradlew linguist-generated=true
+gradlew.bat linguist-generated=true
+gradle/wrapper/** linguist-generated=true
+gradle/verification-metadata.xml linguist-generated=true
+*.lockfile linguist-generated=true

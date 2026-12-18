@@ -1,0 +1,7 @@
+# What the builds of the lane write: SwiftPM, the generated texts, project and XCFramework, the
+# derived data and the .ipa (ios/build), and the copy that Muter mutates.
+/SchussKit/.build/
+/SchussKit/.swiftpm/
+/build/
+/Schuss.xcodeproj/
+/SchussKit_mutated/

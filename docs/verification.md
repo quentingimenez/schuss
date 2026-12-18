@@ -1,14 +1,17 @@
 # Vérification : le pipeline de LiveChat, appliqué à Schuss
 
-> **État : en place pour Rust, les scripts du dépôt, le design et le web.** `cargo xtask verify`
-> et la CI existent pour les crates Rust (le cœur et le pipeline, des squelettes pour
-> l'instant), les scripts du dépôt, les workflows, le couloir design (jetons et contraste) et
-> le couloir web (une coquille : format, lint, types, Vitest, build, Playwright avec axe) ;
-> `--mutants` mute le diff Rust, les scripts de `scripts/ci/`, le JavaScript de `design/` et
-> les lignes changées de `web/`, et la CI mute le diff Rust de chaque PR.
-> Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Android
-> et iOS arrivent avec leurs couloirs au jalon 0 ; tant qu'une étape n'existe pas, rien de ce
-> qu'elle couvrirait ne peut être présenté comme vérifié.
+> **État : en place pour Rust, les scripts du dépôt, le design, le web, iOS et Android.**
+> `cargo xtask verify` et la CI existent pour les crates Rust (le cœur et le pipeline, des
+> squelettes pour l'instant), les scripts du dépôt, les workflows, le couloir design (jetons et
+> contraste), le couloir web (une coquille : format, lint, types, Vitest, build, Playwright avec
+> axe), SchussKit (iOS, sous Linux) et le couloir android (une coquille : ktlint, Android Lint,
+> tests JVM, Paparazzi, build debug, OSV-Scanner ; l'émulateur en CI seulement) ; `--mutants`
+> mute le diff Rust, les scripts de `scripts/ci/`, le JavaScript de `design/` et les lignes
+> changées de `web/` et d'`android/`, et la CI mute le diff Rust de chaque PR. L'app iOS se
+> construit et se teste en CI macOS seulement ; Muter y mute les fichiers source de SchussKit
+> que la PR change ([décision 0014](decisions/0014-couloir-ios.md)).
+> Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Tant
+> qu'une étape n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
@@ -21,8 +24,8 @@ La logique vit dans le cœur Rust, où les tests sont rapides, tournent dans Cod
 bien à la mutation. Chaque app garde à part sa logique propre, dans un module sans interface,
 comme le `android/core` de LiveChat :
 - `android/core` en Kotlin pur ;
-- `ios/SchussKit`, un package Swift sans UIKit ni SwiftUI, que `swift test` peut aussi lancer
-  sous Linux dans Coder (à confirmer au jalon 0) ;
+- `ios/SchussKit`, un package Swift sans UIKit ni SwiftUI, que `swift test` lance aussi sous
+  Linux dans Coder ;
 - `web/src/lib`.
 
 Les vues ne contiennent aucune logique.
@@ -109,13 +112,16 @@ Comme dans LiveChat :
   `web-mutation` (`npm --prefix web run test:mutation`, Stryker sur les lignes de `web/src` et
   des scripts de `web/scripts` changées depuis la même base ; sa ligne donne le nombre de mutants
   testés, `PASS web-mutation (35 mutants tested)`, ou `(nothing to mutate)` sans ligne
-  changée, et une fin qui ne dit ni l'un ni l'autre échoue). Un
+  changée, et une fin qui ne dit ni l'un ni l'autre échoue), puis `android-mutation`
+  (`cargo xtask pitest`, Pitest sur les lignes Kotlin changées d'`android/core` et
+  d'`android/strings` depuis la même base ; sa ligne donne le nombre de mutants testés,
+  `PASS android-mutation (39 mutants tested)`, ou dit qu'aucune ligne n'a changé). Un
   fichier `.rs` non suivi par Git échappe à `git diff` : l'étape échoue alors en le nommant,
   d'où le `git add -N .` d'avant.
 - Une étape de mutation dont le workflow filtre les chemins de ses PR (`on.pull_request.paths`)
   ne tourne que si le changement touche l'un d'eux, comme en CI. Sinon, sa ligne dit pourquoi :
   `SKIP gate-mutation: nothing under scripts/ci/**, … changed since <base>`. Un saut n'est pas
-  un échec, et la ligne de fin le compte à part (`32 passed, 2 skipped, 0 failed`).
+  un échec, et la ligne de fin le compte à part (`37 passed, 3 skipped, 0 failed`).
   - Les motifs sont lus dans le workflow au lancement (`xtask/src/path_filter.rs`), jamais
     recopiés. GitHub lit le workflow du commit de fusion : les motifs de l'arbre de travail
     comptent, et ceux de la branche amont aussi (`git show origin/main:<workflow>`). Si cette
@@ -149,8 +155,8 @@ Comme dans LiveChat :
   strict. Si la base de la PR change, `ci-gate` refuse les contrôles de l'ancienne : rebase la
   branche et pousse.
 - Les commandes écrivent leur sortie sur stderr ; stdout ne porte que les lignes de verdict.
-- Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS) ne tournent que dans GitHub
-  Actions.
+- Il tourne dans Coder. Les étapes qui demandent macOS (l'app iOS et Muter) ne tournent que
+  dans GitHub Actions, dans les jobs macOS de `ios.yml`.
 - Les outils ont les mêmes versions dans Coder et dans la CI : le test `xtask/tests/ci_pins.rs`
   compare `.devcontainer/Dockerfile`, `rust-toolchain.toml` et les workflows
   ([décision 0004](decisions/0004-ci-sans-image-commune.md)).
@@ -200,6 +206,12 @@ Les étapes en place :
 | web-e2e | `npm --prefix web run e2e` : `web/scripts/e2e.mjs` construit l'app (un build raté arrête l'étape), puis Playwright la teste, servie par `vite preview` sur un port libre de 127.0.0.1 propre à chaque lancement, sur ordinateur et sur mobile, en clair et en sombre, avec axe | `web.yml` |
 | web-audit | `node scripts/ci/npm-audit.mjs web` : l'audit de `npm-audit` sur `web/package-lock.json` | `web.yml` |
 | web-mutation (`--mutants`) | `npm --prefix web run test:mutation` | `web.yml`, sur une PR |
+| android | `sh android/gradlew -p android --continue verify` : ktlint, Android Lint (avertissements en erreurs), les tests JVM (dont l'appel du cœur Rust de l'hôte par les liaisons Kotlin et JNA), les captures de Paparazzi des quatre palettes, le build debug avec son `.so` pour chaque ABI (`checkDebugApk`, avec `zipalign -c -P 16`), les tests instrumentés compilés, et `checkPatchedVersions` : chaque version corrigée d'un outil du build monte encore quelque chose ([décision 0013](decisions/0013-couloir-android.md)) | `android.yml` |
+| android-audit | `osv-scanner scan source --recursive android` : les alertes publiées contre les dépendances des lockfiles de Gradle | `android.yml` |
+| android-mutation (`--mutants`) | `cargo xtask pitest` : Pitest sur les lignes changées d'`android/core` et d'`android/strings` | `android.yml`, sur une PR |
+| ios-format | `swift format lint --strict --recursive ios` : le format du Swift du couloir ios | `ios.yml` |
+| ios-kit | `swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors` : l'apparence et la génération des textes ([décision 0014](decisions/0014-couloir-ios.md)) | `ios.yml` |
+| ios-shellcheck | `shellcheck` sur chaque script de `ios/scripts/`, nommé un par un : ceux que seuls les jobs macOS lancent | `ios.yml` |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et
 n'admet que des listes fermées, à chaque niveau :
@@ -208,19 +220,25 @@ n'admet que des listes fermées, à chaque niveau :
 - les variables d'environnement ;
 - une seule condition de pas, `github.event_name == 'pull_request'`. Le contrôle des commits en
   a besoin, comme la mutation du diff : sur `main`, il n'y a ni plage de commits ni diff, et
-  `verify` a toujours les deux. Le test l'admet sur n'importe quel pas. Le job `rust mutants` la
-  met sur chacun de ses pas : sur `main`, il n'installe ni ne lance rien, et un test le vérifie.
-  Une seule autre, `failure()`, et sur `upload-artifact` seulement : il garde le rapport d'un
-  run rouge, après le verdict ;
+  `verify` a toujours les deux. Le test l'admet sur n'importe quel pas. Les jobs de mutation
+  (`rust mutants`, `ios mutation`) la mettent sur chacun de leurs pas : sur `main`, ils
+  n'installent ni ne lancent rien, et un test le vérifie. Un envoi d'artefact
+  (`upload-artifact`) peut aussi tourner sans condition, `always()` ou `failure()` : il ne
+  lance rien et ne change aucun verdict. Le web garde le rapport d'un run rouge (`failure()`),
+  iOS ses captures (`always()`), le détail d'un échec et son `.ipa` ;
 - cinq actions (checkout, setup-node, install-action, rust-cache, upload-artifact), épinglées par
   commit, chacune avec une liste fermée d'entrées. Les valeurs qui touchent une commande sont
   fixées : un `tool` nomme une variable `CARGO_*` de la liste, `cache-dependency-path` le
-  lockfile d'un couloir, et `ci_pins` compare ces versions et celle de Node au Dockerfile ;
-- un seul bloc `run:` multiligne, l'installation d'actionlint et de shellcheck, au texte exact ;
-- deux commandes d'une ligne hors des étapes : `rustup target add`, avec des cibles des apps
-  (`xtask/src/no_std.rs`) seulement, et l'installation du navigateur de Playwright, mot pour mot
-  (`PLAYWRIGHT_INSTALL`) : elle installe des paquets système, et l'image Coder a le même
-  navigateur, à la version de `@playwright/test` du lockfile (`ci_pins`).
+  lockfile d'un couloir, un `path` d'artefact l'un des chemins de la liste, et `ci_pins` compare
+  ces versions et celle de Node au Dockerfile ;
+- trois blocs `run:` multilignes, aux textes exacts : l'installation d'actionlint et de
+  shellcheck, celle de Swift pour Linux, et celle de shellcheck dans le job Linux de `ios.yml` ;
+- trois sortes de commandes d'une ligne hors des étapes : `rustup target add`, avec des cibles
+  des apps (`xtask/src/no_std.rs`) seulement ; l'installation du navigateur de Playwright, mot
+  pour mot (`PLAYWRIGHT_INSTALL`), dans `web.yml` seulement : elle installe des paquets système,
+  et l'image Coder a le même navigateur, à la version de `@playwright/test` du lockfile
+  (`ci_pins`) ; et dans un job macOS de `ios.yml` seulement, les six scripts de `ios/scripts/`
+  de la liste `MACOS_ONLY` (`xtask/src/verify.rs`), que ni Linux ni Coder ne peuvent lancer.
 
 Chaque commande d'une ligne, mot pour mot, est une étape, et chaque étape est une commande d'un
 workflow, dans le même ordre. Un nouveau workflow doit être rejoué ou exclu avec sa raison.
@@ -247,10 +265,7 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 
 | Étape | Ce qu'elle lance |
 |---|---|
-| android | `./gradlew verify` : ktlint, Android Lint, tests unitaires, build debug |
-| schusskit | `swift test` du package `ios/SchussKit` (si Linux le permet, à confirmer au J0) |
 | generated | les textes générés sont à jour ; les liaisons et les jetons le sont déjà (`bindings`, `design-dist`) |
-| mutants des couloirs (`--mutants`) | Pitest (Android), en tuer ou justifier |
 
 ## La table : phase → technique → commande → contrôle
 
@@ -260,7 +275,7 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 | Avant prod | Propriétés : proptest dans `core/tests/properties.rs` et `pipeline/tests/properties.rs`, kotest-property dans `android/core`, fast-check sur le web | dans `verify` | bloquant |
 | Avant prod | **Contrats gelés** : le format de paquet et l'API du cœur ont des fixtures dorées versionnées (`fixtures/golden/`, une par contrat et par version), intouchables comme le protocole v2 de LiveChat : `scripts/ci/golden.mjs` refuse qu'une PR modifie, supprime, renomme ou change le mode d'une fixture déjà sur `main`, ou qu'un attribut git en réécrive les octets, dans l'arbre final de la PR comme dans l'arbre de travail. **Parité** : les mêmes scénarios tournent en Rust, Swift, Kotlin et sur le web | dans `verify` et la CI iOS | bloquant |
 | Avant prod | Fuzz des parseurs (GPX, paquet, GeoJSON) | `cargo xtask fuzz-check` et le test de chaque couloir qui rejoue ses graines, à chaque PR ; `cargo xtask fuzz --seconds 45` chaque nuit | `fuzz-check` et graines bloquants ; la nuit, un signal |
-| Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` avec son rapport, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
+| Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` et `android/strings`, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
 | Avant prod | Mutation par zone, la nuit, mesurée contre `scripts/mutants-baseline.json` (`caught_pct`, `min_mutants` comme plancher, zone « provisoire » avant sa première mesure) | nightly | score ≥ baseline |
 | Avant prod | Interface : Playwright de bout en bout (web) ; émulateur Android à chaque PR, sur la version la plus ancienne prise en charge et une récente ; XCUITest sur simulateur ; captures (Paparazzi, swift-snapshot-testing) en clair et en sombre | CI | bloquant |
 | Avant prod | Exploration au hasard du web avec Bombadil, comme LiveChat | CI | avertissement |
@@ -312,7 +327,25 @@ Un couloir justifie ses mutants à côté de son code, jamais ici
 ([décision 0006](decisions/0006-ouverture-des-couloirs.md)) : un commentaire donne la catégorie
 et le risque résiduel, juste au-dessus de ce qui écarte le mutant dans l'outil
 (`#[mutants::skip]` en Rust, `// Stryker disable next-line` en TypeScript, `// muter:disable` en
-Swift, une exclusion de Pitest dans le Gradle du couloir).
+Swift, `// Pitest disable next-line` en Kotlin).
+
+En Kotlin, la seule forme admise est `// Pitest disable next-line <Mutateur>: <raison>`, seule sur
+sa ligne, juste au-dessus de la ligne de code du mutant. Le mutateur est la fin de son nom dans
+le rapport de Pitest (`NegateConditionalsMutator`, `RemoveConditionalMutator_EQUAL_ELSE`…) et la
+raison contient au moins une lettre. `cargo xtask pitest` lit ces commentaires dans chaque fichier
+changé : il ne laisse passer que le mutant non détecté de ce mutateur sur cette ligne, et échoue
+sur une directive qu'il ne sait pas lire et sur une qui ne couvre plus aucun mutant survivant. Il
+ferme aussi les autres portes de Pitest, avant de lancer Gradle :
+- un `build.gradle.kts` d'`android/` n'a ni `excludedMethods`, ni `excludedClasses`, ni
+  `avoidCallsTo` ; Pitest ne s'y configure que dans le bloc `pitest { }` de `core` et de
+  `strings`, avec des réglages qui ne cachent rien, `targetClasses` et `mutators` tels que le
+  couloir les a fixés ;
+- aucune source de `core` ou de `strings` ne porte `@Generated`, `@DoNotMutate` ou
+  `@CoverageIgnore`, que Pitest ne mute pas.
+
+Il échoue enfin sur un fichier changé qui n'a aucun mutant, hors de portée de Pitest, et juge
+aussi les mutants que Kotlin numérote après la dernière ligne d'un fichier changé (le code qu'il
+recopie des fonctions `inline`).
 
 En JavaScript et en TypeScript, la seule forme admise est `// Stryker disable next-line
 <Mutateur>: <raison>`, seule sur sa ligne, chaque mutateur un de ceux de Stryker (pas `all`, en

@@ -1,0 +1,5 @@
+# The labels of GitHub-hosted runners that the pinned actionlint does not know yet: the image of
+# Xcode 27, on which the macOS jobs of ios.yml run (checked by xtask/tests/ci_pins.rs).
+self-hosted-runner:
+  labels:
+    - xcode-27

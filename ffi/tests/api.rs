@@ -1,5 +1,6 @@
-//! The API of contracts/schuss.udl as Swift and Kotlin call it, before the core reads bundles:
-//! the version of the core, and `open_bundle`, which refuses every bundle.
+//! The API of contracts/schuss.udl as Swift and Kotlin call it: the version of the core, and the
+//! text of each error for the logs. `summary.rs`, `connectivity.rs` and `errors.rs` read
+//! bundles.
 
 #![allow(
     clippy::unwrap_used,
@@ -26,31 +27,6 @@ fn workspace_version() -> String {
 #[test]
 fn core_version_is_the_version_of_the_workspace() {
     assert_eq!(schuss_ffi::core_version(), workspace_version());
-}
-
-/// What `open_bundle` says of every bundle until the core reads them.
-fn not_yet() -> BundleError {
-    BundleError::Malformed {
-        reason: "the core cannot read bundles yet".to_owned(),
-    }
-}
-
-#[test]
-fn open_bundle_refuses_the_reference_resort_until_the_core_reads_bundles() {
-    let bundle = std::fs::read("../fixtures/pralouvet-1850/bundle.json").unwrap();
-    assert_eq!(schuss_ffi::open_bundle(bundle).err(), Some(not_yet()));
-}
-
-#[test]
-fn open_bundle_refuses_no_bytes_at_all_as_malformed() {
-    assert_eq!(schuss_ffi::open_bundle(Vec::new()).err(), Some(not_yet()));
-}
-
-#[test]
-fn open_bundle_refuses_a_newer_format_as_malformed_too() {
-    // Not UnsupportedVersion: the core does not read the version yet either.
-    let bundle = br#"{"format": "schuss.bundle", "format_version": 2}"#.to_vec();
-    assert_eq!(schuss_ffi::open_bundle(bundle).err(), Some(not_yet()));
 }
 
 #[test]

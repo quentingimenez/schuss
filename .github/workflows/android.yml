@@ -1,0 +1,186 @@
+name: android
+
+# The checks of the android lane: the `verify` task of android/build.gradle.kts (ktlint, Android
+# Lint with warnings as errors, the JVM tests, the call of the Rust core through the Kotlin bindings
+# and JNA, the screenshots of Paparazzi, the debug build with the `.so` of each ABI checked in its
+# APK with zipalign, the instrumented tests built, and checkPatchedVersions: each patched version
+# of a build tool in android/settings.gradle.kts still raises something), the OSV-Scanner audit
+# of the Gradle lockfiles and verification metadata, and on a PR Pitest on the changed lines of
+# android/core and android/strings (`cargo xtask pitest`: every mutant killed, or justified next
+# to the code). `cargo xtask verify` replays these command lines verbatim: every single-line
+# `run:` here is a stage of xtask/src/verify.rs, or installs targets of the apps. The JDK, the
+# packages of the Android SDK and OSV-Scanner have the versions and checksums of
+# .devcontainer/Dockerfile (checked by xtask/tests/ci_pins.rs). The tests on an emulator are in
+# android-emulator.yml.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "android/**"
+      - "core/**"
+      - "ffi/**"
+      - "contracts/**"
+      - "design/dist/**"
+      - "strings/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "xtask/src/pitest.rs"
+      - ".github/workflows/android.yml"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # As in .devcontainer/Dockerfile (checked by xtask/tests/ci_pins.rs).
+  JDK_VERSION: "21.0.13.1+2"
+  JDK_SHA256: "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"
+  ANDROID_CMDLINE_TOOLS: "15859902"
+  ANDROID_CMDLINE_TOOLS_SHA256: "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
+  ANDROID_PACKAGES: "platforms;android-37.2 build-tools;36.0.0 ndk;28.2.13676358"
+  # The NDK of the packages, in place of the ones the runner names (checked by ci_pins.rs).
+  ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/28.2.13676358
+  ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/28.2.13676358
+  CARGO_NDK: cargo-ndk@4.1.2
+  OSV_SCANNER_VERSION: "2.7.1"
+  OSV_SCANNER_SHA256: "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+
+jobs:
+  android:
+    name: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the JDK
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/jdk.tgz" \
+            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-${JDK_VERSION/+/%2B}/OpenJDK21U-jdk_x64_linux_hotspot_${JDK_VERSION/+/_}.tar.gz"
+          echo "${JDK_SHA256}  $RUNNER_TEMP/jdk.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/jdk"
+          tar -xzf "$RUNNER_TEMP/jdk.tgz" -C "$RUNNER_TEMP/jdk" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/jdk/bin" >> "$GITHUB_PATH"
+
+      # The sdkmanager of the image, into the SDK of the runner, whose licences are accepted.
+      - name: Install the packages of the Android SDK
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+            "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip"
+          echo "${ANDROID_CMDLINE_TOOLS_SHA256}  $RUNNER_TEMP/cmdline-tools.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$RUNNER_TEMP"
+          rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+          mv "$RUNNER_TEMP/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          read -ra packages <<< "$ANDROID_PACKAGES"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
+
+      # Checks the checksum of every Gradle wrapper jar of the repository before any build.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          validate-wrappers: true
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # Built from crates.io with its lockfile, as the Dockerfile installs it.
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: ${{ env.CARGO_NDK }}
+          fallback: cargo-install
+
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Lint, tests, screenshots and debug build
+        run: sh android/gradlew -p android --continue verify
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: android-reports
+          path: |
+            android/*/build/reports/
+            android/app/build/paparazzi/failures/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  audit:
+    name: android audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install OSV-Scanner
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -sSfL -o "$RUNNER_TEMP/bin/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/bin/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/osv-scanner"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: OSV-Scanner audit of android
+        run: osv-scanner scan source --recursive android
+
+  # On main the diff is merged and checked: the mutation runs on PRs only.
+  mutation:
+    name: android mutation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # The whole history, for the merge base of the diff.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the JDK
+        if: github.event_name == 'pull_request'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/jdk.tgz" \
+            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-${JDK_VERSION/+/%2B}/OpenJDK21U-jdk_x64_linux_hotspot_${JDK_VERSION/+/_}.tar.gz"
+          echo "${JDK_SHA256}  $RUNNER_TEMP/jdk.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/jdk"
+          tar -xzf "$RUNNER_TEMP/jdk.tgz" -C "$RUNNER_TEMP/jdk" --strip-components=1
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/jdk/bin" >> "$GITHUB_PATH"
+
+      # Gradle configures the app too, whose plugin reads the SDK.
+      - name: Install the packages of the Android SDK
+        if: github.event_name == 'pull_request'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/cmdline-tools.zip" \
+            "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip"
+          echo "${ANDROID_CMDLINE_TOOLS_SHA256}  $RUNNER_TEMP/cmdline-tools.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$RUNNER_TEMP"
+          rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+          mv "$RUNNER_TEMP/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          read -ra packages <<< "$ANDROID_PACKAGES"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: github.event_name == 'pull_request'
+        with:
+          cache-provider: basic
+          validate-wrappers: true
+
+      - name: Mutation testing of the diff
+        if: github.event_name == 'pull_request'
+        run: cargo xtask pitest
