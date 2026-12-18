@@ -659,9 +659,9 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
     let expected = "PASS mutants (0 mutants tested)\n\
          SKIP gate-mutation: nothing under scripts/ci/**, stryker.config.mjs, package.json, \
          package-lock.json, .github/workflows/gate-mutation.yml changed since 0123abc\n\
-         SKIP design-mutation: nothing under design/**, scripts/ci/npm-audit.mjs, \
-         scripts/ci/npm-audit-allow-design.json, .github/workflows/design.yml changed since \
-         0123abc\n\
+         SKIP design-mutation: nothing under design/**, contracts/bundle.schema.json, \
+         contracts/README.md, scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-design.json, \
+         .github/workflows/design.yml changed since 0123abc\n\
          PASS web-mutation (nothing to mutate)\n\
          verify: 35 passed, 2 skipped, 0 failed\n";
     assert!(stdout.ends_with(expected), "{stdout}");
