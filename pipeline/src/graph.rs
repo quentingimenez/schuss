@@ -537,15 +537,16 @@ mod tests {
 
     #[test]
     fn an_end_at_the_largest_distance_within_the_tolerance_of_a_node_joins_it_and_a_further_not() {
-        // On the equator, `x` is the largest longitude within the tolerance of 0°.
+        // On the equator, `x` is the largest longitude within the tolerance of 0°, among the 64
+        // doubles around 15 m: a search that ends, whatever the distance does.
         let origin = at(0.0, 0.0);
-        let mut x = TOLERANCE / METRES_PER_DEGREE;
-        while !within(metres(origin, at(x, 0.0))) {
-            x = x.next_down();
-        }
-        while within(metres(origin, at(x.next_up(), 0.0))) {
-            x = x.next_up();
-        }
+        let first = (0..32).fold(TOLERANCE / METRES_PER_DEGREE, |x, _| x.next_down());
+        let doubles = std::iter::successors(Some(first), |x| Some(x.next_up())).take(64);
+        let x = doubles
+            .filter(|&x| within(metres(origin, at(x, 0.0))))
+            .last()
+            .unwrap();
+        assert!(!within(metres(origin, at(x.next_up(), 0.0))));
         // Ends at `west`, 0 and `x`: the one at 0 is within the tolerance of the two others.
         let nodes = |west: f64| merge(&[at(west, 0.0), origin, at(x, 0.0)], &[true; 3], &[]).0;
         let one = nodes(-x);
