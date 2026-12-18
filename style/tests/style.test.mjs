@@ -4,7 +4,7 @@
 // difficulty never like an unknown one, anything else neutral, lifts thin and never in the colour
 // of a run, and the whole readable on the background of the map.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { Color, createPropertyExpression, featureFilter, latest, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
@@ -39,10 +39,11 @@ const RED = ['runRed', 'runCasing', 'run_red'];
 const BLACK = ['runBlack', 'runCasingBlack', 'run_black'];
 const DOUBLE_BLACK = ['runBlack', 'runCasingBlack', 'run_double_black'];
 // A known hard difficulty never looks like an unknown one: expert is a double black everywhere,
-// freeride and extreme are black and dashed, each with a pictogram of its own.
+// extreme black and dashed, freeride yellow and dashed, cased in ink as its pictogram is (decision
+// 0019), each with a pictogram of its own.
 const HARD = {
   expert: DOUBLE_BLACK,
-  freeride: ['runBlack', 'runCasingBlack', 'run_freeride'],
+  freeride: ['runFreeride', 'runBlack', 'run_freeride'],
   extreme: ['runBlack', 'runCasingBlack', 'run_extreme'],
 };
 const RATED = {
@@ -65,7 +66,7 @@ const UNRATED = [
   downhill({ convention: null, difficulty: 'easy' }),
   downhill({ convention: 'mars', difficulty: 'easy' }),
 ];
-const RUN_COLOURS = ['runGreen', 'runBlue', 'runRed', 'runBlack'];
+const RUN_COLOURS = ['runGreen', 'runBlue', 'runRed', 'runBlack', 'runFreeride'];
 // The layers that draw the line of a run, one for each run.
 const RUN_LINES = ['runs', 'runs-dashed', 'runs-unrated'];
 const LINES = ['run-casings', ...RUN_LINES, 'lifts'];
@@ -241,39 +242,63 @@ test('a known hard difficulty never looks like an unknown one', () => {
         const at = `${name}, ${convention}, ${difficulty}`;
         assert.notDeepEqual(look(s, run), unknown, at);
         assert.notEqual(line(s, run).id, 'runs-unrated', at);
-        assert.equal(value(line(s, run), 'line-color', run), palette.runBlack, at);
+        assert.equal(value(line(s, run), 'line-color', run), palette[HARD[difficulty][0]], at);
         assert.ok(passes(layer(s, 'runs-difficulty'), run), at);
       }
     }
   }
 });
 
-// The choices of the user, on the sheet of the pictograms (decision 0018): in the dark, the
-// pictogram of a black level stays black, with an inner outline of 2 px in the casing of the black
-// run (#848B94 in design/dist/); in the light, no pictogram has an outline. The drawings come from
-// design/dist: the legend says what each carries.
-test('in the dark palettes, the pictogram of a black level keeps an inner outline of 2 px in its casing', () => {
-  for (const { name, palette, style: s } of STYLES.filter((found) => found.name.endsWith('-dark'))) {
-    const background = layer(s, 'background').paint['background-color'];
-    assert.equal(palette.runCasingBlack, '#848b94', name);
-    assert.ok(contrastRatio(palette.runCasingBlack, background) >= 3, name);
+// The legend says what the drawing of each level in design/dist/pictograms carries, as the user
+// chose it on the sheets (decisions 0018 and 0019): the colour of its level, alone, and an outline
+// in the casing of its run, of the width the legend gives, or none. In the dark, a black level
+// keeps 2 px of the grey casing of the black run; the freeride, yellow, has its outline and its
+// track in ink, its casing, in both schemes.
+const DRAWINGS = '../../design/dist/pictograms/';
+// The shapes of an SVG, each by its attributes, the colours in lower case.
+const shapes = (svg) =>
+  [...svg.matchAll(/<(?:polygon|path|rect|circle)\b([^>]*)>/g)].map(([, attributes]) => Object.fromEntries([...attributes.matchAll(/([a-z-]+)="([^"]*)"/g)].map(([, key, found]) => [key, found.toLowerCase()])));
+
+test('the legend says of each pictogram what its drawing in design/dist carries: its colour and its outline', () => {
+  const outlines = new Set();
+  for (const { name, palette } of STYLES) {
+    const scheme = name.split('-')[1];
     for (const convention of CONVENTIONS) {
-      for (const entry of legend('dark', palette, convention)) {
-        const at = `${name}, ${convention}, ${entry.rating}`;
-        const black = entry.pictogram !== null && entry.colour === palette.runBlack;
-        assert.equal(entry.outline, black ? 2 : 0, at);
-        if (black) assert.equal(entry.casing, palette.runCasingBlack, at);
+      for (const entry of legend(scheme, palette, convention).filter((found) => found.pictogram !== null)) {
+        const at = `${name}, ${convention}, ${entry.pictogram}`;
+        const drawn = shapes(read(`${DRAWINGS}${entry.pictogram}_${scheme}.svg`));
+        assert.ok(drawn.length > 0, at);
+        assert.deepEqual([...new Set(drawn.map((shape) => shape.fill).filter((fill) => fill !== 'none'))], [entry.colour], at);
+        const stroked = drawn.filter((shape) => (shape.stroke ?? 'none') !== 'none');
+        assert.deepEqual([...new Set(stroked.map((shape) => shape.stroke))], entry.outline > 0 ? [entry.casing] : [], at);
+        for (const shape of stroked) assert.equal(Math.round(Number(shape['stroke-width'])), entry.outline, at);
+        outlines.add(`${scheme} ${entry.pictogram} ${entry.outline}`);
       }
     }
   }
+  // The levels with an outline: the black ones in the dark, the freeride in both schemes.
+  assert.deepEqual(
+    [...outlines].filter((found) => !found.endsWith(' 0')).sort(),
+    ['dark run_black 2', 'dark run_double_black 2', 'dark run_extreme 2', 'dark run_freeride 2', 'light run_freeride 2'],
+  );
 });
 
-test('in the light palettes, no pictogram has an outline', () => {
-  const light = STYLES.filter((found) => found.name.endsWith('-light'));
-  assert.equal(light.length, 2);
-  for (const { name, palette } of light) {
-    for (const convention of CONVENTIONS) assert.deepEqual(legend('light', palette, convention).map((entry) => entry.outline), legend('light', palette, convention).map(() => 0), name);
+// The images that the style names, and that the apps add (decision 0016): those of the levels in
+// each scheme, those of the places and of the lifts in one colour, one for each kind of the bundle.
+test('every image the style names has its drawing in design/dist/pictograms, and every drawing there is one', () => {
+  const levels = new Set();
+  for (const { style: s } of STYLES) {
+    for (const convention of CONVENTIONS) {
+      for (const run of DIFFICULTIES.map((difficulty) => downhill({ convention, difficulty })).filter((found) => passes(layer(s, 'runs-difficulty'), found))) {
+        levels.add(value(layer(s, 'runs-difficulty'), 'icon-image', run));
+      }
+    }
   }
+  assert.equal(levels.size, 7);
+  const places = SCHEMA.poi.properties.kind.enum.map((kind) => value(layer(STYLES[0].style, 'poi-labels'), 'icon-image', { kind }));
+  const lifts = SCHEMA.lift.properties.kind.enum.map((kind) => `lift_${kind}`);
+  const named = [...[...levels].flatMap((level) => [`${level}_light.svg`, `${level}_dark.svg`]), ...[...places, ...lifts].map((image) => `${image}.svg`)];
+  assert.deepEqual(readdirSync(new URL(DRAWINGS, import.meta.url)).sort(), named.sort());
 });
 
 // The choice of the user, on 16 December 2026: on the map, the colour of a run gives its
@@ -394,11 +419,11 @@ test('the pictograms tell every difficulty apart without colour: one for each di
         if (pictogram !== null) pictograms.set(pictogram, [...(pictograms.get(pictogram) ?? []), colour]);
       }
     }
-    // A pictogram has one colour, and no two colours share one: green, blue, red, black, and the
-    // double black, freeride and extreme, all black.
+    // A pictogram has one colour, and no two colours share one: green, blue, red, black, the double
+    // black and extreme, black too, and the yellow freeride.
     assert.equal(pictograms.size, 7, name);
     for (const [pictogram, seen] of pictograms) assert.equal(new Set(seen).size, 1, `${name}: ${pictogram}`);
-    assert.equal(new Set([...pictograms.values()].map(([colour]) => colour)).size, 4, name);
+    assert.equal(new Set([...pictograms.values()].map(([colour]) => colour)).size, 5, name);
     assert.equal(layer(s, 'runs').paint['line-dasharray'], undefined, name);
     for (const id of ['runs-dashed', 'runs-unrated']) assert.ok(layer(s, id).paint['line-dasharray'].length >= 2, `${name}: ${id}`);
   }

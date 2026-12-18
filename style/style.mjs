@@ -33,32 +33,33 @@ function fail(message) {
 
 // The rating of each difficulty of OpenStreetMap (piste:difficulty) in each convention of the
 // bundle (decision 0005). A known hard difficulty never looks like an unknown one, which has no
-// rating: expert is a double black everywhere, freeride and extreme black and dashed (decision
-// 0016).
+// rating: expert is a double black everywhere, extreme black and dashed, freeride yellow and
+// dashed (decisions 0016 and 0019).
 const HARD = { expert: 'doubleBlack', freeride: 'freeride', extreme: 'extreme' };
 const CONVENTIONS = {
   europe: { novice: 'green', easy: 'blue', intermediate: 'red', advanced: 'black', ...HARD },
   north_america: { novice: 'green', easy: 'green', intermediate: 'blue', advanced: 'black', ...HARD },
   japan: { novice: 'green', easy: 'green', intermediate: 'red', advanced: 'black', ...HARD },
 };
-// The colour, casing and pictogram of each rating (the levels of contracts/README.md). The
-// pictogram is the drawing of the level in design/dist/pictograms, named without its scheme: a
-// style is one palette, and the app gives it the drawing of its scheme (decision 0018).
+// The width of the outline that the drawing of a level carries, in the casing of its run, by
+// scheme, as on the sheets the user chose (decisions 0018 and 0019): in the dark, a black level
+// reads on 2 px of the casing of the black run, which stands out from the background; the yellow
+// of the freeride never stands alone in the light, and has its outline in ink in both schemes.
+const DARK_OUTLINE = { dark: 2 };
+const INK_OUTLINE = { light: 2, dark: 2 };
+// The colour, casing, pictogram and outline of each rating (the levels of contracts/README.md).
+// The pictogram is the drawing of the level in design/dist/pictograms, named without its scheme: a
+// style is one palette, and the app gives it the drawing of its scheme (decision 0018). The
+// freeride is cased in ink on the map, as its drawing is (design/README.md).
 const RATINGS = {
   green: { colour: 'runGreen', casing: 'runCasing', pictogram: 'run_green' },
   blue: { colour: 'runBlue', casing: 'runCasing', pictogram: 'run_blue' },
   red: { colour: 'runRed', casing: 'runCasing', pictogram: 'run_red' },
-  black: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_black' },
-  doubleBlack: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_double_black' },
-  freeride: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_freeride', dashed: true },
-  extreme: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_extreme', dashed: true },
+  black: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_black', outline: DARK_OUTLINE },
+  doubleBlack: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_double_black', outline: DARK_OUTLINE },
+  freeride: { colour: 'runFreeride', casing: 'runBlack', pictogram: 'run_freeride', outline: INK_OUTLINE, dashed: true },
+  extreme: { colour: 'runBlack', casing: 'runCasingBlack', pictogram: 'run_extreme', outline: DARK_OUTLINE, dashed: true },
 };
-
-// The width of the inner outline that the drawing of a level carries, in the casing of its run.
-// As on the sheet the user chose (decision 0018): in the dark, the black pictogram of a black run
-// reads on 2 px of the casing of the black run, which stands out from the background; in the light,
-// no pictogram has an outline.
-const outlineOf = (scheme, rating) => (scheme === 'dark' && rating.colour === 'runBlack' ? 2 : 0);
 
 // The token of `name` in `palette`.
 const tokenOf = (palette, name, where) => palette[name] ?? fail(`${where}: no token ${name} in design/dist`);
@@ -76,8 +77,8 @@ export function legend(scheme, palette, convention) {
       found.difficulties.push(difficulty);
       continue;
     }
-    const { pictogram, colour, casing, dashed } = RATINGS[rating];
-    entries.push({ rating, difficulties: [difficulty], pictogram, colour: token(colour), casing: token(casing), outline: outlineOf(scheme, RATINGS[rating]), dashed: dashed === true });
+    const { pictogram, colour, casing, outline, dashed } = RATINGS[rating];
+    entries.push({ rating, difficulties: [difficulty], pictogram, colour: token(colour), casing: token(casing), outline: outline?.[scheme] ?? 0, dashed: dashed === true });
   }
   return [...entries, { rating: null, difficulties: [], pictogram: null, colour: token('text2'), casing: token('runCasing'), outline: 0, dashed: true }];
 }
