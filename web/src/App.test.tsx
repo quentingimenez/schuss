@@ -58,6 +58,18 @@ test('without WebGL 2, a message of the contract replaces the map', () => {
   expect(screen.queryByRole('link')).toBeNull();
 });
 
+test('when MapLibre does not load, a message of the contract says so in place of the map', () => {
+  const { map, open } = fakeMap();
+  render(<App openMap={open} />);
+  act(() => {
+    map.report?.('failed');
+  });
+  expect(screen.getByRole('alert').textContent).toBe(CONTRACT['map.failed']);
+  expect(map.container).not.toBeVisible();
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.queryByRole('link')).toBeNull();
+});
+
 test('leaving the shell removes the map, and another way to open it opens it again', () => {
   const [first, second] = [fakeMap(), fakeMap()];
   const { rerender, unmount } = render(<App openMap={first.open} />);
