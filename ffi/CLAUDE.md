@@ -18,11 +18,12 @@ Deux crates exposent l'API du cœur, [`contracts/schuss.udl`](../contracts/schus
   `found`) vaut `undefined` hors de sa variante. Ses déclarations TypeScript sont committées
   dans `wasm/bindings/`.
 
-Avant la vague 1, le cœur ne donne que sa version : `core_version` la renvoie pour de vrai,
-`open_bundle` refuse chaque paquet en `Malformed` (« the core cannot read bundles yet »), et
-un `Resort` ne peut pas exister : son champ est d'un type sans valeur (`match self.never {}`),
-sans panique possible. La tâche ffi de la vague 1 branche les deux sur le cœur, avec une
-conversion `From` par type du cœur.
+Les liaisons appellent le cœur pour de vrai : `core_version`, `open_bundle` et ses erreurs,
+puis le résumé et la connexité d'un `Resort`. Chaque type du cœur passe par une conversion
+`From`, champ par champ, sans trier ni recalculer. Ses tests lisent Pralouvet 1850 et chaque cas
+du corpus du format (`fixtures/minimal/corpus.jsonl`, ses cas en base64 compris) par UniFFI
+(Rust) et par wasm (Rust sur l'hôte, et JavaScript sous Node par `wasm/tests/glue.mjs`).
+L'appel depuis Kotlin et Swift est testé dans les couloirs android et ios.
 
 ## Les règles du couloir
 

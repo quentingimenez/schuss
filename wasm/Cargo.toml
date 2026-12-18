@@ -28,3 +28,6 @@ wasm-bindgen = "=0.2.130"
 wasm-bindgen-test = "=0.3.80"
 # Reads the error as JavaScript sees it.
 js-sys = "=0.3.107"
+# Reads the expected summaries and the corpus of fixtures/ on the host; `float_roundtrip` reads
+# each number as the nearest double, as the core does.
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
