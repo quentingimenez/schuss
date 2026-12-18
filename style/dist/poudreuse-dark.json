@@ -12,28 +12,32 @@
       "data": {
         "type": "FeatureCollection",
         "features": []
-      }
+      },
+      "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>, OpenSkiMap"
     },
     "lifts": {
       "type": "geojson",
       "data": {
         "type": "FeatureCollection",
         "features": []
-      }
+      },
+      "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>, OpenSkiMap"
     },
     "stations": {
       "type": "geojson",
       "data": {
         "type": "FeatureCollection",
         "features": []
-      }
+      },
+      "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>, OpenSkiMap"
     },
     "pois": {
       "type": "geojson",
       "data": {
         "type": "FeatureCollection",
         "features": []
-      }
+      },
+      "attribution": "<a href=\"https://www.openstreetmap.org/copyright\">© OpenStreetMap contributors</a>, OpenSkiMap"
     }
   },
   "layers": [

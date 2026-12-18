@@ -92,9 +92,12 @@ const rated = (pick, otherwise) => [
   otherwise,
 ];
 
-// The features of the resort, which the apps give with setData: empty until then.
+// The features of the resort, which the apps give with setData: empty until then. Each comes
+// from OpenStreetMap through OpenSkiMap, and carries their credit, which MapLibre shows on the map
+// with its link (docs/donnees.md).
 const SOURCES = ['runs', 'lifts', 'stations', 'pois'];
-const empty = () => ({ type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+const ATTRIBUTION = '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, OpenSkiMap';
+const empty = () => ({ type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: ATTRIBUTION });
 // A slot: a hidden layer that marks where the layers of the relief or the basemap will go
 // (map.addLayer(layer, slot)).
 const slot = (id) => ({ id, type: 'background', layout: { visibility: 'none' } });

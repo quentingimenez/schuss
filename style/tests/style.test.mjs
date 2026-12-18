@@ -126,7 +126,8 @@ test('each style is valid for the style spec of MapLibre', () => {
 test('a style draws the features of the resort on its background, with empty slots for the relief and the basemap', () => {
   const empty = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
   for (const { name, palette, style: s } of STYLES) {
-    assert.deepEqual(s.sources, { runs: empty, lifts: empty, stations: empty, pois: empty }, name);
+    const sources = Object.fromEntries(Object.entries(s.sources).map(([source, { attribution, ...rest }]) => [source, rest]));
+    assert.deepEqual(sources, { runs: empty, lifts: empty, stations: empty, pois: empty }, name);
     assert.deepEqual(s.layers.map((l) => l.id), [
       'background',
       'slot-relief',
@@ -494,6 +495,26 @@ test('only the runs of the alpine area are drawn: nordic, touring, sledging, wal
     assert.deepEqual([lacs.kind, lacs.difficulty], ['nordic', 'easy']);
     assert.deepEqual(drawing(s, lacs), [], name);
     assert.equal(runs.filter((run) => drawing(s, run).length > 0).length, 12, name);
+  }
+});
+
+test('every source of the resort credits OpenStreetMap and OpenSkiMap, with a link to their copyright, as docs/donnees.md asks', () => {
+  const rule = read('../../docs/donnees.md').match(/\*\*(©[^*]+)\*\*, avec un lien vers\s+\[[^\]]+\]\((https:[^)]+)\)/) ?? assert.fail('no attribution in docs/donnees.md');
+  const [, credit, copyright] = rule;
+  assert.equal(credit, '© OpenStreetMap contributors, OpenSkiMap');
+  // The credit line of the bundles says the same.
+  assert.equal(BUNDLE.attribution, credit);
+  for (const { name, style: s } of STYLES) {
+    const attributions = Object.entries(s.sources).map(([source, { attribution }]) => [source, attribution]);
+    assert.deepEqual(attributions.map(([source]) => source), ['runs', 'lifts', 'stations', 'pois'], name);
+    for (const [source, attribution] of attributions) {
+      assert.equal(typeof attribution, 'string', `${name} ${source}`);
+      // The text that MapLibre shows, and its one link, to the copyright of OpenStreetMap.
+      assert.equal(attribution.replace(/<[^>]*>/g, ''), credit, `${name} ${source}`);
+      assert.deepEqual([...attribution.matchAll(/<a [^>]*>/g)].map(([tag]) => tag), [`<a href="${copyright}">`], `${name} ${source}`);
+    }
+    // The same line on every source, which MapLibre shows once.
+    assert.equal(new Set(attributions.map(([, attribution]) => attribution)).size, 1, name);
   }
 });
 
