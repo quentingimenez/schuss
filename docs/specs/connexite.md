@@ -21,8 +21,9 @@ pied des pistes.
 
 - Les sommets sont les nœuds du paquet (`nodes`).
 - Seules les pistes de type `downhill` (descente) et `connection` (liaison) y entrent. Les autres
-  types (fond, ski de rando, luge, snowpark, raquettes, aire de jeux) restent sur la carte, hors
-  du graphe : ils ne relient rien et ne comptent pas.
+  types (fond, ski de rando, luge, snowpark, raquettes, aire de jeux) restent dans le paquet, hors
+  du graphe : ils ne relient rien et ne comptent pas. La carte les montre à partir du jalon 4
+  ([cadrage](../cadrage.md#fonctionnalités-par-jalon)).
 - Chaque segment de ces pistes donne un arc de `from` à `to`, dans le sens où on le parcourt.
   Une descente descend ; une liaison peut monter un peu.
 - Chaque remontée donne un arc de `from` (en bas) à `to` (en haut), et aussi de `to` à `from`
