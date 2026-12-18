@@ -202,10 +202,11 @@ fn split(line: &[Pos], mut cuts: Vec<(usize, f64)>) -> Vec<Vec<Pos>> {
 /// Merges the ends into nodes, the closest first. A node is on one of its ends, and each of its
 /// ends is within the tolerance of that one; the two ends of a line of `open` are never one node.
 /// The ends that `graph` marks merge first, among themselves; each of their nodes is then on the
-/// point that most of its ends share among those it may be on. The other ends join a node of the
-/// graph within the tolerance of its position, which they do not move, or merge among themselves:
-/// a line out of the graph changes no node of it. The node of each end, as an index, and the
-/// position of each node at that index. `distance` is [`metres`]: a test counts its calls.
+/// point that most of its ends share among those it may be on. Each of the other ends then joins a
+/// node of the graph within the tolerance of its position, which it does not move; those left merge
+/// among themselves. A line out of the graph thus changes no node of it. The node of each end, as an
+/// index, and the position of each node at that index. `distance` is [`metres`]: a test counts its
+/// calls.
 fn merge(
     ends: &[Pos],
     graph: &[bool],
@@ -240,9 +241,11 @@ fn merge(
         .filter(|&(distance, _, _)| within(distance))
         .collect();
     close.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    let (inside, outside): (Vec<_>, Vec<_>) = close
-        .into_iter()
-        .partition(|&(_, g, h)| of_graph(g) && of_graph(h));
+    // The pairs of two groups of the graph, then those of one, then those of none.
+    let mut phases = [Vec::new(), Vec::new(), Vec::new()];
+    for (_, g, h) in close {
+        phases[usize::from(!of_graph(g)) + usize::from(!of_graph(h))].push((g, h));
+    }
     // The node of each group, the groups of each node, and the groups that each node may be on:
     // those within the tolerance of each of its groups.
     let mut node: Vec<usize> = (0..groups.len()).collect();
@@ -255,8 +258,8 @@ fn merge(
                 .flat_map(|&g| groups[g].iter().map(|&end| ends[end])),
         )
     };
-    for (outside, pairs) in [(false, inside), (true, outside)] {
-        if outside {
+    for (phase, pairs) in phases.into_iter().enumerate() {
+        if phase == 1 {
             // Each node of the graph stays on its position from now on.
             for centres in &mut centres {
                 if let Some(at) = centre(centres) {
@@ -267,9 +270,9 @@ fn merge(
         // The pairs of nodes tried, with how many groups each had. A node only grows: as long as
         // neither has, they cannot merge any more than the first time.
         let mut tried = BTreeSet::new();
-        for (_, g, h) in pairs {
+        for (g, h) in pairs {
             // A node of the graph keeps its position, and never joins another one.
-            let fixed = |n: usize| outside && of_graph(members[n][0]);
+            let fixed = |n: usize| phase > 0 && of_graph(members[n][0]);
             let (mut one, mut two) = (node[g], node[h]);
             if fixed(two) {
                 (one, two) = (two, one);

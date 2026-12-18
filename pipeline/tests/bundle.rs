@@ -607,6 +607,29 @@ fn runs_out_of_the_graph_change_no_node_nor_segment_of_it() {
 }
 
 #[test]
+fn an_end_out_of_the_graph_joins_the_node_of_it_within_15_metres_before_a_closer_end() {
+    // `n` ends 10 m east of the bottom of a lift and `m` 19 m east, 9 m from `n`.
+    let (x, y) = (|m: f64| 6.9 + east(m, 45.3), |m: f64| 45.3 + degrees(m));
+    let chair = feature(
+        json!({"id": "l", "liftType": "chair_lift"}),
+        &[[6.9, 45.3, 1500.0], [6.9, 45.31, 2000.0]],
+    );
+    let nordic = |id: &str, metres: f64, from: f64| {
+        let line = [[x(metres), y(from), 1500.0], [x(metres), 45.3, 1500.0]];
+        feature(json!({"id": id, "uses": ["nordic"]}), &line)
+    };
+    let (bundle, _) = small(
+        &[nordic("n", 10.0, -100.0), nordic("m", 19.0, 100.0)],
+        &[chair],
+    );
+    let bottom = lift(&bundle, "l").0;
+    assert_eq!(end(&bundle, "n"), bottom);
+    assert_ne!(end(&bundle, "m"), bottom);
+    let m = &item(&bundle, "runs", "m")["segments"][0]["line"];
+    assert_eq!(m[1], json!([x(19.0), 45.3, 1500.0]));
+}
+
+#[test]
 fn a_node_is_at_the_position_that_most_of_its_ends_share() {
     // Two runs end on one point of OpenStreetMap, and a lift starts 5 m west of it.
     let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["downhill"]}), line);
