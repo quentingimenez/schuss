@@ -131,6 +131,9 @@ jobs:
 
       # The test reads the mode it expects from its argument, and fails when the system has
       # another one: a mode the emulator did not take fails the run.
+      # The last line ends the crash reporter of the emulator: left running, it can hold the
+      # emulator past its kill until the job times out, with every test passed
+      # (ReactiveCircus/android-emulator-runner#385; API 26 on 2026-12-17).
       - name: Instrumented tests, light then dark
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -145,6 +148,7 @@ jobs:
             sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=light
             adb shell cmd uimode night yes
             sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=dark
+            killall -INT crashpad_handler || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
