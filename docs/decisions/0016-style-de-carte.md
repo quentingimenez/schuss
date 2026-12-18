@@ -51,7 +51,10 @@ demande à l'API 2 du cœur (vague 2), positions `[lon, lat]` sans altitude :
   (le nœud), `name` ;
 - `pois` : un `Point` par lieu, propriétés `id`, `kind`, `name`.
 Une valeur inconnue reste `null`. `style/features.mjs` donne déjà cette forme depuis un paquet,
-pour la page de revue.
+pour la page de revue. Chaque source porte le crédit des données
+([données](../donnees.md#lattribution)) : « © OpenStreetMap contributors, OpenSkiMap », avec un
+lien vers https://www.openstreetmap.org/copyright. MapLibre l'affiche une seule fois sur la
+carte ; l'app n'a rien à ajouter.
 
 **Les couches, de bas en haut.** `background` (le fond de carte, `mapBase`), `slot-relief` et
 `slot-basemap`, `run-casings`, `runs`, `runs-dashed`, `runs-unrated`, `lifts`, `stations`,
@@ -82,8 +85,7 @@ planche ([décision 0018](0018-pictogrammes-de-la-carte.md)) : le freeride est u
 avec une trace en S et un contour d'encre ([décision 0019](0019-jaune-du-freeride.md)),
 l'extrême deux losanges avec un « ! ». En clair, aucun pictogramme n'a de contour ; en sombre,
 le losange noir garde un contour intérieur de 2 px de `runCasingBlack` (#848B94), qui le détache
-du fond. `legend` le dit (`outline`), et un test le garde. En attendant ces dessins, la page de
-revue dessine des formes provisoires.
+du fond. `legend` le dit (`outline`), et un test le garde.
 
 Une difficulté connue ne ressemble jamais à une difficulté inconnue : `expert`, `freeride` et
 `extreme` gardent leur niveau partout, jamais gris ni orange ; leur trait est noir pour
@@ -102,10 +104,14 @@ remontée c'est. Les `run_*` ne sont que dans la couche cachée. Un test le gard
 image d'une couche visible le fait échouer. La
 [décision 0018](0018-pictogrammes-de-la-carte.md) fixe ces règles pour toute la carte.
 
-**Les pistes dessinées.** Celles du domaine alpin : `kind` vaut `downhill`, `connection` ou
-`snow_park`. Les autres (`nordic`, `skitour`, `sled`, `hike`, `playground`) ne sont pas
-dessinées. Toutes ont la même largeur, et une remontée est un trait noir deux fois plus fin
-qu'une piste au plus, à tout zoom.
+**Les pistes dessinées.** Celles du domaine alpin : `kind` vaut `downhill` ou `connection`.
+Les autres (`nordic`, `skitour`, `sled`, `hike`, `playground`) et les snowparks (`snow_park`)
+restent dans le paquet, sans être dessinés : la carte les montre à partir du J4
+([cadrage](../cadrage.md#fonctionnalités-par-jalon), [connexité](../specs/connexite.md)). Un
+snowpark dans la couleur de sa difficulté se lirait comme une piste. Toutes les pistes ont la
+même largeur. Une remontée prend la couleur des remontées, le jeton `lift` (presque noir en
+clair, presque blanc en sombre), et un trait deux fois plus fin qu'une piste au plus, à tout
+zoom.
 
 **Les noms.** Pistes et remontées le long du trait, au milieu (`line-center`), lieux sous leur
 pastille ; texte `label` sur un halo `halo`. Placé le long du trait (`line`), le premier nom
@@ -119,11 +125,13 @@ montre donc que quelques noms. Les tests demandent, dans les quatre palettes, un
 pictogramme (ou son contour) sur le fond.
 
 **La page de revue.** `style/review.html`, générée aussi, montre Pralouvet 1850 dans les quatre
-styles côte à côte, chacun avec sa légende, sur les couleurs de Givre clair (`bg`, `text`). Une
-case montre les pictogrammes sur les cartes, comme l'option. Elle prend MapLibre GL JS 5.24.2
-sur unpkg, épinglé par son empreinte, les glyphes du serveur de démonstration de MapLibre, et
-dessine elle-même des pictogrammes provisoires, d'après `legend`, en attendant ceux de
-`design/dist/pictograms`.
+styles côte à côte, chacun avec sa légende, sur les couleurs de Givre clair (`bg`, `text`). Son
+titre est le nom de la station du paquet. Une case montre les pictogrammes sur les cartes, comme
+l'option. Elle prend MapLibre GL JS 5.24.2 sur unpkg, épinglé par son empreinte, et les glyphes
+du serveur de démonstration de MapLibre. Ses pictogrammes sont les dessins de
+`design/dist/pictograms`, comme dans les apps : ceux du schéma de chaque carte, les lieux dans
+l'encre `poiFg`. Elle n'en dessine aucun elle-même : tant que ce dossier manque, elle n'en montre
+aucun, et la légende garde leur place vide.
 
 ## Pas encore
 
@@ -144,5 +152,5 @@ la source (`cluster`) en serait une autre voie, à décider.
   ([cadrage](../cadrage.md)), qui ont encore toutes le même trait : les pictogrammes des types
   de remontées (`lift_<kind>`) sur la carte, leur placement à choisir sur un rendu montré à
   l'utilisateur ; le réglage de l'option d'accessibilité et son texte, dans les apps.
-- J4 : les autres activités (ski de fond, luge, ski de rando…) ; le cadrage y range aussi les
-  snowparks, que ce style dessine déjà comme des pistes.
+- J4 : les autres activités (ski de fond, luge, ski de rando…) et les snowparks, chacun avec un
+  dessin à lui.
