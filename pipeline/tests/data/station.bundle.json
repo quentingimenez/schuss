@@ -1,0 +1,29 @@
+{
+"format":"schuss.bundle",
+"format_version":1,
+"generated_at":"2026-12-16T00:00:00Z",
+"license":"ODbL-1.0",
+"attribution":"© OpenStreetMap contributors, OpenSkiMap",
+"resort":{"id":"a1","name":"Cerro Blanco","country":"CL","timezone":"America/Santiago","emergency_number":"131","difficulty_convention":"europe","bbox":[-70.262,-33.356,-70.23991708077125,-33.34],"website":null},
+"nodes":[
+{"id":"n-1","lon":-70.262,"lat":-33.356,"ele":2600.0,"name":null},
+{"id":"n-2","lon":-70.26,"lat":-33.355,"ele":2600.0,"name":null},
+{"id":"n-3","lon":-70.252,"lat":-33.346,"ele":3050.0,"name":null},
+{"id":"n-4","lon":-70.2505,"lat":-33.3515,"ele":2830.0,"name":null},
+{"id":"n-5","lon":-70.25,"lat":-33.35,"ele":2800.0,"name":null},
+{"id":"n-6","lon":-70.24723404255319,"lat":-33.34778723404255,"ele":2910.6382978724705,"name":null},
+{"id":"n-7","lon":-70.244,"lat":-33.349,"ele":2900.0,"name":null},
+{"id":"n-8","lon":-70.24253028719743,"lat":-33.34303634463691,"ele":3098.788512103201,"name":null},
+{"id":"n-9","lon":-70.24,"lat":-33.34,"ele":3200.0,"name":null}],
+"runs":[
+{"id":"r1","name":"La Directa","ref":"1","kind":"downhill","difficulty":"intermediate","segments":[{"from":"n-9","to":"n-8","line":[[-70.24,-33.34,3200.0],[-70.24253028719743,-33.34303634463691,3098.788512103201]]},{"from":"n-8","to":"n-6","line":[[-70.24253028719743,-33.34303634463691,3098.788512103201],[-70.245,-33.346,3000.0],[-70.24723404255319,-33.34778723404255,2910.6382978724705]]},{"from":"n-6","to":"n-5","line":[[-70.24723404255319,-33.34778723404255,2910.6382978724705],[-70.25,-33.35,2800.0]]}]},
+{"id":"r2","name":null,"ref":"2","kind":"downhill","difficulty":"easy","segments":[{"from":"n-3","to":"n-6","line":[[-70.252,-33.346,3050.0],[-70.24723404255319,-33.34778723404255,2910.6382978724705]]},{"from":"n-6","to":"n-7","line":[[-70.24723404255319,-33.34778723404255,2910.6382978724705],[-70.244,-33.349,2900.0]]}]},
+{"id":"r3","name":"El Atajo","ref":null,"kind":"downhill","difficulty":"novice","segments":[{"from":"n-9","to":"n-8","line":[[-70.24,-33.34,3200.0],[-70.23991708077125,-33.34001356752792,3194.7557844975036],[-70.2405,-33.3425,3150.0],[-70.24253028719743,-33.34303634463691,3098.788512103201]]}]},
+{"id":"r5","name":"Enlace","ref":null,"kind":"connection","difficulty":null,"segments":[{"from":"n-5","to":"n-4","line":[[-70.25,-33.35,2800.0],[-70.2505,-33.3515,2830.0]]}]}],
+"lifts":[
+{"id":"l1","name":"Telesilla Norte","ref":"A","kind":"chair_lift","from":"n-5","to":"n-9","line":[[-70.25,-33.35,2800.0],[-70.245,-33.345,3010.0],[-70.24,-33.34,3200.0]],"allows_descent":true,"occupancy":4,"duration_s":420.5,"bubble":false,"heated":null,"opening_hours":null},
+{"id":"l2","name":"Arrastre Sur","ref":null,"kind":"t_bar","from":"n-7","to":"n-3","line":[[-70.244,-33.349,2900.0],[-70.248,-33.3485,null],[-70.252,-33.346,3050.0]],"allows_descent":false,"occupancy":null,"duration_s":null,"bubble":null,"heated":null,"opening_hours":null},
+{"id":"l5","name":"Telecabina","ref":"G","kind":"gondola","from":"n-2","to":"n-5","line":[[-70.26,-33.355,2600.0],[-70.25,-33.35,2800.0]],"allows_descent":false,"occupancy":8,"duration_s":null,"bubble":null,"heated":true,"opening_hours":null},
+{"id":"l7","name":"Tren","ref":null,"kind":"other","from":"n-1","to":"n-2","line":[[-70.262,-33.356,2600.0],[-70.26,-33.355,2600.0]],"allows_descent":false,"occupancy":null,"duration_s":90.0,"bubble":null,"heated":null,"opening_hours":null}],
+"pois":[],
+"tiles":null}

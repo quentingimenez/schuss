@@ -1,0 +1,23 @@
+[package]
+name = "schuss-pipeline-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own, with its own Cargo.lock (docs/decisions/0008-fuzz-avant-la-vague-1.md).
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+schuss-pipeline = { path = ".." }
+
+[[bin]]
+name = "geojson"
+path = "fuzz_targets/geojson.rs"
+test = false
+doc = false
+bench = false

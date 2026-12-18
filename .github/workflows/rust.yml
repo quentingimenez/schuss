@@ -96,7 +96,9 @@ jobs:
   mutants:
     name: rust mutants
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A new crate brings hundreds of mutants: the 451 of the pipeline took 25 minutes in Coder and
+    # more than 30 on this runner.
+    timeout-minutes: 60
     # On main the diff is empty: only a PR has lines to mutate, so every step runs on a PR only.
     # No rust-cache: the mutation builds in copies of the tree, which leave target/ out.
     steps:

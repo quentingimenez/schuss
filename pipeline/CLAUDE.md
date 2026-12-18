@@ -12,9 +12,11 @@ possède `pipeline/`, et rien d'autre.
   [`contracts/bundle.schema.json`](../contracts/bundle.schema.json), puis un index des stations
   (J1).
 
-La lecture et l'écriture arrivent avec la vague 1. Aujourd'hui, la bibliothèque donne la version
-du format qu'elle écrit, `FORMAT_VERSION`, et le binaire l'affiche avec
-`schuss-pipeline --version`.
+Aujourd'hui, `bundle` lit les domaines, les pistes et les remontées d'OpenSkiMap, construit le
+graphe d'un domaine et écrit son paquet. Le binaire le fait avec `schuss-pipeline bundle`
+(une ligne de commande fausse affiche son usage), et `schuss-pipeline --version` affiche la version
+du crate et celle du format (`FORMAT_VERSION`). Les lieux d'OpenStreetMap et l'index des stations
+viennent plus tard (J1).
 
 ## Les règles du couloir
 
@@ -34,9 +36,9 @@ du format qu'elle écrit, `FORMAT_VERSION`, et le binaire l'affiche avec
 - **Rien de propre à la France**
   ([décision 0005](../docs/decisions/0005-le-monde-apres-la-v1.md)) : le pays est un
   paramètre, et la convention de difficulté, le fuseau et le numéro d'urgence sont des champs.
-- **Chaque paquet est relu par le cœur** (`schuss_core`) avant d'être écrit, dès que le cœur a
-  `open_bundle` ([contrats](../contracts/README.md#les-règles-entre-champs)). Un paquet que le
-  cœur refuse n'est pas écrit.
+- **Chaque paquet est relu par le cœur** (`schuss_core::open_bundle`) avant d'être écrit
+  ([contrats](../contracts/README.md#les-règles-entre-champs)). Un paquet que le cœur refuse
+  n'est pas écrit.
 - **ODbL** : chaque paquet porte la licence `ODbL-1.0` et l'attribution de
   [`docs/donnees.md`](../docs/donnees.md#lattribution).
 - Une erreur porte une `reason` en anglais, pour les journaux.
