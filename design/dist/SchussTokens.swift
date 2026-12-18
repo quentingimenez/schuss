@@ -29,6 +29,7 @@ public struct SchussPalette: Sendable {
     public let runBlue: Color
     public let runRed: Color
     public let runBlack: Color
+    public let runFreeride: Color
     public let runCasing: Color
     public let runCasingBlack: Color
     public let sosBg: Color
@@ -62,6 +63,7 @@ public struct SchussPalette: Sendable {
         runBlue: Color,
         runRed: Color,
         runBlack: Color,
+        runFreeride: Color,
         runCasing: Color,
         runCasingBlack: Color,
         sosBg: Color,
@@ -94,6 +96,7 @@ public struct SchussPalette: Sendable {
         self.runBlue = runBlue
         self.runRed = runRed
         self.runBlack = runBlack
+        self.runFreeride = runFreeride
         self.runCasing = runCasing
         self.runCasingBlack = runCasingBlack
         self.sosBg = sosBg
@@ -194,6 +197,7 @@ public enum SchussTokens {
         runBlue: Color(red: 0.122, green: 0.357, blue: 0.839, opacity: 1),
         runRed: Color(red: 0.769, green: 0.118, blue: 0.165, opacity: 1),
         runBlack: Color(red: 0.078, green: 0.090, blue: 0.102, opacity: 1),
+        runFreeride: Color(red: 0.961, green: 0.773, blue: 0.094, opacity: 1),
         runCasing: Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1),
         runCasingBlack: Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1),
         sosBg: Color(red: 1.000, green: 0.416, blue: 0.075, opacity: 1),
@@ -228,6 +232,7 @@ public enum SchussTokens {
         runBlue: Color(red: 0.125, green: 0.498, blue: 0.957, opacity: 1),
         runRed: Color(red: 0.910, green: 0.271, blue: 0.278, opacity: 1),
         runBlack: Color(red: 0.039, green: 0.043, blue: 0.051, opacity: 1),
+        runFreeride: Color(red: 1.000, green: 0.824, blue: 0.247, opacity: 1),
         runCasing: Color(red: 0.000, green: 0.000, blue: 0.000, opacity: 1),
         runCasingBlack: Color(red: 0.518, green: 0.545, blue: 0.580, opacity: 1),
         sosBg: Color(red: 1.000, green: 0.478, blue: 0.180, opacity: 1),
@@ -262,6 +267,7 @@ public enum SchussTokens {
         runBlue: Color(red: 0.122, green: 0.357, blue: 0.839, opacity: 1),
         runRed: Color(red: 0.769, green: 0.118, blue: 0.165, opacity: 1),
         runBlack: Color(red: 0.078, green: 0.090, blue: 0.102, opacity: 1),
+        runFreeride: Color(red: 0.961, green: 0.773, blue: 0.094, opacity: 1),
         runCasing: Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1),
         runCasingBlack: Color(red: 1.000, green: 1.000, blue: 1.000, opacity: 1),
         sosBg: Color(red: 1.000, green: 0.416, blue: 0.075, opacity: 1),
@@ -296,6 +302,7 @@ public enum SchussTokens {
         runBlue: Color(red: 0.125, green: 0.498, blue: 0.957, opacity: 1),
         runRed: Color(red: 0.910, green: 0.271, blue: 0.278, opacity: 1),
         runBlack: Color(red: 0.039, green: 0.043, blue: 0.051, opacity: 1),
+        runFreeride: Color(red: 1.000, green: 0.824, blue: 0.247, opacity: 1),
         runCasing: Color(red: 0.000, green: 0.000, blue: 0.000, opacity: 1),
         runCasingBlack: Color(red: 0.518, green: 0.545, blue: 0.580, opacity: 1),
         sosBg: Color(red: 1.000, green: 0.478, blue: 0.180, opacity: 1),

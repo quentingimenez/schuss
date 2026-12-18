@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Schuss : logo et icônes</title>
+<title>Schuss : logo, icônes et pictogrammes</title>
 <!-- A review page, not deployed: open it through the design-board server of .claude/launch.json.
      The marks come from dist/ as the build writes them; the palettes from tokens.json. -->
 <style>
@@ -24,17 +24,23 @@
   .layer img { width: 150%; height: 150%; margin: -25%; }
   .tab { display: inline-flex; gap: 8px; align-items: center; background: #fff; border-radius: 10px 10px 0 0; padding: 8px 14px; }
   figure { margin: 0; display: inline-grid; justify-items: center; gap: 4px; font-size: 12px; }
+  .pictos { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 6px; }
+  .pictos figure { text-align: center; }
+  .pictos .sizes { display: flex; gap: 6px; align-items: center; }
+  .pictos svg { color: var(--text); display: block; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Schuss : logo et icônes</h1>
+  <h1>Schuss : logo, icônes et pictogrammes</h1>
   <p>Ce que le couloir design génère dans <code>dist/</code>, dans les quatre palettes : Givre et Poudreuse, en clair et en sombre.
     Le logo est celui de Poudreuse, le mot en Archivo 800, largeur 75, des titres de Givre. Les icônes d’app prennent les couleurs de Givre, le thème par défaut.
-    À 32 px et moins, le monogramme est le petit : des perles qui se touchent, et un anneau plus épais.</p>
+    À 32 px et moins, le monogramme est le petit : des perles qui se touchent, et un anneau plus épais.
+    Les pictogrammes dessinent l’objet lui-même ; ceux des remontées et des lieux prennent la couleur du texte.</p>
 </header>
 <section><h2>Le logo</h2><div class="grid" id="logo"></div></section>
 <section><h2>Les icônes d’app</h2><div id="icons"></div></section>
+<section><h2>Les pictogrammes, à 24 et 16 px, sur le fond, une carte et le fond de carte</h2><div class="grid" id="pictograms" style="grid-template-columns:repeat(2, 1fr)"></div></section>
 <!-- Every file of dist/ besides the themes: a test checks that this list is complete. -->
 <script type="application/json" id="files">
 ["logo/schuss_givre_light.svg","logo/schuss_givre_dark.svg","logo/schuss_poudreuse_light.svg","logo/schuss_poudreuse_dark.svg","logo/schuss_mono.svg",
@@ -45,7 +51,11 @@
 "icons/android/res/mipmap-mdpi/ic_launcher_foreground.png","icons/android/res/mipmap-mdpi/ic_launcher_monochrome.png","icons/android/res/mipmap-hdpi/ic_launcher_foreground.png","icons/android/res/mipmap-hdpi/ic_launcher_monochrome.png",
 "icons/android/res/mipmap-xhdpi/ic_launcher_foreground.png","icons/android/res/mipmap-xhdpi/ic_launcher_monochrome.png","icons/android/res/mipmap-xxhdpi/ic_launcher_foreground.png","icons/android/res/mipmap-xxhdpi/ic_launcher_monochrome.png",
 "icons/android/res/mipmap-xxxhdpi/ic_launcher_foreground.png","icons/android/res/mipmap-xxxhdpi/ic_launcher_monochrome.png",
-"icons/web/favicon.svg","icons/web/favicon.ico","icons/web/icon-192.png","icons/web/icon-512.png","icons/web/icon-maskable-512.png","icons/web/apple-touch-icon.png","icons/sidestore/source-icon.png"]
+"icons/web/favicon.svg","icons/web/favicon.ico","icons/web/icon-192.png","icons/web/icon-512.png","icons/web/icon-maskable-512.png","icons/web/apple-touch-icon.png","icons/sidestore/source-icon.png",
+"pictograms/lift_cable_car.svg","pictograms/lift_chair_lift.svg","pictograms/lift_drag_lift.svg","pictograms/lift_funicular.svg","pictograms/lift_gondola.svg","pictograms/lift_j_bar.svg","pictograms/lift_magic_carpet.svg","pictograms/lift_mixed_lift.svg","pictograms/lift_other.svg","pictograms/lift_platter.svg",
+"pictograms/lift_rope_tow.svg","pictograms/lift_t_bar.svg","pictograms/place_alpine_hut.svg","pictograms/place_bar.svg","pictograms/place_beginner_area.svg","pictograms/place_bus_stop.svg","pictograms/place_first_aid.svg","pictograms/place_meeting_point.svg","pictograms/place_parking.svg","pictograms/place_peak.svg",
+"pictograms/place_restaurant.svg","pictograms/place_ski_rental.svg","pictograms/place_ski_school.svg","pictograms/place_ticket_office.svg","pictograms/place_toilets.svg","pictograms/place_viewpoint.svg","pictograms/run_green_light.svg","pictograms/run_green_dark.svg","pictograms/run_blue_light.svg","pictograms/run_blue_dark.svg",
+"pictograms/run_red_light.svg","pictograms/run_red_dark.svg","pictograms/run_black_light.svg","pictograms/run_black_dark.svg","pictograms/run_double_black_light.svg","pictograms/run_double_black_dark.svg","pictograms/run_extreme_light.svg","pictograms/run_extreme_dark.svg","pictograms/run_freeride_light.svg","pictograms/run_freeride_dark.svg"]
 </script>
 <script type="module">
 const FILES = JSON.parse(document.getElementById('files').textContent);
@@ -54,8 +64,15 @@ const value = (path) => {
   const found = path.split('.').reduce((group, key) => group[key], tokens.color).$value;
   return found.startsWith('{') ? value(found.slice(7, -1)) : found;
 };
+const NAMES = {
+  lift: { cable_car: 'Téléphérique', chair_lift: 'Télésiège', drag_lift: 'Téléski', funicular: 'Funiculaire', gondola: 'Télécabine', j_bar: 'Archet simple (J)',
+    magic_carpet: 'Tapis', mixed_lift: 'Télémix', other: 'Autre remontée', platter: 'Perche (assiette)', rope_tow: 'Fil-neige', t_bar: 'Archet (T)' },
+  place: { alpine_hut: 'Refuge', bar: 'Bar', beginner_area: 'Espace débutants', bus_stop: 'Arrêt de bus', first_aid: 'Secours', meeting_point: 'Rendez-vous', parking: 'Parking',
+    peak: 'Sommet', restaurant: 'Restaurant', ski_rental: 'Location de skis', ski_school: 'École de ski', ticket_office: 'Caisse', toilets: 'Toilettes', viewpoint: 'Point de vue' },
+  run: { green: 'Vert', blue: 'Bleu', red: 'Rouge', black: 'Noir', double_black: 'Expert', extreme: 'Extrême', freeride: 'Freeride' },
+};
 const PALETTES = [['givre', 'light', 'Givre clair'], ['givre', 'dark', 'Givre sombre'], ['poudreuse', 'light', 'Poudreuse clair'], ['poudreuse', 'dark', 'Poudreuse sombre']];
-const vars = (theme, scheme) => ['bg', 'card', 'text', 'text2', 'accent', 'onAccent']
+const vars = (theme, scheme) => ['bg', 'card', 'text', 'text2', 'accent', 'onAccent', 'mapBase']
   .map((role) => `--${role}:${value(`${theme}.${scheme}.${role}`)}`).join(';');
 const svgs = Object.fromEntries(await Promise.all(FILES.filter((name) => name.endsWith('.svg')).map(async (name) => [name, await (await fetch(`dist/${name}`)).text()])));
 const img = (name, size, round = '22.37%') => `<span class="icon" style="width:${size}px;height:${size}px;border-radius:${round}"><img src="dist/${name}" alt=""></span>`;
@@ -83,6 +100,20 @@ document.getElementById('icons').innerHTML = `
   <div class="row"><span class="tab"><img src="dist/icons/web/favicon.svg" width="16" alt=""> Schuss</span><span class="tab"><img src="dist/icons/web/favicon.ico" width="32" alt=""> favicon.ico</span>
     ${figure(img('icons/web/icon-192.png', 96, '0'), 'PWA 192')}${figure(img('icons/web/icon-maskable-512.png', 96, '50%'), 'masquable')}${figure(img('icons/web/apple-touch-icon.png', 90), 'Safari 180')}</div>
   <h3>Source SideStore (affichée en cercle)</h3><div class="row">${figure(img('icons/sidestore/source-icon.png', 96, '50%'), 'source')}</div>`;
+
+// Each pictogram at 24 and 16 px, with its name: the lifts and places inline, in the colour of the
+// text; the levels in the files of the palette's scheme. On the background, on a card, then on
+// the map base.
+const sized = (svg, size) => svg.replace('width="24" height="24"', `width="${size}" height="${size}"`);
+const pictos = (scheme) => FILES.filter((name) => name.startsWith('pictograms/') && (!name.startsWith('pictograms/run_') || name.endsWith(`_${scheme}.svg`))).map((name) => {
+  const [, kind, key] = name.match(/^pictograms\/(lift|place|run)_(.+?)(?:_light|_dark)?\.svg$/);
+  const body = kind === 'run' ? [24, 16].map((size) => `<img src="dist/${name}" width="${size}" height="${size}" alt="">`).join('') : [24, 16].map((size) => sized(svgs[name], size)).join('');
+  return figure(`<span class="sizes">${body}</span>`, NAMES[kind][key]);
+}).join('');
+document.getElementById('pictograms').innerHTML = PALETTES.map(([theme, scheme, label]) => `<div class="pal" style="${vars(theme, scheme)}"><b>${label}</b>
+  <div class="pictos">${pictos(scheme)}</div>
+  <div class="card pictos">${pictos(scheme)}</div>
+  <div class="card pictos" style="background:var(--mapBase)">${pictos(scheme)}</div></div>`).join('');
 </script>
 </body>
 </html>

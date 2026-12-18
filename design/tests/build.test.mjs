@@ -165,11 +165,14 @@ test('the web theme: Givre by default, Poudreuse by data-theme, dark by the devi
     '}',
     '',
   ]);
-  // Each palette sets all 31 colours: its 21, and the run, rescue and banner colours of its scheme.
+  // Each palette sets all 32 colours: its 21, and the 11 run, rescue and banner colours of its
+  // scheme, the yellow of the freeride level among them.
   const blocks = css.split('{').slice(2).map((block) => block.split('\n').filter((line) => line.includes('--schuss-')));
-  assert.deepEqual(blocks.map((lines) => lines.length), [31, 31, 0, 31, 31, 31, 31]);
+  assert.deepEqual(blocks.map((lines) => lines.length), [32, 32, 0, 32, 32, 32, 32]);
   assert.ok(blocks[1].includes('  --schuss-run-casing-black: #ffffff;'));
   assert.ok(blocks[3].includes('    --schuss-run-casing-black: #848b94;'));
+  assert.ok(blocks[1].includes('  --schuss-run-freeride: #f5c518;'));
+  assert.ok(blocks[3].includes('    --schuss-run-freeride: #ffd23f;'));
   assert.ok(blocks[5].includes('  --schuss-on-accent: #00201c;'));
   assert.ok(blocks[6].includes('  --schuss-sos-text: #000000;'));
 });
@@ -221,13 +224,13 @@ test('every colour of every palette is in SwiftUI and Compose, with its value in
         const lines = text.slice(from, text.indexOf('\n    )\n', from)).split('\n').slice(2);
         const found = lines.map((line) => (field.exec(line) ?? [line, 'not a field']).slice(1));
         const expected = palette(theme, scheme);
-        assert.equal(expected.length, 31);
+        assert.equal(expected.length, 32);
         assert.deepEqual(found, expected.map(([name, hex]) => [name, write(hex)]), `${theme} ${scheme}`);
         values += found.length;
       }
     }
   }
-  assert.equal(values, 2 * 124);
+  assert.equal(values, 2 * 128);
 });
 
 test('each palette of SwiftUI and Compose takes its own colours and those of its scheme', async () => {
@@ -257,7 +260,7 @@ test('each palette of SwiftUI and Compose takes its own colours and those of its
       const [accent, casingBlack] = expected[index];
       assert.ok(palette.includes(`\n${line('accent', accent[platform])}\n`), palette);
       assert.ok(palette.includes(`\n${line('runCasingBlack', casingBlack[platform])}\n`), palette);
-      assert.equal(palette.split('\n').filter((row) => row.startsWith('        ')).length, 31, palette);
+      assert.equal(palette.split('\n').filter((row) => row.startsWith('        ')).length, 32, palette);
     }
   }
   assert.match(swift, /\npublic struct SchussPalette: Sendable \{\n {4}public let bg: Color\n/);
@@ -489,7 +492,7 @@ test('every role scales with a text style of iOS, a larger role with a style as 
 });
 
 test('the colour roles of the contract keep their names (design/README.md)', async () => {
-  const roles = 'bg card text text2 line accent onAccent pill onPill banner2 mapBase mapLo mapHi contour contourIdx label halo clabel lift poiBg poiFg runGreen runBlue runRed runBlack runCasing runCasingBlack sosBg sosText bannerBg bannerText';
+  const roles = 'bg card text text2 line accent onAccent pill onPill banner2 mapBase mapLo mapHi contour contourIdx label halo clabel lift poiBg poiFg runGreen runBlue runRed runBlack runFreeride runCasing runCasingBlack sosBg sosText bannerBg bannerText';
   const swift = BUILT.get('SchussTokens.swift');
   const fields = swift.slice(swift.indexOf('public struct SchussPalette'), swift.indexOf('public init(')).match(/public let \w+/g);
   assert.deepEqual(fields.map((field) => field.slice(11)), roles.split(' '));
