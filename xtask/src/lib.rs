@@ -9,6 +9,8 @@
 //!   `cargo xtask fuzz --seconds <n>`: runs each fuzz target on the nightly (see [`fuzz`]).
 //! - `cargo xtask bindings [--offline]`: generates the bindings of the ffi lane and compares them
 //!   with the committed ones (see [`bindings`]).
+//! - `cargo xtask pitest [--offline]`: Pitest on the changed lines of the pure Kotlin of android/,
+//!   the command line of the CI job that mutates them (see [`pitest`]).
 //!
 //! Exit codes: the number of failed stages, [`USAGE_EXIT`] for a usage error.
 
@@ -16,6 +18,7 @@ pub mod bindings;
 pub mod fuzz;
 pub mod no_std;
 pub mod path_filter;
+pub mod pitest;
 pub mod purity;
 pub mod verify;
 pub mod workflow;
@@ -29,7 +32,8 @@ pub const USAGE: &str = "usage: cargo xtask verify [--offline] [--mutants]\n    
                           cargo xtask no-std [--offline]\n       \
                           cargo xtask fuzz-check [--offline]\n       \
                           cargo xtask fuzz --seconds <n>\n       \
-                          cargo xtask bindings [--offline]";
+                          cargo xtask bindings [--offline]\n       \
+                          cargo xtask pitest [--offline]";
 
 /// A task of the command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -61,6 +65,11 @@ pub enum Task {
         /// Keep cargo off the network.
         offline: bool,
     },
+    /// `pitest`, the mutation of the changed lines of the pure Kotlin of android/.
+    Pitest {
+        /// Keep Gradle off the network.
+        offline: bool,
+    },
 }
 
 /// Parses the arguments that follow the program name.
@@ -84,11 +93,14 @@ pub fn parse(args: &[String]) -> Result<Task, String> {
     let mut options = verify::Options::default();
     for flag in flags {
         match (task.as_str(), flag.as_str()) {
-            ("verify" | "mutants" | "no-std" | "fuzz-check" | "bindings", "--offline") => {
+            (
+                "verify" | "mutants" | "no-std" | "fuzz-check" | "bindings" | "pitest",
+                "--offline",
+            ) => {
                 options.offline = true;
             }
             ("verify", "--mutants") => options.mutants = true,
-            ("verify" | "mutants" | "no-std" | "fuzz-check" | "bindings", other) => {
+            ("verify" | "mutants" | "no-std" | "fuzz-check" | "bindings" | "pitest", other) => {
                 return Err(format!("unknown flag for {task}: {other}"));
             }
             _ => return Err(format!("unknown task: {task}")),
@@ -108,6 +120,9 @@ pub fn parse(args: &[String]) -> Result<Task, String> {
         "bindings" => Ok(Task::Bindings {
             offline: options.offline,
         }),
+        "pitest" => Ok(Task::Pitest {
+            offline: options.offline,
+        }),
         _ => Err(format!("unknown task: {task}")),
     }
 }
@@ -122,6 +137,7 @@ pub fn run(args: &[String]) -> u8 {
         Ok(Task::FuzzCheck { offline }) => fuzz::run_check(offline),
         Ok(Task::Fuzz { seconds }) => fuzz::run_fuzz(seconds),
         Ok(Task::Bindings { offline }) => bindings::run(offline),
+        Ok(Task::Pitest { offline }) => pitest::run(offline),
         Err(message) => {
             eprintln!("xtask: {message}\n{USAGE}");
             USAGE_EXIT
@@ -237,6 +253,20 @@ mod tests {
         let (cargo_xtask, task) = stage.command.split_at(2);
         assert_eq!(cargo_xtask, ["cargo", "xtask"], "{:?}", stage.command);
         assert_eq!(parse(&args(task)), bindings(false));
+    }
+
+    #[test]
+    fn pitest_mutates_the_changed_kotlin_alone_and_is_the_ci_command() {
+        let pitest = |offline| Ok(Task::Pitest { offline });
+        assert_eq!(parse(&args(&["pitest"])), pitest(false));
+        assert_eq!(parse(&args(&["pitest", "--offline"])), pitest(true));
+        assert_eq!(
+            parse(&args(&["pitest", "--mutants"])),
+            Err("unknown flag for pitest: --mutants".to_owned())
+        );
+        let (cargo_xtask, task) = crate::pitest::CI.split_at(2);
+        assert_eq!(cargo_xtask, ["cargo", "xtask"], "{:?}", crate::pitest::CI);
+        assert_eq!(parse(&args(task)), pitest(false));
     }
 
     #[test]

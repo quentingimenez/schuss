@@ -7,17 +7,12 @@
 //! fields. `BundleError` is a class too, thrown by `openBundle`: `variant` says which error it is,
 //! and the field of each variant (`reason`, `found`) is `undefined` in the others.
 //!
-//! Today the core gives its version only. Until it reads bundles (the core's task of wave 1),
-//! `openBundle` throws `Malformed` for every bundle, and a [`Resort`] cannot exist: its field is
-//! of a type without values. The ffi task of wave 1 wires both to the core.
+//! Each type converts from its counterpart of the core with `From`.
 //!
 //! On wasm32 a panic aborts the WebAssembly instance, which the web app must then throw away. The
-//! core never panics on any input: its fuzz target on `open_bundle` checks that from wave 1.
+//! core never panics on any input: its fuzz target on `open_bundle` checks that.
 
 use wasm_bindgen::prelude::wasm_bindgen;
-
-/// What `openBundle` says of every bundle until the core reads them.
-const NOT_YET: &str = "the core cannot read bundles yet";
 
 /// The version of the core library (its `Cargo.toml`).
 #[wasm_bindgen(js_name = coreVersion)]
@@ -26,8 +21,7 @@ pub fn core_version() -> String {
     schuss_core::core_version().to_owned()
 }
 
-/// Reads a resort bundle from the bytes of its JSON file. Until the core reads bundles, throws
-/// `Malformed` for every one.
+/// Reads a resort bundle from the bytes of its JSON file, as the core does.
 ///
 /// @throws {BundleError} Why the bundle could not be read.
 ///
@@ -40,8 +34,8 @@ pub fn core_version() -> String {
 )]
 #[wasm_bindgen(js_name = openBundle)]
 pub fn open_bundle(data: &[u8]) -> Result<Resort, BundleError> {
-    let _ = data;
-    Err(BundleError::malformed(NOT_YET.to_owned()))
+    let core = schuss_core::open_bundle(data)?;
+    Ok(Resort { core })
 }
 
 pub use enums::{BundleErrorVariant, DifficultyConvention};
@@ -78,6 +72,17 @@ mod enums {
         NorthAmerica = "NorthAmerica",
         /// The convention of Japan.
         Japan = "Japan",
+    }
+}
+
+impl From<schuss_core::DifficultyConvention> for DifficultyConvention {
+    fn from(convention: schuss_core::DifficultyConvention) -> Self {
+        use schuss_core::DifficultyConvention as Core;
+        match convention {
+            Core::Europe => Self::Europe,
+            Core::NorthAmerica => Self::NorthAmerica,
+            Core::Japan => Self::Japan,
+        }
     }
 }
 
@@ -118,6 +123,17 @@ impl BundleError {
             variant: BundleErrorVariant::Inconsistent,
             reason: Some(reason),
             found: None,
+        }
+    }
+}
+
+impl From<schuss_core::BundleError> for BundleError {
+    fn from(error: schuss_core::BundleError) -> Self {
+        use schuss_core::BundleError as Core;
+        match error {
+            Core::Malformed { reason } => Self::malformed(reason),
+            Core::UnsupportedVersion { found } => Self::unsupported_version(found),
+            Core::Inconsistent { reason } => Self::inconsistent(reason),
         }
     }
 }
@@ -164,6 +180,17 @@ pub struct BoundingBox {
     pub north: f64,
 }
 
+impl From<schuss_core::BoundingBox> for BoundingBox {
+    fn from(bbox: schuss_core::BoundingBox) -> Self {
+        Self {
+            west: bbox.west,
+            south: bbox.south,
+            east: bbox.east,
+            north: bbox.north,
+        }
+    }
+}
+
 /// The resort as the bundle describes it, with what the apps need before showing its map.
 #[wasm_bindgen(getter_with_clone)]
 #[derive(Debug, Clone, PartialEq)]
@@ -206,6 +233,25 @@ pub struct ResortSummary {
     pub pois: u32,
 }
 
+impl From<schuss_core::ResortSummary> for ResortSummary {
+    fn from(summary: schuss_core::ResortSummary) -> Self {
+        Self {
+            id: summary.id,
+            name: summary.name,
+            country: summary.country,
+            timezone: summary.timezone,
+            emergency_number: summary.emergency_number,
+            difficulty_convention: summary.difficulty_convention.into(),
+            bbox: summary.bbox.into(),
+            website: summary.website,
+            attribution: summary.attribution,
+            runs: summary.runs,
+            lifts: summary.lifts,
+            pois: summary.pois,
+        }
+    }
+}
+
 /// Which runs and lifts a skier can take and come back from (`docs/specs/connexite.md`).
 #[wasm_bindgen(getter_with_clone)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,27 +279,38 @@ pub struct Connectivity {
     pub unconnected_lifts: Vec<String>,
 }
 
-/// A bundle the core has read and checked. None exists until the core reads bundles.
-#[wasm_bindgen]
-pub struct Resort {
-    /// The core's resort, from wave 1; a type without values until then.
-    never: Never,
+impl From<schuss_core::Connectivity> for Connectivity {
+    fn from(connectivity: schuss_core::Connectivity) -> Self {
+        Self {
+            runs: connectivity.runs,
+            connected_runs: connectivity.connected_runs,
+            lifts: connectivity.lifts,
+            connected_lifts: connectivity.connected_lifts,
+            areas: connectivity.areas,
+            unconnected_runs: connectivity.unconnected_runs,
+            unconnected_lifts: connectivity.unconnected_lifts,
+        }
+    }
 }
 
-/// A type without values: no [`Resort`] can be built, and its methods cannot be reached.
-enum Never {}
+/// A bundle the core has read and checked.
+#[wasm_bindgen]
+pub struct Resort {
+    /// The core's resort.
+    core: schuss_core::Resort,
+}
 
 #[wasm_bindgen]
 impl Resort {
     /// The summary of the resort.
     #[must_use]
     pub fn summary(&self) -> ResortSummary {
-        match self.never {}
+        self.core.summary().into()
     }
 
     /// The connectivity of the resort.
     #[must_use]
     pub fn connectivity(&self) -> Connectivity {
-        match self.never {}
+        self.core.connectivity().into()
     }
 }

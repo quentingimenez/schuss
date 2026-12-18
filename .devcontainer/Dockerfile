@@ -32,6 +32,48 @@ RUN cargo install --locked \
         wasm-bindgen-cli@0.2.130 \
     && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
 
+# The android lane: the JDK, the packages of the Android SDK that android/gradle/libs.versions.toml
+# names, and OSV-Scanner, with the versions and checksums of .github/workflows/android.yml (checked
+# by xtask/tests/ci_pins.rs). The SDK stays read-only: a package that Gradle lacks fails the build
+# instead of downloading. Gradle comes from the wrapper of android/, into the Gradle home of the
+# workspace user. Accepting the licences of the SDK packages here is a step of their install.
+ARG JDK_VERSION=21.0.13.1+2
+ARG JDK_SHA256=bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e
+# cmdline-tools 22.0, the last whose sdkmanager installs alone: from 23.0 it hands over to the
+# Android CLI, which it downloads into the home at run time and which reports metrics.
+ARG ANDROID_CMDLINE_TOOLS=15859902
+ARG ANDROID_CMDLINE_TOOLS_SHA256=4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583
+ARG ANDROID_PACKAGES="platforms;android-37.2 build-tools;36.0.0 ndk;28.2.13676358"
+ARG OSV_SCANNER_VERSION=2.7.1
+ARG OSV_SCANNER_SHA256=fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+ENV JAVA_HOME=/opt/jdk ANDROID_HOME=/opt/android-sdk
+ENV PATH="/opt/jdk/bin:${PATH}"
+RUN curl -sSfL -o /tmp/jdk.tgz \
+        "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-$(echo "$JDK_VERSION" | sed 's/+/%2B/')/OpenJDK21U-jdk_x64_linux_hotspot_$(echo "$JDK_VERSION" | tr + _).tar.gz" \
+    && echo "${JDK_SHA256}  /tmp/jdk.tgz" | sha256sum -c - \
+    && mkdir -p "$JAVA_HOME" \
+    && tar -xzf /tmp/jdk.tgz -C "$JAVA_HOME" --strip-components=1 \
+    && rm /tmp/jdk.tgz \
+    && curl -sSfL -o /tmp/cmdline-tools.zip \
+        "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS}_latest.zip" \
+    && echo "${ANDROID_CMDLINE_TOOLS_SHA256}  /tmp/cmdline-tools.zip" | sha256sum -c - \
+    && mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools" \
+    && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
+    && rm /tmp/cmdline-tools.zip \
+    && yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install $ANDROID_PACKAGES > /dev/null \
+    && chmod -R a+rX "$JAVA_HOME" "$ANDROID_HOME" \
+    && curl -sSfL -o /usr/local/bin/osv-scanner \
+        "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64" \
+    && echo "${OSV_SCANNER_SHA256}  /usr/local/bin/osv-scanner" | sha256sum -c - \
+    && chmod 755 /usr/local/bin/osv-scanner
+# The NDK of the packages, for a build of the core run by hand (checked by xtask/tests/ci_pins.rs).
+ENV ANDROID_NDK_HOME=/opt/android-sdk/ndk/28.2.13676358 \
+    ANDROID_NDK_ROOT=/opt/android-sdk/ndk/28.2.13676358
+# Builds the .so of the app for each ABI, as .github/workflows/android.yml installs it.
+RUN cargo install --locked cargo-ndk@4.1.2 \
+    && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
+
 # actionlint and shellcheck: same versions and checksums as .github/workflows/repo.yml
 ARG ACTIONLINT_VERSION=1.7.12
 ARG ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
