@@ -353,6 +353,32 @@ fn runs_that_cross_between_their_positions_are_cut_where_they_cross() {
 }
 
 #[test]
+fn a_run_out_of_the_graph_is_cut_where_it_crosses_a_run_of_it_which_is_not() {
+    // The same crossing. The order of the ids is the one in which the two runs are compared.
+    for uses in ["downhill", "connection"] {
+        for (of_graph, out) in [("a", "b"), ("b", "a")] {
+            let run = |id: &str, uses: &str, line: &[[f64; 3]]| {
+                feature(json!({"id": id, "uses": [uses]}), line)
+            };
+            let runs = [
+                run(of_graph, uses, &[[0.0, 0.0, 120.0], [0.002, 0.002, 100.0]]),
+                run(
+                    out,
+                    "nordic",
+                    &[[0.0005, 0.0025, 120.0], [0.0025, 0.0005, 100.0]],
+                ),
+            ];
+            let (bundle, _) = small(&runs, &[]);
+            let cut = [
+                segments(&bundle, of_graph).len(),
+                segments(&bundle, out).len(),
+            ];
+            assert_eq!(cut, [1, 2], "{uses} {of_graph}");
+        }
+    }
+}
+
+#[test]
 fn runs_that_cross_on_a_shared_position_are_cut_there_once() {
     let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["downhill"]}), line);
     let a = run(
@@ -604,6 +630,35 @@ fn runs_out_of_the_graph_change_no_node_nor_segment_of_it() {
         (d, item(bundle, "lifts", "l")["line"].clone())
     };
     assert_eq!(lines(&with), lines(&without));
+}
+
+#[test]
+fn a_run_out_of_the_graph_that_ends_on_a_point_of_it_does_not_move_its_node() {
+    // Two lifts start on one point and a descent ends 12 m east of it: their node is on the
+    // point of the lifts. A nordic run ends on the very point of the descent, as on one point of
+    // OpenStreetMap, whatever the order of their ids.
+    let (x, y) = (|m: f64| 6.9 + east(m, 45.3), |m: f64| 45.3 + degrees(m));
+    let lifts = [("l1", 0.0), ("l2", 300.0)].map(|(id, top)| {
+        let line = [[6.9, 45.3, 1500.0], [x(top), y(1000.0), 2000.0]];
+        feature(json!({"id": id, "liftType": "chair_lift"}), &line)
+    });
+    let run = |id: &str, uses: &str, from: [f64; 2]| {
+        let line = [[x(from[0]), y(from[1]), 1600.0], [x(12.0), 45.3, 1500.0]];
+        feature(json!({"id": id, "uses": [uses]}), &line)
+    };
+    let descent = run("d", "downhill", [12.0, -100.0]);
+    let lines = |runs: &[Value]| {
+        let (bundle, _) = small(runs, &lifts);
+        let lines = ["l1", "l2"].map(|id| item(&bundle, "lifts", id)["line"].clone());
+        let descent = item(&bundle, "runs", "d")["segments"][0]["line"].clone();
+        assert_eq!(descent[1], json!([6.9, 45.3, 1500.0]));
+        (segments(&bundle, "d").len(), descent, lines)
+    };
+    let without = lines(std::slice::from_ref(&descent));
+    for nordic in ["a", "z"] {
+        let nordic = run(nordic, "nordic", [112.0, 0.0]);
+        assert_eq!(lines(&[descent.clone(), nordic]), without);
+    }
 }
 
 #[test]
