@@ -194,9 +194,12 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
     - l'émulateur sur la version la plus ancienne prise en charge et une récente ;
     - le contrôle par empreinte du wrapper Gradle et de toutes les dépendances ;
     - OSV-Scanner (épinglé par SHA-256) sur le lockfile ;
-  - iOS, sur macOS, seulement si `ios/`, `ffi/`, `core/` ou les contrats changent :
-    - build, XCTest, captures, Muter ;
-    - l'`.ipa` en artefact ;
+  - iOS (`ios.yml`), seulement si `ios/`, `ffi/`, `core/`, les contrats ou les fixtures
+    changent ([décision 0014](decisions/0014-couloir-ios.md)) :
+    - sous Linux, le format et les tests de `ios/SchussKit`, que `verify` rejoue ;
+    - sur macOS : build, XCTest, XCUITest et son audit d'accessibilité, captures en clair et en
+      sombre, et sur une PR, Muter ;
+    - l'`.ipa` non signé et les captures en artefacts ;
   - contrats : schémas valides, fixtures dorées intactes, fichiers générés à jour ;
   - design (`design.yml`) : le test de contraste, `design/dist/` à jour, l'audit npm de son
     lockfile, et sur une PR, Stryker ;

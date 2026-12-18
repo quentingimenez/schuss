@@ -1,4 +1,4 @@
-import { test as base, expect } from '@playwright/test';
+import { type ConsoleMessage, test as base, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 import type { Appearance } from '../src/lib/theme';
@@ -46,12 +46,19 @@ export function rgb(hex: string): string {
 
 // Every test fails on an error of the page or of its console, and on a request that leaves the
 // preview of the app, from the page or from its service worker: the tests never reach the network.
-export const test = base.extend<{ errors: string[] }>({
+// A test that makes the requests of `lost` fail on purpose (`test.use({ lost })`) expects what the
+// browser says of those requests, and only of them: any other error stays fatal.
+export const test = base.extend<{ errors: string[]; lost: RegExp | null }>({
+  lost: [null, { option: true }],
   errors: [
-    async ({ page, context, baseURL }, use) => {
+    async ({ page, context, baseURL, lost }, use) => {
       const errors: string[] = [];
+      const expected = (message: ConsoleMessage) =>
+        lost !== null &&
+        message.text().startsWith('Failed to load resource') &&
+        lost.test(message.location().url);
       page.on('console', (message) => {
-        if (message.type() === 'error') errors.push(message.text());
+        if (message.type() === 'error' && !expected(message)) errors.push(message.text());
       });
       page.on('pageerror', (error) => errors.push(error.message));
       await context.route('**/*', async (route) => {
