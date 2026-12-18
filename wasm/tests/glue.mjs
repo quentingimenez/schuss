@@ -61,6 +61,40 @@ test("the summary of Pralouvet 1850 is its expected summary, with the names of t
   }
 });
 
+/** The connectivity of `bytes`, checked to be a `Connectivity` whose lists are arrays. */
+function connectivityOf(bytes) {
+  const connectivity = glue.openBundle(bytes).connectivity();
+  assert.ok(connectivity instanceof glue.Connectivity);
+  for (const list of ["unconnectedRuns", "unconnectedLifts"]) {
+    assert.ok(Array.isArray(connectivity[list]), list);
+  }
+  return connectivity;
+}
+
+test("the connectivity of Pralouvet 1850 is its expected one, with the names of the API", () => {
+  const connectivity = connectivityOf(fixture("pralouvet-1850/bundle.json"));
+  const expected = JSON.parse(fixture("pralouvet-1850/expected/connectivity.json"));
+  assert.equal(Object.keys(expected).length, 7);
+  for (const [name, value] of Object.entries(expected)) {
+    assert.deepEqual(connectivity[camel(name)], value, name);
+  }
+});
+
+test("an empty resort of the corpus connects nothing and has no area", () => {
+  const { text } = fixture("minimal/corpus.jsonl")
+    .toString("utf8")
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line))
+    .find((testCase) => testCase.name === "an empty resort");
+  const connectivity = connectivityOf(Buffer.from(text, "utf8"));
+  for (const name of ["runs", "connectedRuns", "lifts", "connectedLifts", "areas"]) {
+    assert.equal(connectivity[name], 0, name);
+  }
+  assert.deepEqual(connectivity.unconnectedRuns, []);
+  assert.deepEqual(connectivity.unconnectedLifts, []);
+});
+
 test("each case of the corpus is read, or throws a BundleError with its variant and field", () => {
   const variants = new Set();
   for (const line of fixture("minimal/corpus.jsonl").toString("utf8").split("\n")) {
