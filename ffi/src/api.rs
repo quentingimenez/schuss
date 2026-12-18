@@ -182,6 +182,20 @@ pub struct Connectivity {
     pub unconnected_lifts: Vec<String>,
 }
 
+impl From<schuss_core::Connectivity> for Connectivity {
+    fn from(connectivity: schuss_core::Connectivity) -> Self {
+        Self {
+            runs: connectivity.runs,
+            connected_runs: connectivity.connected_runs,
+            lifts: connectivity.lifts,
+            connected_lifts: connectivity.connected_lifts,
+            areas: connectivity.areas,
+            unconnected_runs: connectivity.unconnected_runs,
+            unconnected_lifts: connectivity.unconnected_lifts,
+        }
+    }
+}
+
 /// A bundle the core has read and checked.
 pub struct Resort {
     /// The core's resort.
@@ -196,13 +210,8 @@ impl Resort {
     }
 
     /// The connectivity of the resort.
-    ///
-    /// # Panics
-    ///
-    /// Always, until the core computes the connectivity (its task of wave 1). UniFFI gives the
-    /// panic to Swift and Kotlin as an error.
     #[must_use]
     pub fn connectivity(&self) -> Connectivity {
-        unimplemented!("the core does not compute the connectivity yet")
+        self.core.connectivity().into()
     }
 }

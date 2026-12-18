@@ -3,8 +3,7 @@
 //! `build.rs` generates the scaffolding of the UDL, which this crate includes: the C functions
 //! that the Kotlin and Swift bindings of `ffi/bindings/` call. The types of the UDL are defined
 //! here, apart from the core, which never depends on UniFFI; each one converts from its
-//! counterpart of the core with `From`. Until the core computes the connectivity,
-//! [`Resort::connectivity`] panics.
+//! counterpart of the core with `From`.
 //!
 //! UniFFI catches a panic at the boundary and turns it into an error of the bindings, which needs
 //! `panic = "unwind"`, the default. The core never panics on any input: its fuzz target on

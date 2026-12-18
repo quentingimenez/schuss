@@ -104,10 +104,6 @@ export class Resort {
     [Symbol.dispose](): void;
     /**
      * The connectivity of the resort.
-     *
-     * # Panics
-     *
-     * Always, until the core computes the connectivity (its task of wave 1).
      */
     connectivity(): Connectivity;
     /**

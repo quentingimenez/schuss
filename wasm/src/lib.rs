@@ -7,8 +7,7 @@
 //! fields. `BundleError` is a class too, thrown by `openBundle`: `variant` says which error it is,
 //! and the field of each variant (`reason`, `found`) is `undefined` in the others.
 //!
-//! Each type converts from its counterpart of the core with `From`. Until the core computes the
-//! connectivity, [`Resort::connectivity`] panics.
+//! Each type converts from its counterpart of the core with `From`.
 //!
 //! On wasm32 a panic aborts the WebAssembly instance, which the web app must then throw away. The
 //! core never panics on any input: its fuzz target on `open_bundle` checks that.
@@ -280,6 +279,20 @@ pub struct Connectivity {
     pub unconnected_lifts: Vec<String>,
 }
 
+impl From<schuss_core::Connectivity> for Connectivity {
+    fn from(connectivity: schuss_core::Connectivity) -> Self {
+        Self {
+            runs: connectivity.runs,
+            connected_runs: connectivity.connected_runs,
+            lifts: connectivity.lifts,
+            connected_lifts: connectivity.connected_lifts,
+            areas: connectivity.areas,
+            unconnected_runs: connectivity.unconnected_runs,
+            unconnected_lifts: connectivity.unconnected_lifts,
+        }
+    }
+}
+
 /// A bundle the core has read and checked.
 #[wasm_bindgen]
 pub struct Resort {
@@ -296,12 +309,8 @@ impl Resort {
     }
 
     /// The connectivity of the resort.
-    ///
-    /// # Panics
-    ///
-    /// Always, until the core computes the connectivity (its task of wave 1).
     #[must_use]
     pub fn connectivity(&self) -> Connectivity {
-        unimplemented!("the core does not compute the connectivity yet")
+        self.core.connectivity().into()
     }
 }
