@@ -731,9 +731,9 @@ fn verify_mutants_runs_pitest_alone_when_the_change_touches_a_path_of_android_ym
         "PASS mutants (0 mutants tested)\n\
          SKIP gate-mutation: nothing under scripts/ci/**, stryker.config.mjs, package.json, \
          package-lock.json, .github/workflows/gate-mutation.yml changed since 0123abc\n\
-         SKIP design-mutation: nothing under design/**, scripts/ci/npm-audit.mjs, \
-         scripts/ci/npm-audit-allow-design.json, .github/workflows/design.yml changed since \
-         0123abc\n\
+         SKIP design-mutation: nothing under design/**, contracts/bundle.schema.json, \
+         contracts/README.md, scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-design.json, \
+         .github/workflows/design.yml changed since 0123abc\n\
          SKIP web-mutation: nothing under web/**, design/dist/**, strings/**, \
          scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-web.json, .github/workflows/web.yml \
          changed since 0123abc\n\
