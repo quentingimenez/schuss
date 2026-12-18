@@ -307,14 +307,18 @@ test('the logo is the dotted S of Poudreuse, with Schuss in Archivo beside it, i
   assert.ok(top > 20 && top <= 24.3 && bottom >= 75.7 && bottom < 78, `${top} ${bottom}`);
   const ratio = (end - start) / (bottom - top);
   assert.ok(ratio > 3.5 && ratio < 4.3, `${ratio}`);
-  // The frame leaves as much room right of the word as left of the monogram, its dots included:
-  // within a pixel at this scale, and the quarter of a unit to which the build measures.
+  // The frame leaves as much room right of the word as left of the monogram, its dots included,
+  // to the pixel at 4 px a unit, the quarter of a unit to which the build measures it: there, as
+  // many columns lie between the edge and the first touched by any ink on the left, as between
+  // the last one and the edge on the right.
+  const fine = await rasterize(svg, Math.round(width * 4));
   let [first, last] = [Infinity, -Infinity];
-  drawn.forEach((on, index) => {
-    if (on) [first, last] = [Math.min(first, index % columns), Math.max(last, index % columns)];
-  });
-  const [left, right] = [first / scale, width - (last + 1) / scale];
-  assert.ok(left > 20 && Math.abs(left - right) <= 1 / scale + 0.25, `${left} ${right}`);
+  for (let index = 0; index < fine.width * fine.height; index += 1) {
+    if (fine.data[index * 4 + 3] > 0) [first, last] = [Math.min(first, index % fine.width), Math.max(last, index % fine.width)];
+  }
+  assert.equal(fine.width, width * 4);
+  assert.ok(first / 4 > 20, `${first}`);
+  assert.equal(fine.width - 1 - last, first);
 });
 
 test('the word is drawn in Archivo at weight 800 and width 75: its outlines as well as its advances', async () => {
