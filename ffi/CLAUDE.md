@@ -21,9 +21,9 @@ Deux crates exposent l'API du cœur, [`contracts/schuss.udl`](../contracts/schus
 Les liaisons appellent le cœur pour de vrai : `core_version`, `open_bundle` et ses erreurs,
 puis le résumé et la connexité d'un `Resort`. Chaque type du cœur passe par une conversion
 `From`, champ par champ, sans trier ni recalculer. Ses tests lisent Pralouvet 1850 et chaque cas
-du corpus de `contracts/` par UniFFI (Rust) et par wasm (Rust sur l'hôte, et JavaScript sous
-Node par `wasm/tests/glue.mjs`). L'appel depuis Kotlin et Swift est testé dans les couloirs
-android et ios.
+du corpus du format (`fixtures/minimal/corpus.jsonl`, ses cas en base64 compris) par UniFFI
+(Rust) et par wasm (Rust sur l'hôte, et JavaScript sous Node par `wasm/tests/glue.mjs`).
+L'appel depuis Kotlin et Swift est testé dans les couloirs android et ios.
 
 ## Les règles du couloir
 
