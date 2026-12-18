@@ -11,10 +11,14 @@ build`). Chaque palette, Givre ou Poudreuse, en clair ou en sombre, a les mêmes
 - l'accent et ce qui s'écrit dessus : `accent`, `onAccent`, `pill`, `onPill`, `banner2` ;
 - la carte : `mapBase`, `mapLo`, `mapHi`, `contour`, `contourIdx`, `label`, `halo`, `clabel`,
   `lift`, `poiBg`, `poiFg` ;
-- les pistes (`runGreen`, `runBlue`, `runRed`, `runBlack`), le jaune du niveau freeride
-  (`runFreeride`, [décision 0019](../docs/decisions/0019-jaune-du-freeride.md)), leur liseré
-  (`runCasing`, et `runCasingBlack` autour d'une noire), les secours (`sosBg`, `sosText`) et le
-  bandeau (`bannerBg`, `bannerText`).
+- les pistes (`runGreen`, `runBlue`, `runRed`, `runBlack`), leur liseré (`runCasing`, et
+  `runCasingBlack` autour d'une noire), les secours (`sosBg`, `sosText`) et le bandeau
+  (`bannerBg`, `bannerText`) ;
+- le jaune du niveau freeride (`runFreeride`,
+  [décision 0019](../docs/decisions/0019-jaune-du-freeride.md)), qui a sa règle. En clair, il est
+  toujours cerné de son contour d'encre (`runBlack`), jamais peint seul sur un fond : sur le fond,
+  les cartes, la carte et son relief, il ne contraste que de 1,01 à 1,63. En sombre, il se pose
+  seul, et le test le mesure sur chacun de ces fonds.
 
 Sur le web, `schuss-theme.css` pose ces rôles en variables `--schuss-*` (`--schuss-on-accent`…).
 Givre par défaut ; `data-theme="poudreuse"` sur la racine choisit Poudreuse. Le sombre suit
@@ -22,8 +26,24 @@ Givre par défaut ; `data-theme="poudreuse"` sur la racine choisit Poudreuse. Le
 reçoivent une palette par thème et par mode (`SchussTokens.givreLight`…). Un changement de
 `dist/` est un changement de contrat ([décision 0010](../docs/decisions/0010-couloir-design.md)).
 
-Le test de contraste ([`checks.json`](checks.json)) mesure chaque paire de la planche dans les
-quatre palettes, et l'écart entre l'accent et chaque piste en daltonisme simulé.
+Le test de contraste ([`checks.json`](checks.json), mesuré par [`gate.mjs`](gate.mjs)) passe
+dans les quatre palettes :
+- le contraste de chaque paire de la planche, à son niveau WCAG ;
+- les pictogrammes de niveau sur le fond et les cartes, à 3:1 (WCAG 1.4.11) : le vert, le bleu
+  et le rouge ; le noir en clair, qui sert aussi de contour au jaune ; en sombre, le liseré gris
+  `runCasingBlack` autour du noir, et le jaune seul, sur la carte et son relief aussi ;
+- l'écart ΔE00 d'au moins 20 entre l'accent et chaque couleur de piste, en vision normale et
+  dans trois daltonismes simulés ;
+- la garde du SOS : l'orange reste à 15 au moins de chaque couleur de niveau, et en sombre du
+  liseré gris des noirs, en vision normale seulement (décision 0019) ;
+- une seule exception, nommée dans `checks.json` : l'accent de Poudreuse face au jaune du
+  freeride, en tritanopie seulement, tenu à 15 au lieu de 20 (décision 0019).
+
+La porte borne elle-même les exceptions. Elle refuse une exception sans raison ni décision, pour
+une paire qui n'est pas un écart, dans un thème ou une vision que sa paire ne mesure pas, avec un
+plancher qui n'est pas un nombre au-dessus de 0 et sous celui qu'elle abaisse, ou qui ne couvre,
+dans l'un de ses thèmes et l'une de ses visions, aucune mesure sous ce plancher (périmée, morte
+ou trop large). Elle refuse aussi deux paires de même nom.
 
 Les mêmes fichiers donnent les constantes de mise en page, les mêmes sur chaque plateforme :
 - les polices `font` : Archivo pour le texte ; pour les chiffres, Schuss Mono, la police de la
