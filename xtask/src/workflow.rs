@@ -41,6 +41,9 @@ pub struct Job {
     pub runs_on: Option<String>,
     /// The names that its `env:` sets.
     pub env: Vec<String>,
+    /// The leaves of `strategy:`, in order, each with its path from `strategy`:
+    /// `strategy.matrix.include[0].api-level` and its text. Empty without a strategy.
+    pub strategy: Vec<(String, String)>,
     /// Its steps, in order.
     pub steps: Vec<Step>,
 }
@@ -62,6 +65,8 @@ pub struct Step {
     pub env: Vec<String>,
     /// `if:`.
     pub condition: Option<String>,
+    /// `timeout-minutes:`.
+    pub timeout: Option<String>,
 }
 
 /// Parses a workflow.
@@ -129,13 +134,44 @@ fn read_job(id: String, job: &Yaml) -> Result<Job, String> {
     let runs_on = get(job, "runs-on")
         .map(|label| scalar(label, &format!("{place}: runs-on")))
         .transpose()?;
+    let mut strategy = Vec::new();
+    if let Some(value) = get(job, "strategy") {
+        leaves(value, &place, "strategy", &mut strategy)?;
+    }
     Ok(Job {
         keys: keys(job, &place)?,
         runs_on,
         env: env(job, &place)?,
+        strategy,
         steps,
         id,
     })
+}
+
+/// Pushes onto `found` each scalar under `value`, with its path from `path`: `.key` for a value
+/// of a mapping, `[index]` for an item of a list. A null or a key that is not a string is an
+/// error, which names the place of the job `place`.
+fn leaves(
+    value: &Yaml,
+    place: &str,
+    path: &str,
+    found: &mut Vec<(String, String)>,
+) -> Result<(), String> {
+    match value {
+        Yaml::Hash(map) => {
+            for (key, item) in map {
+                let key = scalar(key, &format!("a key of {place}: {path}"))?;
+                leaves(item, place, &format!("{path}.{key}"), found)?;
+            }
+        }
+        Yaml::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                leaves(item, place, &format!("{path}[{index}]"), found)?;
+            }
+        }
+        _ => found.push((path.to_owned(), scalar(value, &format!("{place}: {path}"))?)),
+    }
+    Ok(())
 }
 
 fn read_step(step: &Yaml, place: &str) -> Result<Step, String> {
@@ -161,6 +197,7 @@ fn read_step(step: &Yaml, place: &str) -> Result<Step, String> {
         with,
         env: env(step, place)?,
         condition: text("if")?,
+        timeout: text("timeout-minutes")?,
     })
 }
 
@@ -286,6 +323,7 @@ jobs:
                         keys: strings(&["name", "runs-on", "env", "steps"]),
                         runs_on: Some("ubuntu-24.04".to_owned()),
                         env: strings(&["JOB_LEVEL"]),
+                        strategy: Vec::new(),
                         steps: vec![
                             step(|s| {
                                 s.keys = strings(&["uses", "with"]);
@@ -317,10 +355,78 @@ jobs:
                         keys: strings(&["if", "steps"]),
                         runs_on: None,
                         env: Vec::new(),
+                        strategy: Vec::new(),
                         steps: vec![run("flow style"), run("quoted key")],
                     },
                 ],
             })
+        );
+    }
+
+    #[test]
+    fn read_keeps_the_strategy_of_a_job_and_the_timeout_of_a_step() {
+        let text = "\
+jobs:
+  a:
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [\"26\", 37.0]
+        include:
+          - api-level: \"26\"
+            snapshot: -no-snapshot-load -no-snapshot-save
+          - {api-level: \"37.0\", snapshot: -no-snapshot-save}
+    steps:
+      - uses: x
+        timeout-minutes: 15
+      - run: y
+  b:
+    strategy: ${{ fromJSON(needs.a.outputs.matrix) }}
+    steps: []
+  c:
+    strategy: {}
+    steps: []
+";
+        let pairs = |list: &[(&str, &str)]| {
+            list.iter()
+                .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
+                .collect::<Vec<_>>()
+        };
+        let read = read(text).map(|workflow| {
+            workflow
+                .jobs
+                .into_iter()
+                .map(|job| {
+                    let timeouts: Vec<_> = job.steps.into_iter().map(|s| s.timeout).collect();
+                    (job.strategy, timeouts)
+                })
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(
+            read,
+            Ok(vec![
+                (
+                    pairs(&[
+                        ("strategy.fail-fast", "false"),
+                        ("strategy.matrix.api-level[0]", "26"),
+                        ("strategy.matrix.api-level[1]", "37.0"),
+                        ("strategy.matrix.include[0].api-level", "26"),
+                        (
+                            "strategy.matrix.include[0].snapshot",
+                            "-no-snapshot-load -no-snapshot-save"
+                        ),
+                        ("strategy.matrix.include[1].api-level", "37.0"),
+                        ("strategy.matrix.include[1].snapshot", "-no-snapshot-save"),
+                    ]),
+                    vec![Some("15".to_owned()), None],
+                ),
+                // A matrix computed at run time is a scalar: its text, at the path of strategy.
+                (
+                    pairs(&[("strategy", "${{ fromJSON(needs.a.outputs.matrix) }}")]),
+                    Vec::new(),
+                ),
+                (Vec::new(), Vec::new()),
+            ])
         );
     }
 
@@ -353,6 +459,18 @@ jobs:
             (
                 "jobs:\n  a:\n    runs-on: [macos-26, x]\n",
                 "job a: runs-on is not a string",
+            ),
+            (
+                "jobs:\n  a:\n    strategy:\n      matrix:\n        include:\n          - os:\n",
+                "job a: strategy.matrix.include[0].os is not a string",
+            ),
+            (
+                "jobs:\n  a:\n    strategy:\n      ~: b\n",
+                "a key of job a: strategy is not a string",
+            ),
+            (
+                "jobs:\n  a:\n    steps:\n      - run: x\n        timeout-minutes: [1]\n",
+                "job a, step 1: timeout-minutes is not a string",
             ),
             (
                 "env: ${{ fromJSON('{}') }}\n",

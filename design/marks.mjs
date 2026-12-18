@@ -1,9 +1,10 @@
 // The marks of the identity, from tokens.json, for dist/: the logo (with its wordmark, alone, and
-// in one colour) and the app icons of iOS, Android, the web and the SideStore source.
+// in one colour), the app icons of iOS, Android, the web and the SideStore source, and the
+// pictograms (the lifts and places drawn in pictograms/, the levels of the runs).
 // Decision 0001: the logo of Poudreuse, and Archivo for the titles. The icons take the colours of
-// Givre, the default theme. SVG goes through resvg (WebAssembly) and PNG through fast-png (pure
-// JavaScript): the same bytes on every machine.
-import { readFileSync } from 'node:fs';
+// Givre, the default theme. Decision 0018: the pictograms draw the object itself. SVG goes through
+// resvg (WebAssembly) and PNG through fast-png (pure JavaScript): the same bytes on every machine.
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 import { SCHEMES, THEMES } from './build.mjs';
@@ -16,6 +17,7 @@ const require = createRequire(import.meta.url);
 const TOKENS = JSON.parse(readFileSync(new URL('tokens.json', import.meta.url), 'utf8'));
 // The theme of the app icons.
 const ICON_THEME = 'givre';
+const PICTOGRAMS = new URL('pictograms/', import.meta.url);
 
 let tools;
 // The renderer, the PNG codec and the font reader, loaded once and only to make a mark: the
@@ -256,6 +258,47 @@ function icons() {
   ];
 }
 
+// A diamond centred on (x, y), its corners `h` from its centre.
+const diamond = (x, y, h) => `<polygon points="${[[x, y - h], [x + h, y], [x, y + h], [x - h, y]].map((point) => point.map(n).join(',')).join(' ')}"`;
+
+// The levels of the runs in a box of 24, as the board of 17 December 2026 draws them, the board the
+// user chose them on (tests/board/): each a shape that reads without its colour
+// (design/directions.html, pictoShape, s = 22 for the triangle and the diamond). In dark, each
+// black shape, the bang of the extreme too, takes the casing of the map as a stroke of 2.06 on
+// its edge. The freeride is yellow, with an outline and the track of a skier in the black.
+const LEVELS = {
+  green: ({ green }) => `<circle cx="12" cy="12" r="9.24" fill="${green}"/>\n`,
+  blue: ({ blue }) => `<rect x="3.86" y="3.86" width="16.28" height="16.28" rx="1.76" fill="${blue}"/>\n`,
+  red: ({ red }) => `<polygon points="12,2.54 21.68,19.7 2.32,19.7" fill="${red}"/>\n`,
+  black: (paint) => blacks(paint, diamond(12, 12, 10.34)),
+  double_black: (paint) => blacks(paint, diamond(6.6, 12, 5.4), diamond(17.4, 12, 5.4)),
+  extreme: (paint) =>
+    blacks(paint, diamond(5.2, 12, 4.6), diamond(18.8, 12, 4.6), '<rect x="10.8" y="4.6" width="2.4" height="9.6" rx="1.2"', '<circle cx="12" cy="18.2" r="1.5"'),
+  freeride: ({ freeride, black }) =>
+    `${diamond(12, 12, 9.6)} fill="${freeride}" stroke="${black}" stroke-width="2" stroke-linejoin="round"/>\n` +
+    `<path d="M13.6 6.4c-2.4.6-3.6 2-2 3.4 1.6 1.4 3.4 2 1.6 4.3-.7.9-1.8 1.6-3 2.2" fill="none" stroke="${black}" stroke-width="2" stroke-linecap="round"/>\n`,
+};
+// Shapes in the black: alone in light; in dark, with the casing as their stroke.
+function blacks({ black, casing }, ...shapes) {
+  const paint = casing === undefined ? `fill="${black}"` : `fill="${black}" stroke="${casing}" stroke-width="2.06" stroke-linejoin="round"`;
+  return shapes.map((shape) => `${shape} ${paint}/>\n`).join('');
+}
+
+// The pictograms: those drawn in pictograms/, as they are and in name order whatever order the
+// file system lists them in, then each level in light and dark.
+export function pictograms(names = readdirSync(PICTOGRAMS)) {
+  const drawn = [...names].sort().map((name) => [`pictograms/${name}`, () => readFileSync(new URL(name, PICTOGRAMS))]);
+  const levels = Object.entries(LEVELS).flatMap(([level, draw]) =>
+    SCHEMES.map((scheme) => {
+      const colour = (name) => resolve(TOKENS, `{color.run.${scheme}.${name}}`);
+      const paint = Object.fromEntries(['green', 'blue', 'red', 'black', 'freeride'].map((name) => [name, colour(name)]));
+      if (scheme === 'dark') paint.casing = colour('casingBlack');
+      return [`pictograms/run_${level}_${scheme}.svg`, () => svg(24, 24, draw(paint))];
+    }),
+  );
+  return [...drawn, ...levels];
+}
+
 // The PNGs of dist/, path → what each is drawn from: its SVG, its side and whether it is opaque.
 export const pictures = () => new Map(icons().filter(([, make]) => typeof make !== 'function'));
 
@@ -264,7 +307,7 @@ let made;
 // drawn at its side. The names come without making anything: checking a dist/ that is missing
 // draws nothing.
 export function marks() {
-  made ??= [...logos(), ...icons()].map(([name, make]) => [name, once(typeof make === 'function' ? make : () => png(make.svg, make.side, make.opaque))]);
+  made ??= [...logos(), ...icons(), ...pictograms()].map(([name, make]) => [name, once(typeof make === 'function' ? make : () => png(make.svg, make.side, make.opaque))]);
   return made;
 }
 

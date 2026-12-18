@@ -189,11 +189,16 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
     l'audit npm de son lockfile, et sur une PR, Stryker sur le diff
     ([décision 0011](decisions/0011-couloir-web.md)) ; Bombadil, en avertissement, à la
     vague 1 ;
-  - Android : `./gradlew verify`, puis :
-    - Pitest sur `android/core`, avec tuer ou justifier ;
-    - l'émulateur sur la version la plus ancienne prise en charge et une récente ;
+  - android (`android.yml`, `android-emulator.yml`) : la tâche `verify` de Gradle (ktlint,
+    Android Lint, tests JVM, captures de Paparazzi, build debug et ses ABI, tests instrumentés
+    compilés, contrôle des versions corrigées des outils du build), puis
+    ([décision 0013](decisions/0013-couloir-android.md)) :
+    - OSV-Scanner (épinglé par SHA-256) sur les lockfiles ;
+    - sur une PR, Pitest sur les lignes changées d'`android/core` et d'`android/strings`, à tuer
+      ou justifier ;
+    - l'émulateur sur l'API la plus ancienne prise en charge (26) et celle que vise l'app (37),
+      en clair et en sombre, avec l'Accessibility Test Framework ;
     - le contrôle par empreinte du wrapper Gradle et de toutes les dépendances ;
-    - OSV-Scanner (épinglé par SHA-256) sur le lockfile ;
   - iOS (`ios.yml`), seulement si `ios/`, `ffi/`, `core/`, les contrats ou les fixtures
     changent ([décision 0014](decisions/0014-couloir-ios.md)) :
     - sous Linux, le format et les tests de `ios/SchussKit`, que `verify` rejoue ;

@@ -9,9 +9,11 @@ essais techniques du jalon 0. Ce document est le brief ; il deviendra le guide d
 - **Plein soleil sur la neige** : contrastes au moins WCAG AA partout, et AAA pour les noms sur
   la carte et les chiffres clés. Textes grands.
 - **Gants** : des zones tactiles d'au moins 56 pt sur les commandes du suivi et de l'écran SOS.
-- **Couleurs de difficulté réservées** : vert, bleu, rouge et noir (norme française) ne servent
-  qu'aux pistes. La couleur d'accent de la marque ne doit jamais s'y confondre, y compris pour
-  une personne daltonienne.
+- **Couleurs de difficulté réservées** : vert, bleu, rouge et noir (norme française), et le
+  jaune du freeride, ne servent qu'aux pistes. La couleur d'accent de la marque ne doit jamais
+  s'y confondre, y compris pour une personne daltonienne. Une seule exception, mesurée : l'accent
+  de Poudreuse face au jaune du freeride en tritanopie, avec un plancher de 15 au lieu de 20
+  ([décision 0019](decisions/0019-jaune-du-freeride.md)).
 - **Daltonisme** : la difficulté se lit aussi sans la couleur (pictogramme ou motif en plus).
   Sur la carte, la couleur porte la difficulté : ses pictogrammes sont dans la légende, la fiche
   piste et les listes, et une option d'accessibilité, désactivée par défaut, les montre aussi sur
