@@ -1,6 +1,6 @@
 //! `Resort.summary()` as the web gets it, from Rust on the host, field by field: the reference
 //! station gives `fixtures/pralouvet-1850/expected/summary.json`, and the minimal bundle what its
-//! file says. `node.rs` and `glue.mjs` read the same through JavaScript.
+//! file says. `glue.mjs` reads the summary of the reference station through JavaScript.
 
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(

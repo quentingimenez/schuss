@@ -1,5 +1,6 @@
 //! The API of contracts/schuss.udl as Swift and Kotlin call it: the version of the core, and the
-//! text of each error for the logs. `summary.rs` and `errors.rs` read bundles.
+//! text of each error for the logs. `summary.rs`, `connectivity.rs` and `errors.rs` read
+//! bundles.
 
 #![allow(
     clippy::unwrap_used,

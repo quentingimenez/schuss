@@ -1,6 +1,7 @@
 //! The API of contracts/schuss.udl as the web calls it, from Rust on the host: the version of the
-//! core, and what each variant of `BundleError` gives to JavaScript. `summary.rs` and `errors.rs`
-//! read bundles; `node.rs` reads the same through JavaScript.
+//! core, and what each variant of `BundleError` gives to JavaScript. `node.rs` reads the same
+//! through JavaScript. `summary.rs`, `connectivity.rs` and `errors.rs` read bundles, as
+//! `glue.mjs` does through JavaScript.
 
 #![cfg(not(target_arch = "wasm32"))]
 #![allow(
