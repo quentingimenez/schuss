@@ -12,6 +12,9 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "design/**"
+      # The tests of the pictograms read the difficulties of the bundle and their levels.
+      - "contracts/bundle.schema.json"
+      - "contracts/README.md"
       - "scripts/ci/npm-audit.mjs"
       - "scripts/ci/npm-audit-allow-design.json"
       - ".github/workflows/design.yml"
@@ -29,7 +32,9 @@ jobs:
   design:
     name: design
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The mutation of design/ alone takes about 32 minutes on this runner since the marks: 1135
+    # mutants, each a run of the whole suite.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

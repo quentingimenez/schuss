@@ -15,9 +15,13 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
   lisent : `schuss-theme.css` (Givre par défaut, Poudreuse par `data-theme="poudreuse"`, le
   sombre par `prefers-color-scheme`, forcé par `data-scheme="light"` ou `"dark"` sur la racine),
   `SchussTokens.swift` et `SchussTokens.kt` (paquet `io.github.quentingimenez.schuss.design`).
-- `checks.json` : les paires du test de contraste, par référence aux jetons, et l'écart minimal
-  entre l'accent et chaque piste. `gate.mjs` les mesure avec `color.mjs` (WCAG 2, CIELAB,
-  CIEDE2000, Machado 2009) : le test « the decided palettes pass the gate » les fait passer.
+- `checks.json` : les paires du test de contraste, par référence aux jetons : le contraste WCAG
+  des textes, des pistes et des pictogrammes sur leurs fonds, et l'écart ΔE00 de chaque paire de
+  couleurs à garder distinctes (l'accent face à chaque piste, l'orange du SOS face aux pistes…),
+  en vision normale et pour trois daltonismes, avec ses exceptions mesurées
+  ([décision 0019](../docs/decisions/0019-jaune-du-freeride.md)). `gate.mjs` les mesure avec
+  `color.mjs` (WCAG 2, CIELAB, CIEDE2000, Machado 2009) et refuse une exception sans raison,
+  périmée ou trop large : le test « the decided palettes pass the gate » les fait passer.
 - Les planches (`directions.html`, `chiffres.html`) restent des documents : le code ne les
   importe jamais.
 
