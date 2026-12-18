@@ -1,5 +1,5 @@
 {
-  "$description": "The pairs of the contrast gate (gate.mjs), from the checker of design/directions.html. Each pair is checked in each palette, a theme in a scheme: $theme and $scheme stand for them in a reference, and `schemes` keeps a pair to some schemes.",
+  "$description": "The pairs of the contrast gate (gate.mjs), from the checker of design/directions.html, and the accent of the dark app icon on its black (marks.mjs); the light icon is the accent text on the accent. Each pair is checked in each palette, a theme in a scheme: $theme and $scheme stand for them in a reference, and `schemes` keeps a pair to some schemes.",
   "themes": ["givre", "poudreuse"],
   "schemes": ["light", "dark"],
   "levels": { "AA": 4.5, "AAA": 7, "graphic": 3 },
@@ -39,7 +39,8 @@
     { "pair": "black run / lit relief", "fg": "{color.run.$scheme.black}", "bg": "{color.$theme.$scheme.mapHi}", "level": "graphic", "schemes": ["light"] },
     { "pair": "black run casing / map base", "fg": "{color.run.$scheme.casingBlack}", "bg": "{color.$theme.$scheme.mapBase}", "level": "AA", "schemes": ["dark"] },
     { "pair": "black run casing / lit relief", "fg": "{color.run.$scheme.casingBlack}", "bg": "{color.$theme.$scheme.mapHi}", "level": "graphic", "schemes": ["dark"] },
-    { "pair": "black run / its casing", "fg": "{color.run.$scheme.black}", "bg": "{color.run.$scheme.casingBlack}", "level": "AA", "schemes": ["dark"] }
+    { "pair": "black run / its casing", "fg": "{color.run.$scheme.black}", "bg": "{color.run.$scheme.casingBlack}", "level": "AA", "schemes": ["dark"] },
+    { "pair": "dark app icon: accent / black", "fg": "{color.$theme.$scheme.accent}", "bg": "{color.$theme.$scheme.bg}", "level": "graphic", "schemes": ["dark"] }
   ],
   "deltaE": {
     "min": 20,
