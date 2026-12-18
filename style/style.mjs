@@ -13,13 +13,15 @@ const RULES = {
 };
 
 // The palettes of schuss-theme.css by name, each token in camelCase. As in the cascade, what :root
-// sets (the fonts) reaches every palette that does not set it again.
+// sets (the fonts) reaches every palette that does not set it again. A font is a stack, its family
+// first in quotes: the style asks for that family.
 export function palettes(css) {
   const rules = {};
   for (const [, selector, body] of css.matchAll(/^(:root\S*) \{\n([^}]*)\}/gm)) {
     const name = RULES[selector] ?? fail(`schuss-theme.css: no palette has the rule ${selector}`);
-    for (const [, key, value] of body.matchAll(/--schuss-([a-z0-9-]+): "?([^";]+)"?;/g)) {
-      rules[name] = { ...rules[name], [key.replace(/-([a-z0-9])/g, (_, letter) => letter.toUpperCase())]: value };
+    for (const [, key, value] of body.matchAll(/--schuss-([a-z0-9-]+): ([^;]+);/g)) {
+      const first = value.startsWith('"') ? value.slice(1, value.indexOf('"', 1)) : value;
+      rules[name] = { ...rules[name], [key.replace(/-([a-z0-9])/g, (_, letter) => letter.toUpperCase())]: first };
     }
   }
   return Object.fromEntries(Object.values(RULES).map((name) => [name, { ...rules['givre-light'], ...rules[name] }]));
