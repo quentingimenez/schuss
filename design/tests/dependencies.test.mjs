@@ -34,7 +34,7 @@ test('package.json declares every package that the JavaScript of the lane import
   const packages = specifiers
     .filter((specifier) => !/^(\.|\/|node:)/.test(specifier))
     .map((specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/'));
-  assert.deepEqual([...new Set(packages)], ['style-dictionary']);
+  assert.deepEqual([...new Set(packages)].sort(), ['@resvg/resvg-wasm', 'fast-png', 'fontkit', 'style-dictionary', 'wawoff2']);
   for (const name of packages) assert.ok(DECLARED.includes(name), `${name} is imported but not in package.json`);
 });
 
