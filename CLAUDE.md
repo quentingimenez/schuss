@@ -11,20 +11,36 @@ l'utilisateur dans la demande en cours l'emporte.
 
 ## État du projet
 
-**Jalon 0, vague 0 en cours.** En place : `ci-gate`, commitlint, `cargo xtask verify` (Rust,
+**Jalon 0, vague 1 en cours.** En place : `ci-gate`, commitlint, `cargo xtask verify` (Rust,
 scripts du dépôt, workflows, audit npm, design, web, SchussKit, android, `--mutants`), la CI
 Rust, l'étape et la nightly du fuzz (`fuzz-check`, `nightly.yml`), le devcontainer, et les
 contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
 l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
-([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Les couloirs core
-([`core/CLAUDE.md`](core/CLAUDE.md)), pipeline ([`pipeline/CLAUDE.md`](pipeline/CLAUDE.md)),
-ffi ([`ffi/CLAUDE.md`](ffi/CLAUDE.md), avec `ffi.yml`), design
-([`design/CLAUDE.md`](design/CLAUDE.md), avec `design.yml` : jetons, `design/dist/` et test de
-contraste), web ([`web/CLAUDE.md`](web/CLAUDE.md), avec `web.yml` : la coquille de l'app,
-Vitest, Playwright et axe), ios ([`ios/CLAUDE.md`](ios/CLAUDE.md), avec `ios.yml` : SchussKit
-sous Linux, l'app et Muter sur macOS) et android ([`android/CLAUDE.md`](android/CLAUDE.md), avec
-`android.yml` et `android-emulator.yml` : la coquille de l'app, Gradle, Paparazzi, Pitest et
-l'émulateur en CI) sont ouverts. Pas encore : la carte de l'app.
+([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Tous les couloirs sont
+ouverts : core ([`core/CLAUDE.md`](core/CLAUDE.md)), pipeline
+([`pipeline/CLAUDE.md`](pipeline/CLAUDE.md)), ffi ([`ffi/CLAUDE.md`](ffi/CLAUDE.md), avec
+`ffi.yml`), design ([`design/CLAUDE.md`](design/CLAUDE.md), avec `design.yml` : jetons,
+`design/dist/` et test de contraste, et `style.yml` : le style de la carte), web
+([`web/CLAUDE.md`](web/CLAUDE.md), avec `web.yml`), ios ([`ios/CLAUDE.md`](ios/CLAUDE.md), avec
+`ios.yml` : SchussKit sous Linux, l'app et Muter sur macOS) et android
+([`android/CLAUDE.md`](android/CLAUDE.md), avec `android.yml` et `android-emulator.yml`).
+
+Vague 1, mergé :
+- le cœur lit un paquet et mesure la connexité (#25, #26) ;
+- la ffi l'expose à Swift, à Kotlin et au web (#27) ;
+- le pipeline transforme un domaine d'OpenSkiMap en paquet (#28). Sur Val Cenis, la station
+  test, le cœur relie 124 pistes sur 152 et 27 remontées sur 32, en 5 îlots ;
+- l'identité est déclinée : typographie, logo, icônes, couleurs des niveaux et pictogrammes
+  (#29) ;
+- le style de la carte existe dans les quatre palettes (#30) ;
+- la coquille web montre la carte (#31).
+
+Reste à faire dans le jalon 0, par ses tickets :
+- la carte, le GPS et le baromètre sur Android (#32) et sur iOS (#33) ;
+- durcir les jobs android (#40), muter seulement les lignes changées du design (#58), dire quel
+  crédit la carte affiche (#64) ;
+- la vague 2, l'intégration ([feuille de route](docs/roadmap.md)).
+
 Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a pas lancé.
 
 ## Où trouver quoi

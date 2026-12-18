@@ -100,6 +100,12 @@ dont c'est la seule image système) : en clair, puis en sombre, avec l'Accessibi
 Framework. Lis ses journaux avec `gh`. Sous Windows, l'utilisateur peut aussi lancer l'émulateur
 ([décision 0003](../docs/decisions/0003-essais-android-sur-emulateur.md)).
 
+L'API 26 démarre à froid. Chargée depuis son instantané, elle perdait son system_server juste
+après le démarrage, une fois sur deux environ, et le job restait bloqué jusqu'à son délai (#37).
+L'API 37.0 démarre depuis son instantané. L'étape des tests a un délai de 15 minutes, et sa
+dernière ligne arrête `crashpad_handler`, qui pouvait retenir l'émulateur après son arrêt.
+`xtask` fige ces options.
+
 ## Tests
 
 - `core/` et `strings/` : JUnit Jupiter et kotest-property. Une valeur frontière épinglée par

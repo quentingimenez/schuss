@@ -9,8 +9,12 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
 ## Ce que c'est
 
 - `tokens.json` : les jetons décidés, au format DTCG (`$value`, `$type`). Les quatre palettes
-  (Givre et Poudreuse, en clair et en sombre), les pistes et leur liseré, l'orange des secours,
-  le bandeau, les deux familles de polices et la cible tactile de 56 pt.
+  (Givre et Poudreuse, en clair et en sombre), les pistes, jaune du freeride compris, et leur
+  liseré, l'orange des secours, le bandeau, l'échelle typographique, l'espacement, les rayons et
+  la cible tactile de 56 pt.
+- `marks.mjs` et `pictograms/` : le logo, les icônes d'app et les pictogrammes des remontées, des
+  lieux et des niveaux. Le build les écrit dans `dist/logo/`, `dist/icons/` et
+  `dist/pictograms/`.
 - `dist/` : ce que Style Dictionary en génère (`npm --prefix design run build`) et que les apps
   lisent : `schuss-theme.css` (Givre par défaut, Poudreuse par `data-theme="poudreuse"`, le
   sombre par `prefers-color-scheme`, forcé par `data-scheme="light"` ou `"dark"` sur la racine),
@@ -22,6 +26,11 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
   ([décision 0019](../docs/decisions/0019-jaune-du-freeride.md)). `gate.mjs` les mesure avec
   `color.mjs` (WCAG 2, CIELAB, CIEDE2000, Machado 2009) et refuse une exception sans raison,
   périmée ou trop large : le test « the decided palettes pass the gate » les fait passer.
+- `../style/` : le style MapLibre de la carte
+  ([décision 0016](../docs/decisions/0016-style-de-carte.md)). `style.mjs` le construit depuis
+  les jetons de `dist/` et les difficultés du contrat. `build.mjs` écrit `style/dist/*.json`, que
+  les apps lisent, et la page de revue `style/review.html` : la station de référence et Val Cenis
+  dans les quatre palettes. Après un changement de `dist/`, régénère-les aussi.
 - Les planches (`directions.html`, `chiffres.html`) restent des documents : le code ne les
   importe jamais.
 
@@ -47,19 +56,21 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
 
 Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
 - pendant le travail : `projet run --copy <id> 'npm --prefix design ci --ignore-scripts &&
-  npm --prefix design test'` ;
+  npm --prefix design test'`, ou la même chose avec `style` ;
 - avant la PR : `projet run --copy <id> 'cargo xtask verify'`, puis
   `projet run --copy <id> 'git add -N . && cargo xtask verify --mutants'`.
 
 `verify` rejoue `.github/workflows/design.yml` : `design-npm`, `design-tests`, `design-dist`,
-`design-audit`, et avec `--mutants`, `design-mutation`.
+`design-audit`, et avec `--mutants`, `design-mutation`. Il rejoue aussi
+`.github/workflows/style.yml`, avec les mêmes étapes pour `style/` (`style-npm`,
+`style-tests`…). La mutation de `design/` mute tout le couloir : environ 20 à 35 minutes (#58).
 
 ## Tests
 
 - Les tests vont dans `tests/`, un fichier par sujet, et tournent sous `node --test`.
 - Les valeurs attendues viennent d'une source citée (Sharma, Machado, WCAG) ou d'un calcul
   donné en commentaire, jamais d'une sortie du code.
-- Stryker mute tout le JavaScript de `design/` (`stryker.config.mjs`). Chaque mutant manqué est
-  tué par un test, ou justifié à côté du code : `// Stryker disable next-line <mutateur>:
-  <raison>`, avec la catégorie (équivalent…) et le risque résiduel. Jamais dans
-  `docs/verification.md`, qui est à l'orchestrateur.
+- Stryker mute tout le JavaScript de `design/` et de `style/` (`stryker.config.mjs` de chacun).
+  Chaque mutant manqué est tué par un test, ou justifié à côté du code : `// Stryker disable
+  next-line <mutateur>: <raison>`, avec la catégorie (équivalent…) et le risque résiduel. Jamais
+  dans `docs/verification.md`, qui est à l'orchestrateur.
