@@ -1059,13 +1059,17 @@ mod tests {
     const AVD_IF: &str = "steps.avd.outputs.cache-hit != 'true'";
 
     /// The scripts the emulator runner may run, with their exact text: the second runs the
-    /// instrumented tests, each line a command whose failure fails the step.
+    /// instrumented tests, each line a command whose failure fails the step, but the last. It
+    /// comes after both runs of the tests and ends the crash reporter of the emulator, which can
+    /// hold the emulator past its kill until the job times out; it goes on if the reporter is
+    /// already gone, and can hide no verdict of the tests.
     const EMULATOR_SCRIPTS: [&str; 2] = [
         "echo \"The AVD and its snapshot are ready.\"",
         "adb shell cmd uimode night no
 sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=light
 adb shell cmd uimode night yes
 sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=dark
+killall -INT crashpad_handler || true
 ",
     ];
 
