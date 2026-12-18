@@ -107,7 +107,8 @@ pub struct Report {
 ///
 /// When an input is not a feature collection of `OpenSkiMap`, when the ski area is not in
 /// `ski_areas` or has nothing to bundle, when an option breaks the contract, when the core
-/// refuses the bundle (`schuss_core::open_bundle`), or when `out` fails. Nothing is written then.
+/// refuses the bundle (`schuss_core::open_bundle`), or when `out` fails. Nothing is written then,
+/// except when `out` fails, which may leave the start of the bundle in it.
 pub fn bundle(
     ski_areas: impl BufRead,
     runs: impl BufRead,
@@ -259,7 +260,8 @@ fn bbox(runs: &[Run], lifts: &[Lift]) -> [f64; 4] {
     })
 }
 
-/// Writes the bundle to `out`, then a line break, once the core has reread it.
+/// Writes the bundle to `out`, then a line break, once the core has reread it: nothing is written
+/// when the core refuses it. An error of `out` may leave the start of the bundle in it.
 fn write(bundle: &Bundle, mut out: impl Write) -> Result<(), Error> {
     let mut bytes = Vec::new();
     let written = bundle.serialize(&mut serde_json::Serializer::with_formatter(

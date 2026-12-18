@@ -6,10 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Serialize, Serializer};
 
-/// Ends of runs and lifts this close, in metres, are one node, and an end this close to a run
-/// cuts it there. Where a run meets a lift or another run, mappers join them on one point of
-/// `OpenStreetMap`, which needs no tolerance; this one covers a run drawn a few metres from the
-/// arrival of a lift, a gap a skier glides or walks, and stays below the width of a piste.
+/// How far, in metres, each end of a run or a lift is at most from the position of its node, which
+/// is the position of one of its ends; an end this close to a run cuts it there. Two ends this
+/// close to each other may still be on two nodes: ends 0, 8, 16 and 24 m along a line are, as none
+/// is within the tolerance of the three others. Where a run meets a lift or another run, mappers
+/// join them on one point of `OpenStreetMap`, which needs no tolerance; this one covers a run drawn
+/// a few metres from the arrival of a lift, a gap a skier glides or walks, and stays below the
+/// width of a piste.
 const TOLERANCE: f64 = 15.0;
 
 /// Metres in a degree of latitude: the mean radius of the Earth, 6 371 008.8 m, times π / 180.
