@@ -84,10 +84,11 @@ d'app aux couleurs de Givre, le thème par défaut.
   peint à sa couleur. Puis un par niveau de piste, en clair et en sombre (`run_…_light`,
   `run_…_dark`) : un rond vert, un carré bleu, un triangle rouge, un losange noir, deux losanges
   (expert), deux losanges et un point d'exclamation (extrême), un losange jaune cerné de noir
-  avec la trace d'un skieur (freeride). En sombre, le noir garde son liseré gris à l'intérieur
-  de la forme : la silhouette reste celle du clair. Le niveau de chaque difficulté, selon la
-  convention de la station, est dans [`contracts/README.md`](../contracts/README.md) ; `null`
-  n'a pas de pictogramme.
+  avec la trace d'un skieur (freeride), dessinés comme sur la planche choisie le 17 décembre
+  ([`tests/board/`](tests/board/)). En sombre, chaque forme noire, point d'exclamation compris,
+  porte le liseré gris de la carte en trait de 2,06 sur son bord. Le niveau de chaque difficulté,
+  selon la convention de la station, est dans [`contracts/README.md`](../contracts/README.md) ;
+  `null` n'a pas de pictogramme.
 
 Les pictogrammes dessinent l'objet lui-même, vu de côté
 ([décision 0018](../docs/decisions/0018-pictogrammes-de-la-carte.md)) : l'utilisateur a choisi
@@ -96,9 +97,10 @@ chacun sur des planches côte à côte, les 16 et 17 décembre.
 Le rendu en PNG passe par resvg en WebAssembly : les mêmes octets sur chaque machine. Les tests
 vérifient la taille et le format de chaque fichier, les zones sûres des icônes masquées et le
 contraste de chaque marque sur ses fonds dans les quatre palettes. Pour les pictogrammes, ils
-refusent deux dessins trop proches à 24 et 16 px : un cinquième de l'encre au moins diffère entre
-deux remontées ou lieux ; entre deux niveaux, un dixième de la silhouette et, en gris sur le fond
-de carte de chaque palette, un cinquième des pixels. [`review.html`](review.html)
+refusent deux remontées ou lieux trop proches à 24 et 16 px (un cinquième de l'encre au moins
+diffère), et tout trait hors de la grille de 24. Chaque niveau est comparé pixel pour pixel au
+dessin de la planche, qui fait foi : en sombre, le liseré des losanges de l'extrême y dépasse la
+grille de 0,43 de chaque côté, et la grille le coupe. [`review.html`](review.html)
 les montre côte à côte dans les quatre palettes (par le serveur local, comme les planches).
 
 ## Les planches

@@ -261,32 +261,27 @@ function icons() {
 // A diamond centred on (x, y), its corners `h` from its centre.
 const diamond = (x, y, h) => `<polygon points="${[[x, y - h], [x + h, y], [x, y + h], [x - h, y]].map((point) => point.map(n).join(',')).join(' ')}"`;
 
-// The levels of the runs in a box of 24, chosen on the sheets of 16 and 17 December 2026, each in
-// a shape that reads without its colour (design/directions.html, pictoShape, s = 22 for the
-// triangle and the diamond). The circle is 17.2 across in a square of 18: a fifth of the square
-// stays outside it, so that the two read apart in grey. In dark, a black shape is the casing of
-// the map with the black 2 units inside its edge: a corner moves in by 2√2, and the shape keeps
-// the silhouette of light. The bang of the extreme is in the casing too. The freeride is yellow,
-// with an outline and the track of a skier in the black.
-const INSET = 2 * Math.SQRT2;
+// The levels of the runs in a box of 24, as the board of 17 December 2026 draws them, the board the
+// user chose them on (tests/board/): each a shape that reads without its colour
+// (design/directions.html, pictoShape, s = 22 for the triangle and the diamond). In dark, each
+// black shape, the bang of the extreme too, takes the casing of the map as a stroke of 2.06 on
+// its edge. The freeride is yellow, with an outline and the track of a skier in the black.
 const LEVELS = {
-  green: ({ green }) => `<circle cx="12" cy="12" r="8.6" fill="${green}"/>\n`,
-  blue: ({ blue }) => `<rect x="3" y="3" width="18" height="18" rx="1" fill="${blue}"/>\n`,
+  green: ({ green }) => `<circle cx="12" cy="12" r="9.24" fill="${green}"/>\n`,
+  blue: ({ blue }) => `<rect x="3.86" y="3.86" width="16.28" height="16.28" rx="1.76" fill="${blue}"/>\n`,
   red: ({ red }) => `<polygon points="12,2.54 21.68,19.7 2.32,19.7" fill="${red}"/>\n`,
-  black: (paint) => blacks(paint, [12, 12, 10.34]),
-  double_black: (paint) => blacks(paint, [6.6, 12, 5.4], [17.4, 12, 5.4]),
-  extreme: (paint) => {
-    const bang = paint.casing ?? paint.black;
-    return `${blacks(paint, [5.2, 12, 4.6], [18.8, 12, 4.6])}<rect x="10.8" y="4.6" width="2.4" height="9.6" rx="1.2" fill="${bang}"/>\n<circle cx="12" cy="18.2" r="1.5" fill="${bang}"/>\n`;
-  },
+  black: (paint) => blacks(paint, diamond(12, 12, 10.34)),
+  double_black: (paint) => blacks(paint, diamond(6.6, 12, 5.4), diamond(17.4, 12, 5.4)),
+  extreme: (paint) =>
+    blacks(paint, diamond(5.2, 12, 4.6), diamond(18.8, 12, 4.6), '<rect x="10.8" y="4.6" width="2.4" height="9.6" rx="1.2"', '<circle cx="12" cy="18.2" r="1.5"'),
   freeride: ({ freeride, black }) =>
     `${diamond(12, 12, 9.6)} fill="${freeride}" stroke="${black}" stroke-width="2" stroke-linejoin="round"/>\n` +
     `<path d="M13.6 6.4c-2.4.6-3.6 2-2 3.4 1.6 1.4 3.4 2 1.6 4.3-.7.9-1.8 1.6-3 2.2" fill="none" stroke="${black}" stroke-width="2" stroke-linecap="round"/>\n`,
 };
+// Shapes in the black: alone in light; in dark, with the casing as their stroke.
 function blacks({ black, casing }, ...shapes) {
-  return shapes
-    .map(([x, y, h]) => (casing === undefined ? `${diamond(x, y, h)} fill="${black}"/>\n` : `${diamond(x, y, h)} fill="${casing}"/>\n${diamond(x, y, h - INSET)} fill="${black}"/>\n`))
-    .join('');
+  const paint = casing === undefined ? `fill="${black}"` : `fill="${black}" stroke="${casing}" stroke-width="2.06" stroke-linejoin="round"`;
+  return shapes.map((shape) => `${shape} ${paint}/>\n`).join('');
 }
 
 // The pictograms: those drawn in pictograms/, as they are and in name order whatever order the
