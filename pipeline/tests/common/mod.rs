@@ -1,7 +1,8 @@
 //! What the tests of the pipeline share: the station of `tests/data/station/`, and `check`, a
-//! port of the reference reader of the repository (`scripts/tests/lib/bundle.mjs`) until the
-//! core reads bundles (`schuss_core::open_bundle`): the schema of `contracts/bundle.schema.json`
-//! applied keyword by keyword, then the rules between fields of `contracts/README.md`.
+//! port of the reference reader of the repository (`scripts/tests/lib/bundle.mjs`), which checks
+//! each bundle apart from the core that rereads it before it is written: the schema of
+//! `contracts/bundle.schema.json` applied keyword by keyword, then the rules between fields of
+//! `contracts/README.md`.
 
 #![allow(dead_code, reason = "each test file uses its own part of this module")]
 #![allow(

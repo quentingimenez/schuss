@@ -18,10 +18,6 @@ use serde_json::Value;
 use geojson::Feature;
 use graph::Pos;
 
-// The core rereads each bundle before it is written, once it has `open_bundle`
-// (contracts/README.md). Until then, this keeps the dependency that the lane opens with.
-use schuss_core as _;
-
 /// The version of the bundle format that the pipeline writes: `format_version` in
 /// `contracts/bundle.schema.json`, which `pipeline/tests/format_version.rs` compares with it.
 pub const FORMAT_VERSION: u32 = 1;
@@ -110,8 +106,8 @@ pub struct Report {
 /// # Errors
 ///
 /// When an input is not a feature collection of `OpenSkiMap`, when the ski area is not in
-/// `ski_areas` or has nothing to bundle, when an option breaks the contract, or when `out`
-/// fails. Nothing is written then.
+/// `ski_areas` or has nothing to bundle, when an option breaks the contract, when the core
+/// refuses the bundle (`schuss_core::open_bundle`), or when `out` fails. Nothing is written then.
 pub fn bundle(
     ski_areas: impl BufRead,
     runs: impl BufRead,
@@ -258,7 +254,7 @@ fn bbox(runs: &[Run], lifts: &[Lift]) -> [f64; 4] {
     })
 }
 
-/// Writes the bundle to `out`, then a line break.
+/// Writes the bundle to `out`, then a line break, once the core has reread it.
 fn write(bundle: &Bundle, mut out: impl Write) -> Result<(), Error> {
     let mut bytes = Vec::new();
     let written = bundle.serialize(&mut serde_json::Serializer::with_formatter(
@@ -269,8 +265,10 @@ fn write(bundle: &Bundle, mut out: impl Write) -> Result<(), Error> {
         reason: format!("the bundle could not be written: {error}"),
     })?;
     bytes.push(b'\n');
-    // The core rereads the bytes here once it has `open_bundle`: a bundle it refuses is not
-    // written (pipeline/CLAUDE.md).
+    // The core rereads the bytes: a bundle it refuses is not written (pipeline/CLAUDE.md).
+    schuss_core::open_bundle(&bytes).map_err(|error| Error {
+        reason: format!("the core refuses the bundle: {error:?}"),
+    })?;
     out.write_all(&bytes)
         .and_then(|()| out.flush())
         .map_err(|error| Error {
@@ -709,4 +707,80 @@ impl serde_json::ser::Formatter for Lines {
 fn separate<W: ?Sized + Write>(writer: &mut W, first: bool, own_line: bool) -> io::Result<()> {
     writer.write_all(if first { b"" } else { b"," })?;
     writer.write_all(if own_line { b"\n" } else { b"" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bundle, Lift, Node, Pos, Resort, write};
+
+    /// A bundle of one gondola, from the node `n-1` up to the node `to`, along its line.
+    fn one_lift(to: &str) -> Bundle<'static> {
+        let node = |id: &str, lat: f64| Node {
+            id: id.to_owned(),
+            lon: 6.9,
+            lat,
+            ele: None,
+            name: None,
+        };
+        let nodes = vec![node("n-1", 45.3), node("n-2", 45.31)];
+        let line = [45.3, if to == "n-1" { 45.3 } else { 45.31 }].map(|lat| Pos {
+            lon: 6.9,
+            lat,
+            ele: None,
+        });
+        Bundle {
+            format: "schuss.bundle",
+            format_version: 1,
+            generated_at: "2026-12-16T00:00:00Z",
+            license: "ODbL-1.0",
+            attribution: "OpenSkiMap",
+            resort: Resort {
+                id: "a1",
+                name: "Val".to_owned(),
+                country: "FR",
+                timezone: "Europe/Paris",
+                emergency_number: "112",
+                difficulty_convention: "europe",
+                bbox: [6.9, 45.3, 6.9, 45.31],
+                website: None,
+            },
+            nodes,
+            runs: Vec::new(),
+            lifts: vec![Lift {
+                id: "l".to_owned(),
+                name: None,
+                r#ref: None,
+                kind: "gondola",
+                from: "n-1".to_owned(),
+                to: to.to_owned(),
+                line: line.to_vec(),
+                allows_descent: false,
+                occupancy: None,
+                duration_s: None,
+                bubble: None,
+                heated: None,
+                opening_hours: None,
+            }],
+            pois: [],
+            tiles: None,
+        }
+    }
+
+    #[test]
+    fn a_bundle_that_the_core_refuses_is_not_written_and_one_it_reads_is() {
+        // A lift from a node to itself breaks a rule between fields (contracts/README.md).
+        let mut out = Vec::new();
+        let refused = write(&one_lift("n-1"), &mut out).unwrap_err().reason;
+        assert!(
+            refused.starts_with("the core refuses the bundle: "),
+            "{refused}"
+        );
+        assert!(
+            refused.contains("a lift from a node to itself"),
+            "{refused}"
+        );
+        assert_eq!(out, b"");
+        write(&one_lift("n-2"), &mut out).unwrap();
+        assert!(schuss_core::open_bundle(&out).is_ok());
+    }
 }

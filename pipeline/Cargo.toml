@@ -14,7 +14,7 @@ build = false
 workspace = true
 
 [dependencies]
-# Rereads each bundle before it is written, once the core has `open_bundle` (contracts/README.md).
+# Rereads each bundle before it is written (contracts/README.md).
 schuss-core = { path = "../core" }
 # Read the GeoJSON of OpenSkiMap as a stream, one feature at a time, and write the bundle.
 serde = { version = "=1.0.230", features = ["derive"] }
