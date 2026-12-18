@@ -6,6 +6,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::connectivity::{Connectivity, connectivity};
 use crate::json::{self, Value};
 use crate::schema::{self, Bundle, Edge, Position};
 
@@ -93,6 +94,7 @@ pub struct ResortSummary {
 #[derive(Debug)]
 pub struct Resort {
     summary: ResortSummary,
+    connectivity: Connectivity,
 }
 
 impl Resort {
@@ -100,6 +102,12 @@ impl Resort {
     #[must_use]
     pub fn summary(&self) -> ResortSummary {
         self.summary.clone()
+    }
+
+    /// Which runs and lifts a skier can take and come back from (`docs/specs/connexite.md`).
+    #[must_use]
+    pub fn connectivity(&self) -> Connectivity {
+        self.connectivity.clone()
     }
 }
 
@@ -122,6 +130,7 @@ pub fn open_bundle(data: &[u8]) -> Result<Resort, BundleError> {
     let bundle = schema::read(&document).map_err(malformed)?;
     check_rules(&bundle).map_err(|reason| BundleError::Inconsistent { reason })?;
     Ok(Resort {
+        connectivity: connectivity(&bundle),
         summary: bundle.summary,
     })
 }
@@ -158,8 +167,8 @@ fn format_version(document: &Value) -> Result<u32, String> {
 /// cannot say. The first rule that `bundle` breaks, for the logs.
 fn check_rules(bundle: &Bundle) -> Result<(), String> {
     unique("nodes", bundle.nodes.iter().map(|(id, _)| id))?;
-    unique("runs", bundle.runs.iter().map(|(id, _)| id))?;
-    unique("lifts", bundle.lifts.iter().map(|(id, _)| id))?;
+    unique("runs", bundle.runs.iter().map(|run| &run.id))?;
+    unique("lifts", bundle.lifts.iter().map(|(id, _, _)| id))?;
     unique("pois", bundle.pois.iter().map(|poi| &poi.id))?;
     let nodes: BTreeMap<&str, Position> = bundle
         .nodes
@@ -169,8 +178,8 @@ fn check_rules(bundle: &Bundle) -> Result<(), String> {
     let segments = bundle
         .runs
         .iter()
-        .flat_map(|(id, segments)| segments.iter().map(move |segment| (id, segment)));
-    let lifts = bundle.lifts.iter().map(|(id, lift)| (id, lift));
+        .flat_map(|run| run.segments.iter().map(move |segment| (&run.id, segment)));
+    let lifts = bundle.lifts.iter().map(|(id, lift, _)| (id, lift));
     let edges: Vec<(&String, &Edge)> = segments.chain(lifts).collect();
     for (id, edge) in &edges {
         for (end, position) in [
@@ -186,7 +195,11 @@ fn check_rules(bundle: &Bundle) -> Result<(), String> {
             }
         }
     }
-    if let Some((id, _)) = bundle.lifts.iter().find(|(_, lift)| lift.from == lift.to) {
+    if let Some((id, _, _)) = bundle
+        .lifts
+        .iter()
+        .find(|(_, lift, _)| lift.from == lift.to)
+    {
         return Err(format!("{id}: a lift from a node to itself"));
     }
     let lost = |poi: &&schema::Poi| {
