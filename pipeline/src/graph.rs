@@ -2,7 +2,7 @@
 //! cut into segments.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Serialize, Serializer};
 
@@ -71,7 +71,7 @@ pub(crate) fn build(
         .into_iter()
         .filter(|&(first, last)| !same_point(ends[first], ends[last]))
         .collect();
-    let (nodes, positions) = merge(&ends, &of_graph, &open);
+    let (nodes, positions) = merge(&ends, &of_graph, &open, metres);
     let mut nodes = nodes.into_iter();
     let mut node = || nodes.next().unwrap_or_default();
     let runs: Vec<Vec<Edge>> = pieces
@@ -205,8 +205,13 @@ fn split(line: &[Pos], mut cuts: Vec<(usize, f64)>) -> Vec<Vec<Pos>> {
 /// point that most of its ends share among those it may be on. The other ends join a node of the
 /// graph within the tolerance of its position, which they do not move, or merge among themselves:
 /// a line out of the graph changes no node of it. The node of each end, as an index, and the
-/// position of each node at that index.
-fn merge(ends: &[Pos], graph: &[bool], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
+/// position of each node at that index. `distance` is [`metres`]: a test counts its calls.
+fn merge(
+    ends: &[Pos],
+    graph: &[bool],
+    open: &[(usize, usize)],
+    distance: impl Fn(Pos, Pos) -> f64,
+) -> (Vec<usize>, Vec<Pos>) {
     // The other end of the line of each end of an open line.
     let mut other = vec![None; ends.len()];
     for &(first, last) in open {
@@ -231,7 +236,7 @@ fn merge(ends: &[Pos], graph: &[bool], open: &[(usize, usize)]) -> (Vec<usize>, 
     let of_graph = |g: usize| graph[groups[g][0]];
     let mut close: Vec<_> = neighbours(&points)
         .into_iter()
-        .map(|(g, h)| (metres(points[g], points[h]), g, h))
+        .map(|(g, h)| (distance(points[g], points[h]), g, h))
         .filter(|&(distance, _, _)| within(distance))
         .collect();
     close.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
@@ -259,6 +264,9 @@ fn merge(ends: &[Pos], graph: &[bool], open: &[(usize, usize)]) -> (Vec<usize>, 
                 }
             }
         }
+        // The pairs of nodes tried, with how many groups each had. A node only grows: as long as
+        // neither has, they cannot merge any more than the first time.
+        let mut tried = BTreeSet::new();
         for (_, g, h) in pairs {
             // A node of the graph keeps its position, and never joins another one.
             let fixed = |n: usize| outside && of_graph(members[n][0]);
@@ -266,16 +274,22 @@ fn merge(ends: &[Pos], graph: &[bool], open: &[(usize, usize)]) -> (Vec<usize>, 
             if fixed(two) {
                 (one, two) = (two, one);
             }
+            if one == two || fixed(two) {
+                continue;
+            }
+            if !tried.insert((one, two, members[one].len(), members[two].len())) {
+                continue;
+            }
             let apart = |a: &usize| {
                 let apart = |end: &usize| other[*end].is_some_and(|b| node[group[b]] == two);
                 groups[*a].iter().any(apart)
             };
-            if one == two || fixed(two) || members[one].iter().any(apart) {
+            if members[one].iter().any(apart) {
                 continue;
             }
             let covers = |c: &&usize, n: usize| {
                 let c = points[**c];
-                members[n].iter().all(|&m| within(metres(c, points[m])))
+                members[n].iter().all(|&m| within(distance(c, points[m])))
             };
             let mut kept: Vec<usize> = centres[one]
                 .iter()
@@ -451,6 +465,8 @@ fn at(start: Pos, end: Pos, t: f64) -> Pos {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::{
         METRES_PER_DEGREE, Pos, ROW, TOLERANCE, groups, merge, metres, neighbours, position, width,
         within,
@@ -548,12 +564,55 @@ mod tests {
             .unwrap();
         assert!(!within(metres(origin, at(x.next_up(), 0.0))));
         // Ends at `west`, 0 and `x`: the one at 0 is within the tolerance of the two others.
-        let nodes = |west: f64| merge(&[at(west, 0.0), origin, at(x, 0.0)], &[true; 3], &[]).0;
+        let ends = |west: f64| [at(west, 0.0), origin, at(x, 0.0)];
+        let nodes = |west: f64| merge(&ends(west), &[true; 3], &[], metres).0;
         let one = nodes(-x);
         assert_eq!(one, [one[0]; 3]);
         // A double further west, the end there is beyond the tolerance of the others.
         let apart = nodes(-x.next_up());
         assert!(apart[1] == apart[2] && apart[0] != apart[1], "{apart:?}");
+    }
+
+    #[test]
+    fn two_clouds_of_ends_too_wide_for_one_node_are_compared_once() {
+        // On the equator, 100 ends from 0 to 2 m east and 100 from 16 to 18 m: some 1 200 pairs
+        // are within the tolerance, and no end is within it of all the others.
+        let east = |metres: f64| at(metres / METRES_PER_DEGREE, 0.0);
+        let cloud = |from: f64| (0..100_u32).map(move |i| east(from + f64::from(i) * 0.02));
+        let ends: Vec<Pos> = cloud(0.0).chain(cloud(16.0)).collect();
+        let compared = Cell::new(0_usize);
+        let (nodes, _) = merge(&ends, &[true; 200], &[], |a, b| {
+            compared.set(compared.get() + 1);
+            metres(a, b)
+        });
+        assert_eq!(nodes, [[nodes[0]; 100], [nodes[100]; 100]].concat());
+        assert_ne!(nodes[0], nodes[100]);
+        // Each of the 19 900 pairs of ends at most three times: to find it, then once each way
+        // when its nodes merge or cannot. A check of the clouds for each close pair takes 30 times
+        // more.
+        assert!(compared.get() <= 3 * 19_900, "{}", compared.get());
+    }
+
+    #[test]
+    fn two_nodes_that_could_not_merge_do_once_an_end_in_the_middle_has_joined_one() {
+        // West and east, two nodes 10 m from each other, 24 m wide together: no end is within the
+        // tolerance of the four. `middle` is a little more than 10 m from the closest two and
+        // less than 15 m from the others: it joins the west or the east, whichever is closer, and
+        // the next pair makes one node of all, on it.
+        // 10 m further north, `middle` is in the next row of the grid, after the four: the node
+        // that grows keeps its place in the pair.
+        for north in [0.0, 10.0] {
+            let m = |x: f64, y: f64| at(x / METRES_PER_DEGREE, (north + y) / METRES_PER_DEGREE);
+            let four = [-7.0, 0.0, 10.0, 17.0].map(|x| m(x, 0.0));
+            let (nodes, _) = merge(&four, &[true; 4], &[], metres);
+            assert!(nodes[0] == nodes[1] && nodes[2] == nodes[3] && nodes[1] != nodes[2]);
+            for middle in [m(4.9, 8.8), m(5.1, 8.8)] {
+                let five = [&four[..], &[middle]].concat();
+                let (nodes, positions) = merge(&five, &[true; 5], &[], metres);
+                assert_eq!(nodes, [nodes[0]; 5], "{middle:?}");
+                assert_eq!(positions[nodes[0]], middle);
+            }
+        }
     }
 
     #[test]
