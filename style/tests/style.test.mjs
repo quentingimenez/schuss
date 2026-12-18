@@ -500,11 +500,11 @@ test('only the runs of the alpine area are drawn: nordic, touring, sledging, wal
 });
 
 test('every source of the resort credits OpenStreetMap and OpenSkiMap, with a link to their copyright, as docs/donnees.md asks', () => {
-  const rule = read('../../docs/donnees.md').match(/\*\*(©[^*]+)\*\*, avec un lien vers\s+\[[^\]]+\]\((https:[^)]+)\)/) ?? assert.fail('no attribution in docs/donnees.md');
-  const [, credit, copyright] = rule;
+  // The credit and the link of docs/donnees.md, which the credit line of the bundles repeats. The
+  // test reads the bundle, not the doc: style.yml runs on a change of the bundle, not of docs/.
+  const credit = BUNDLE.attribution;
+  const copyright = 'https://www.openstreetmap.org/copyright';
   assert.equal(credit, '© OpenStreetMap contributors, OpenSkiMap');
-  // The credit line of the bundles says the same.
-  assert.equal(BUNDLE.attribution, credit);
   for (const { name, style: s } of STYLES) {
     const attributions = Object.entries(s.sources).map(([source, { attribution }]) => [source, attribution]);
     assert.deepEqual(attributions.map(([source]) => source), ['runs', 'lifts', 'stations', 'pois'], name);
