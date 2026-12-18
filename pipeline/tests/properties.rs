@@ -1,7 +1,7 @@
 //! Properties of the pipeline, which reads untrusted data (pipeline/CLAUDE.md): a reader of
 //! chunks of any size, down to one byte, and any order of the features give the same bundle;
-//! any runs and lifts give a bundle that follows the contract. The limits of the positions and of
-//! the tolerance are pinned in `bundle.rs`.
+//! any runs and lifts give a bundle that follows the contract, and the runs out of the graph change
+//! nothing in it. The limits of the positions and of the tolerance are pinned in `bundle.rs`.
 
 #![allow(clippy::unwrap_used, reason = "a failed unwrap fails the test")]
 
@@ -119,6 +119,39 @@ fn feature(id: String, properties: Value, line: Vec<Value>, (multi, other): (boo
     feature
 }
 
+/// The graph in the bundle of these runs and lifts: each segment of a descent or a connection,
+/// then each lift, as its id, its nodes numbered in the order they first come, and its line; none
+/// without a bundle.
+fn graph(runs: &[Value], lifts: &[Value]) -> Vec<Value> {
+    let inputs = [station("ski_areas"), collection(runs), collection(lifts)];
+    let Ok((bytes, _)) = make([&inputs[0], &inputs[1], &inputs[2]], &OPTIONS) else {
+        return Vec::new();
+    };
+    let bundle: Value = serde_json::from_slice(&bytes).unwrap();
+    let mut nodes: Vec<Value> = Vec::new();
+    let mut number = |node: &Value| {
+        nodes.iter().position(|n| n == node).unwrap_or_else(|| {
+            nodes.push(node.clone());
+            nodes.len() - 1
+        })
+    };
+    let runs = bundle["runs"].as_array().unwrap().iter();
+    let segments = runs
+        .filter(|run| matches!(run["kind"].as_str(), Some("downhill" | "connection")))
+        .flat_map(|run| {
+            run["segments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| (&run["id"], s))
+        });
+    let lifts = bundle["lifts"].as_array().unwrap().iter();
+    segments
+        .chain(lifts.map(|lift| (&lift["id"], lift)))
+        .map(|(id, edge)| json!([id, number(&edge["from"]), number(&edge["to"]), edge["line"]]))
+        .collect()
+}
+
 /// How many of these features are of the ski area `a1`.
 fn of_a1(features: &[Value]) -> usize {
     let a1 = |f: &&Value| f.pointer("/properties/skiAreas/0/properties/id") == Some(&json!("a1"));
@@ -167,5 +200,12 @@ proptest! {
             let bundle: Value = serde_json::from_slice(&bytes).unwrap();
             prop_assert_eq!(ends_hold(&[runs, lifts].concat(), &bundle), Ok(()));
         }
+    }
+
+    #[test]
+    fn the_runs_out_of_the_graph_change_nothing_in_it((runs, lifts) in runs_and_lifts()) {
+        let nordic = |run: &&Value| run["properties"]["uses"][0] == "nordic";
+        let in_graph: Vec<Value> = runs.iter().filter(|run| !nordic(run)).cloned().collect();
+        prop_assert_eq!(graph(&runs, &lifts), graph(&in_graph, &lifts));
     }
 }

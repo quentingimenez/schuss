@@ -39,33 +39,39 @@ impl Serialize for Pos {
 pub(crate) type Edge = (usize, usize, Vec<Pos>);
 
 /// The graph of these runs and lifts: the positions of its nodes, in the order of positions; the
-/// segments of each run; each lift, or `None` when its two ends are one node.
+/// segments of each run; each lift, or `None` when its two ends are one node. The lifts and the
+/// runs that `graph` marks, descents and connections, are the graph of `docs/specs/connexite.md`;
+/// the other runs change nothing in it.
 pub(crate) fn build(
     runs: &[Vec<Pos>],
+    graph: &[bool],
     lifts: &[Vec<Pos>],
 ) -> (Vec<Pos>, Vec<Vec<Edge>>, Vec<Option<Edge>>) {
     let pieces: Vec<_> = runs
         .iter()
-        .zip(cuts(runs, lifts))
+        .zip(cuts(runs, graph, lifts))
         .map(|(line, cuts)| split(line, cuts))
         .collect();
-    // The ends of the pieces, and the first and last of them on each run and lift.
-    let (mut ends, mut lines) = (Vec::new(), Vec::new());
-    for pieces in &pieces {
+    // The ends of the pieces, whether each is of the graph, and the first and last of them on
+    // each run and lift.
+    let (mut ends, mut of_graph, mut lines) = (Vec::new(), Vec::new(), Vec::new());
+    for (pieces, &graph) in pieces.iter().zip(graph) {
         lines.push((ends.len(), ends.len() + pieces.len()));
         ends.push(pieces[0][0]);
         ends.extend(pieces.iter().map(|piece| piece[piece.len() - 1]));
+        of_graph.resize(ends.len(), graph);
     }
     for line in lifts {
         lines.push((ends.len(), ends.len() + 1));
         ends.extend([line[0], line[line.len() - 1]]);
     }
+    of_graph.resize(ends.len(), true);
     // The two ends of a run or a lift are two nodes, unless its line is closed.
     let open: Vec<_> = lines
         .into_iter()
         .filter(|&(first, last)| !same_point(ends[first], ends[last]))
         .collect();
-    let (nodes, positions) = merge(&ends, &open);
+    let (nodes, positions) = merge(&ends, &of_graph, &open);
     let mut nodes = nodes.into_iter();
     let mut node = || nodes.next().unwrap_or_default();
     let runs: Vec<Vec<Edge>> = pieces
@@ -125,14 +131,17 @@ pub(crate) fn build(
 
 /// Where each run is cut: where an end of another run or of a lift is within the tolerance of
 /// it, and where another run crosses it. A cut is the index of a segment of the line and a
-/// parameter along it, from 0 at its first position to 1 at its second.
-fn cuts(runs: &[Vec<Pos>], lifts: &[Vec<Pos>]) -> Vec<Vec<(usize, f64)>> {
+/// parameter along it, from 0 at its first position to 1 at its second. A run of the graph is cut
+/// only by the lines of the graph: a run out of it changes nothing in it.
+fn cuts(runs: &[Vec<Pos>], graph: &[bool], lifts: &[Vec<Pos>]) -> Vec<Vec<(usize, f64)>> {
+    // Whether the run `that` cuts the run `this`.
+    let cuts_by = |this: usize, that: usize| graph[that] || !graph[this];
     let mut cuts = vec![Vec::new(); runs.len()];
     for (this, run) in runs.iter().enumerate() {
         let others = runs
             .iter()
             .enumerate()
-            .filter(|&(that, _)| that != this)
+            .filter(|&(that, _)| that != this && cuts_by(this, that))
             .map(|(_, line)| line);
         for end in others
             .chain(lifts)
@@ -150,8 +159,12 @@ fn cuts(runs: &[Vec<Pos>], lifts: &[Vec<Pos>]) -> Vec<Vec<(usize, f64)>> {
                 for (j, across) in other.windows(2).enumerate() {
                     if let Some((t, u)) = crossing([segment[0], segment[1]], [across[0], across[1]])
                     {
-                        cuts[this].push((i, t));
-                        cuts[that].push((j, u));
+                        if cuts_by(this, that) {
+                            cuts[this].push((i, t));
+                        }
+                        if cuts_by(that, this) {
+                            cuts[that].push((j, u));
+                        }
                     }
                 }
             }
@@ -186,19 +199,28 @@ fn split(line: &[Pos], mut cuts: Vec<(usize, f64)>) -> Vec<Vec<Pos>> {
     pieces
 }
 
-/// Merges the ends into nodes, the closest first. Two groups of ends become one node only when
-/// each end of one is within the tolerance of each end of the other, so that no end of a node is
-/// further than the tolerance from another, and never when they hold the two ends of a line of
-/// `open`. The node of each end, as an index, and the position of each node at that index.
-fn merge(ends: &[Pos], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
+/// Merges the ends into nodes, the closest first. A node is on one of its ends, and each of its
+/// ends is within the tolerance of that one; the two ends of a line of `open` are never one node.
+/// The ends that `graph` marks merge first, among themselves; each of their nodes is then on the
+/// point that most of its ends share among those it may be on. The other ends join a node of the
+/// graph within the tolerance of its position, which they do not move, or merge among themselves:
+/// a line out of the graph changes no node of it. The node of each end, as an index, and the
+/// position of each node at that index.
+fn merge(ends: &[Pos], graph: &[bool], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
     // The other end of the line of each end of an open line.
     let mut other = vec![None; ends.len()];
     for &(first, last) in open {
         (other[first], other[last]) = (Some(last), Some(first));
     }
-    // The ends at one point are one group from the start: the two ends of an open line are
-    // never at one point.
-    let groups = groups(ends);
+    // The ends at one point are one group from the start, those of the graph apart from the
+    // others: the two ends of an open line are never at one point.
+    let groups: Vec<Vec<usize>> = groups(ends)
+        .into_iter()
+        .flat_map(|at_one_point| {
+            let (on, off): (Vec<_>, Vec<_>) = at_one_point.into_iter().partition(|&e| graph[e]);
+            [on, off].into_iter().filter(|ends| !ends.is_empty())
+        })
+        .collect();
     let mut group = vec![0; ends.len()];
     for (g, ends) in groups.iter().enumerate() {
         for &end in ends {
@@ -206,28 +228,68 @@ fn merge(ends: &[Pos], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
         }
     }
     let points: Vec<Pos> = groups.iter().map(|ends_| ends[ends_[0]]).collect();
+    let of_graph = |g: usize| graph[groups[g][0]];
     let mut close: Vec<_> = neighbours(&points)
         .into_iter()
         .map(|(g, h)| (metres(points[g], points[h]), g, h))
         .filter(|&(distance, _, _)| within(distance))
         .collect();
     close.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    // The node of each group, and the groups of each node.
+    let (inside, outside): (Vec<_>, Vec<_>) = close
+        .into_iter()
+        .partition(|&(_, g, h)| of_graph(g) && of_graph(h));
+    // The node of each group, the groups of each node, and the groups that each node may be on:
+    // those within the tolerance of each of its groups.
     let mut node: Vec<usize> = (0..groups.len()).collect();
     let mut members: Vec<Vec<usize>> = (0..groups.len()).map(|g| vec![g]).collect();
-    for (_, g, h) in close {
-        let (one, two) = (node[g], node[h]);
-        let near = |a: &usize| {
-            let a = points[*a];
-            members[two].iter().all(|b| within(metres(a, points[*b])))
-        };
-        let apart = |a: &usize| {
-            let apart = |end: &usize| other[*end].is_some_and(|b| node[group[b]] == two);
-            groups[*a].iter().any(apart)
-        };
-        if one != two && members[one].iter().all(near) && !members[one].iter().any(apart) {
-            // `near` measured each group of `two` from each of `one`: moving the smaller of them
-            // instead would change no order of cost.
+    let mut centres = members.clone();
+    let centre = |centres: &[usize]| {
+        position(
+            centres
+                .iter()
+                .flat_map(|&g| groups[g].iter().map(|&end| ends[end])),
+        )
+    };
+    for (outside, pairs) in [(false, inside), (true, outside)] {
+        if outside {
+            // Each node of the graph stays on its position from now on.
+            for centres in &mut centres {
+                if let Some(at) = centre(centres) {
+                    centres.retain(|&g| same_point(points[g], at));
+                }
+            }
+        }
+        for (_, g, h) in pairs {
+            // A node of the graph keeps its position, and never joins another one.
+            let fixed = |n: usize| outside && of_graph(members[n][0]);
+            let (mut one, mut two) = (node[g], node[h]);
+            if fixed(two) {
+                (one, two) = (two, one);
+            }
+            let apart = |a: &usize| {
+                let apart = |end: &usize| other[*end].is_some_and(|b| node[group[b]] == two);
+                groups[*a].iter().any(apart)
+            };
+            if one == two || fixed(two) || members[one].iter().any(apart) {
+                continue;
+            }
+            let covers = |c: &&usize, n: usize| {
+                let c = points[**c];
+                members[n].iter().all(|&m| within(metres(c, points[m])))
+            };
+            let mut kept: Vec<usize> = centres[one]
+                .iter()
+                .filter(|c| covers(c, two))
+                .copied()
+                .collect();
+            if !fixed(one) {
+                kept.extend(centres[two].iter().filter(|c| covers(c, one)));
+            }
+            if kept.is_empty() {
+                continue;
+            }
+            centres[one] = kept;
+            centres[two].clear();
             let two = std::mem::take(&mut members[two]);
             for &g in &two {
                 node[g] = one;
@@ -235,15 +297,10 @@ fn merge(ends: &[Pos], open: &[(usize, usize)]) -> (Vec<usize>, Vec<Pos>) {
             members[one].extend(two);
         }
     }
-    let positions = members
+    let positions = centres
         .iter()
         .zip(&points)
-        .map(|(members, &point)| {
-            let ends = members
-                .iter()
-                .flat_map(|&g| groups[g].iter().map(|&end| ends[end]));
-            position(ends).unwrap_or(point)
-        })
+        .map(|(centres, &point)| centre(centres).unwrap_or(point))
         .collect();
     (
         (0..ends.len()).map(|end| node[group[end]]).collect(),
@@ -394,7 +451,10 @@ fn at(start: Pos, end: Pos, t: f64) -> Pos {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pos, ROW, TOLERANCE, groups, metres, neighbours, position, width, within};
+    use super::{
+        METRES_PER_DEGREE, Pos, ROW, TOLERANCE, groups, merge, metres, neighbours, position, width,
+        within,
+    };
 
     /// A position without elevation.
     fn at(lon: f64, lat: f64) -> Pos {
@@ -473,6 +533,26 @@ mod tests {
             .map(|i| at(f64::from(i % 40) * 0.001, f64::from(i / 40) * 0.001))
             .collect();
         assert_eq!(neighbours(&far), Vec::new());
+    }
+
+    #[test]
+    fn an_end_at_the_largest_distance_within_the_tolerance_of_a_node_joins_it_and_a_further_not() {
+        // On the equator, `x` is the largest longitude within the tolerance of 0°.
+        let origin = at(0.0, 0.0);
+        let mut x = TOLERANCE / METRES_PER_DEGREE;
+        while !within(metres(origin, at(x, 0.0))) {
+            x = x.next_down();
+        }
+        while within(metres(origin, at(x.next_up(), 0.0))) {
+            x = x.next_up();
+        }
+        // Ends at `west`, 0 and `x`: the one at 0 is within the tolerance of the two others.
+        let nodes = |west: f64| merge(&[at(west, 0.0), origin, at(x, 0.0)], &[true; 3], &[]).0;
+        let one = nodes(-x);
+        assert_eq!(one, [one[0]; 3]);
+        // A double further west, the end there is beyond the tolerance of the others.
+        let apart = nodes(-x.next_up());
+        assert!(apart[1] == apart[2] && apart[0] != apart[1], "{apart:?}");
     }
 
     #[test]

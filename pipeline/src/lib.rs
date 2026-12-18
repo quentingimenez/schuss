@@ -125,7 +125,12 @@ pub fn bundle(
     let (lifts, lift_lines): (Vec<Lift>, Vec<_>) = keep("lift", lifts, &mut report.left_out)
         .into_iter()
         .unzip();
-    let (nodes, segments, edges) = graph::build(&run_lines, &lift_lines);
+    // The descents and connections are the graph of docs/specs/connexite.md, with the lifts.
+    let graph: Vec<bool> = runs
+        .iter()
+        .map(|run| matches!(run.kind, "downhill" | "connection"))
+        .collect();
+    let (nodes, segments, edges) = graph::build(&run_lines, &graph, &lift_lines);
     if nodes.is_empty() {
         return Err(Error {
             reason: format!(

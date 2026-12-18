@@ -328,25 +328,28 @@ fn ends_closer_than_15_metres_are_one_node() {
 
 #[test]
 fn runs_that_cross_between_their_positions_are_cut_where_they_cross() {
-    let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": ["downhill"]}), line);
-    // They cross at (0.0015, 0.0015): three quarters along `a`, half way along `b`.
-    let a = run("a", &[[0.0, 0.0, 200.0], [0.002, 0.002, 100.0]]);
-    let b = run("b", &[[0.0005, 0.0025, 200.0], [0.0025, 0.0005, 100.0]]);
-    let (bundle, _) = small(&[a, b], &[]);
-    for run in 0..2 {
-        let segments = bundle["runs"][run]["segments"].as_array().unwrap();
-        assert_eq!(segments.len(), 2, "run {run}");
-        let cut = &segments[0]["line"][1];
-        assert_eq!(cut, &segments[1]["line"][0]);
-        for coordinate in 0..2 {
-            let off = cut[coordinate].as_f64().unwrap() - 0.0015;
-            assert!(off.abs() < 1e-12, "run {run}: {cut}");
+    // Runs of the graph, then runs out of it, which are cut alike.
+    for uses in ["downhill", "nordic"] {
+        let run = |id: &str, line: &[[f64; 3]]| feature(json!({"id": id, "uses": [uses]}), line);
+        // They cross at (0.0015, 0.0015): three quarters along `a`, half way along `b`.
+        let a = run("a", &[[0.0, 0.0, 200.0], [0.002, 0.002, 100.0]]);
+        let b = run("b", &[[0.0005, 0.0025, 200.0], [0.0025, 0.0005, 100.0]]);
+        let (bundle, _) = small(&[a, b], &[]);
+        for run in 0..2 {
+            let segments = bundle["runs"][run]["segments"].as_array().unwrap();
+            assert_eq!(segments.len(), 2, "{uses} run {run}");
+            let cut = &segments[0]["line"][1];
+            assert_eq!(cut, &segments[1]["line"][0]);
+            for coordinate in 0..2 {
+                let off = cut[coordinate].as_f64().unwrap() - 0.0015;
+                assert!(off.abs() < 1e-12, "{uses} run {run}: {cut}");
+            }
         }
+        assert_eq!(
+            bundle["runs"][0]["segments"][0]["to"],
+            bundle["runs"][1]["segments"][0]["to"]
+        );
     }
-    assert_eq!(
-        bundle["runs"][0]["segments"][0]["to"],
-        bundle["runs"][1]["segments"][0]["to"]
-    );
 }
 
 #[test]
@@ -471,10 +474,15 @@ fn degrees(metres: f64) -> f64 {
     metres / (6_371_008.8 * std::f64::consts::PI / 180.0)
 }
 
+/// Degrees of longitude for `metres` east at the latitude `lat`, on the mean radius of the Earth.
+fn east(metres: f64, lat: f64) -> f64 {
+    degrees(metres) / lat.to_radians().cos()
+}
+
 #[test]
-fn ends_0_10_and_20_metres_apart_are_two_nodes_each_at_most_15_metres_from_its_ends() {
-    // The bottoms of three lifts, 0, 10 and 20 m east on the equator: each is 10 m from the
-    // next, and the first is 20 m from the last.
+fn ends_0_10_and_20_metres_apart_are_one_node_on_the_middle_one() {
+    // The bottoms of three lifts, 0, 10 and 20 m east on the equator: the middle one is 10 m
+    // from the others, which are 20 m from each other.
     let bottoms = [0.0, 10.0, 20.0].map(degrees);
     let lifts: Vec<Value> = [("l0", 0.001), ("l1", 0.002), ("l2", 0.003)]
         .into_iter()
@@ -488,16 +496,114 @@ fn ends_0_10_and_20_metres_apart_are_two_nodes_each_at_most_15_metres_from_its_e
         .collect();
     let (bundle, report) = small(&[], &lifts);
     assert_eq!(report.left_out, Vec::<(String, String)>::new());
-    let from = |lift: usize| bundle["lifts"][lift]["from"].clone();
-    assert_ne!(from(0), from(2));
-    assert_ne!(from(1) == from(0), from(1) == from(2));
-    for (lift, east) in bottoms.into_iter().enumerate() {
-        let node = &bundle["lifts"][lift]["line"][0];
-        let lon = node[0].as_f64().unwrap();
-        assert!(bottoms.contains(&lon), "lift {lift}: its node is no end");
-        assert_eq!(node[1], 0.0, "lift {lift}");
-        assert!((lon - east).abs() <= degrees(15.0), "lift {lift}");
+    for lift in 0..3 {
+        assert_eq!(bundle["lifts"][lift]["from"], bundle["lifts"][1]["from"]);
+        let bottom = json!([bottoms[1], 0.0, 100.0]);
+        assert_eq!(bundle["lifts"][lift]["line"][0], bottom, "lift {lift}");
     }
+}
+
+/// The bundle of a lift that goes north from 6.9° E 45.3° N, and of downhill runs that end on
+/// its latitude, the run `r<i>` `ends[i]` metres east of its bottom, or west when negative: `r0`
+/// from 100 m east, `r1` from 100 m south and `r2` from 100 m west, far from the other ends.
+fn beside_a_lift(ends: &[f64]) -> Value {
+    let (lon, lat) = (6.9, 45.3);
+    let lift = feature(
+        json!({"id": "l", "liftType": "chair_lift"}),
+        &[[lon, lat, 1500.0], [lon, lat + 0.01, 2000.0]],
+    );
+    let runs: Vec<Value> = ends
+        .iter()
+        .zip([(100.0, 0.0), (0.0, -100.0), (-100.0, 0.0)])
+        .enumerate()
+        .map(|(i, (&end, (x, y)))| {
+            let end = lon + east(end, lat);
+            let start = [end + east(x, lat), lat + degrees(y), 1600.0];
+            let properties = json!({"id": format!("r{i}"), "uses": ["downhill"]});
+            feature(properties, &[start, [end, lat, 1500.0]])
+        })
+        .collect();
+    small(&runs, &[lift]).0
+}
+
+/// The node at the end of the run `id`.
+fn end(bundle: &Value, id: &str) -> String {
+    segments(bundle, id).pop().unwrap().1
+}
+
+#[test]
+fn ends_on_both_sides_of_a_lift_within_15_metres_of_its_bottom_are_one_node_there() {
+    // `r0` ends 7.5 m east of the bottom and `r1` 8.5 m west: 16 m from each other.
+    let bundle = beside_a_lift(&[7.5, -8.5]);
+    let bottom = lift(&bundle, "l").0;
+    assert_eq!(
+        [end(&bundle, "r0"), end(&bundle, "r1")],
+        [bottom.clone(), bottom.clone()]
+    );
+    let line = &item(&bundle, "lifts", "l")["line"];
+    assert_eq!(line[0], json!([6.9, 45.3, 1500.0]));
+}
+
+#[test]
+fn an_end_within_15_metres_of_an_end_of_a_node_but_not_of_its_position_stays_apart() {
+    // `r2` ends 17.5 m west of the bottom, 9 m from the end of `r1`, on the node of the bottom.
+    let bundle = beside_a_lift(&[7.5, -8.5, -17.5]);
+    let bottom = lift(&bundle, "l").0;
+    assert_eq!(
+        [end(&bundle, "r0"), end(&bundle, "r1")],
+        [bottom.clone(), bottom.clone()]
+    );
+    assert_ne!(end(&bundle, "r2"), bottom);
+    let line = item(&bundle, "runs", "r2")["segments"][0]["line"].clone();
+    assert_eq!(line[1], json!([6.9 + east(-17.5, 45.3), 45.3, 1500.0]));
+}
+
+#[test]
+fn runs_out_of_the_graph_change_no_node_nor_segment_of_it() {
+    // A descent ends 12 m east of the bottom of a lift. Out of the graph: a nordic run passes
+    // 5 m east of that end, 17 m from the bottom, and starts 5 m from the descent; a nordic run
+    // ends 6 m from the bottom and from the end of the descent; a ski tour ends 4 m west of the
+    // bottom, 16 m from the end of the descent.
+    let (x, y) = (|m: f64| 6.9 + east(m, 45.3), |m: f64| 45.3 + degrees(m));
+    let run = |id: &str, uses: &str, from: [f64; 2], to: [f64; 2]| {
+        let line = [
+            [x(from[0]), y(from[1]), 1600.0],
+            [x(to[0]), y(to[1]), 1500.0],
+        ];
+        feature(json!({"id": id, "uses": [uses]}), &line)
+    };
+    let graph = [
+        run("d", "downhill", [12.0, -100.0], [12.0, 0.0]),
+        feature(
+            json!({"id": "l", "liftType": "chair_lift"}),
+            &[[6.9, 45.3, 1500.0], [6.9, 45.31, 2000.0]],
+        ),
+    ];
+    let off = [
+        run("n1", "nordic", [17.0, -2.0], [17.0, 55.0]),
+        run("n2", "nordic", [6.0, -100.0], [6.0, -3.0]),
+        run("t", "skitour", [-104.0, 0.0], [-4.0, 0.0]),
+    ];
+    let (with, _) = small(&[&graph[..1], &off[..]].concat(), &graph[1..]);
+    let (without, _) = small(&graph[..1], &graph[1..]);
+    // The descent and the nordic run that ends 6 m from both ends join the lift.
+    let bottom = lift(&with, "l").0;
+    assert_eq!(
+        [end(&with, "d"), end(&with, "n2")],
+        [bottom.clone(), bottom.clone()]
+    );
+    // The descent and the lift are as without the runs out of the graph.
+    let lines = |bundle: &Value| {
+        let d = &item(bundle, "runs", "d")["segments"];
+        let d: Vec<Value> = d
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["line"].clone())
+            .collect();
+        (d, item(bundle, "lifts", "l")["line"].clone())
+    };
+    assert_eq!(lines(&with), lines(&without));
 }
 
 #[test]
