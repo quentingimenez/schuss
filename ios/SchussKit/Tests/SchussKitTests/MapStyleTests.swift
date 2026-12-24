@@ -71,6 +71,27 @@ func members(of data: Data?) -> [String: JSON] {
     (try? JSONDecoder().decode(JSON.self, from: data ?? Data()))?.members ?? [:]
 }
 
+/// Every address that `style` gives MapLibre to load, sorted: its glyphs, its sprite, and for
+/// each source its `url`, its `tiles` and a `data` that is a string. The attribution of a source
+/// is a credit that MapLibre shows, not an address: its link is allowed.
+func addresses(of style: [String: JSON]) -> [String] {
+    var found = (style["glyphs"]?.strings ?? []) + (style["sprite"]?.strings ?? [])
+    for source in (style["sources"]?.members ?? [:]).values.map(\.members) {
+        found += (source["url"]?.strings ?? []) + (source["tiles"]?.strings ?? [])
+        if case .string(let data) = source["data"] { found.append(data) }
+    }
+    return found.sorted()
+}
+
+/// Whether `address` leaves the app: a host without a scheme (`//host/…`), or a scheme, in any
+/// case, other than those of the files of the app.
+func leavesTheApp(_ address: String) -> Bool {
+    let address = address.lowercased().drop(while: \.isWhitespace)
+    let scheme = address.prefix { $0 != ":" && $0 != "/" }
+    let hasScheme = address.dropFirst(scheme.count).hasPrefix(":")
+    return address.hasPrefix("//") || (hasScheme && !["asset", "file"].contains(String(scheme)))
+}
+
 @Suite("The style of the map")
 struct MapStyleTests {
     @Test("is the file of style/dist of each palette", arguments: styles)
@@ -102,7 +123,16 @@ struct MapStyleTests {
             #expect(value.members["type"] == .string("geojson"), "\(source)")
             #expect(value.members["data"]?.members["features"] == .array([]), "\(source)")
         }
-        #expect(JSON.object(style).strings.filter { $0.hasPrefix("http") } == [])
+        // The glyphs of the app are the only address of the style, and they do not leave the app.
+        #expect(addresses(of: style) == [glyphs])
+        #expect(addresses(of: style).filter(leavesTheApp) == [])
+    }
+
+    @Test("writes a whole number as it was, without a fraction")
+    func wholeNumbers() throws {
+        let style = try #require(MapStyle.json(of: Data(#"{"version":8}"#.utf8), glyphs: glyphs))
+        let text = String(decoding: style, as: UTF8.self)
+        #expect(text.contains(#""version":8,"#) || text.contains(#""version":8}"#), "\(text)")
     }
 
     @Test("changes the glyphs of the style only, and writes any URL as JSON")
