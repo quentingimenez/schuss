@@ -38,7 +38,9 @@ l'essai : le nombre de points, la durée, le plus long trou et le nombre de poin
 - Sur iOS, une heure non finie, ou hors des bornes de la règle 1 une fois en millisecondes, donne
   un point rejeté `invalid_time` : la conversion ne plante jamais.
 - Les points d'un même lot se traitent dans l'ordre du tableau que donne le système.
-- Cette conversion est une fonction pure, testée comme le filtre.
+- Cette conversion est une fonction pure, testée comme le filtre. Elle reçoit les valeurs
+  brutes (l'heure, les coordonnées, `hasAccuracy()`, `verticalAccuracy`…), pas l'objet du
+  système : `android/core` et SchussKit sous Linux ne le voient pas.
 
 ## Le filtre
 
@@ -62,6 +64,7 @@ six règles, dans cet ordre ; sinon il est **rejeté**, pour la première règle
   seulement dans les points rejetés du résumé.
 - Un point à la latitude 91 et sans précision est rejeté `invalid_position` : la première règle
   enfreinte donne le rejet.
+- Règle 3 : une précision de -0,0 vaut 0, elle est gardée.
 - Règle 4 : le système peut donner d'abord une position ancienne, gardée en mémoire. Sans cette
   règle, elle créerait un faux trou.
 - Règle 6 : le point est gardé quand `distance × 1000 ≤ 60 × Δ`. La distance est en mètres ; `Δ`
@@ -110,8 +113,12 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
   route, il s'arrête.
 - Si l'app est tuée ou plante, l'enregistrement est fini. Au lancement suivant, l'app est à
   l'arrêt et montre le résumé relu du dernier enregistrement.
-- Si une écriture échoue (disque plein), le point n'est pas gardé et l'enregistrement s'arrête.
-  `tracking.error.storage` prend la place de `tracking.recording` jusqu'au prochain démarrage.
+- Si une écriture échoue (disque plein), l'enregistrement s'arrête. Le point ne compte ni dans
+  les points ni dans les rejetés. `tracking.error.storage` prend la place de
+  `tracking.recording` jusqu'au prochain démarrage.
+- Le **dernier enregistrement**, celui dont l'écran montre le résumé une fois à l'arrêt : dans
+  le même lancement de l'app, celui qui vient de finir, même sans point gardé ; après un
+  nouveau lancement, celui des fichiers.
 
 ## Les fichiers
 
@@ -127,6 +134,8 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
 - Le nom d'un fichier : `<début>-<numéro>`, puis l'extension du couloir.
   - `<début>` est l'instant de début, coupé à la seconde, en UTC : `20261224T093000Z`.
   - Si `<début>-0001` existe déjà, `<début>` avance d'une seconde jusqu'à un nom libre.
+    Au-delà de `99991231T235959Z`, il n'y a plus de nom : la logique n'en rend aucun, et
+    l'enregistrement ne démarre pas.
   - `<numéro>` part de `0001`, sur quatre chiffres au moins : `9999`, puis `10000`.
 - Les fichiers d'un enregistrement se lisent dans l'ordre de leur numéro, comparé comme un
   nombre. Le dernier enregistrement est celui dont le `<début>` est le plus grand.
@@ -182,6 +191,8 @@ fichiers d'un enregistrement : quand aucune ligne n'est abîmée, les deux donne
 | en attente | Il y a un baromètre, sans mesure valide encore | `barometer.pressure` et `barometer.waiting` |
 | mesuré | Une mesure valide est arrivée | `barometer.pressure` et la dernière mesure valide |
 
+- L'ordre du tableau tranche : absent, puis refusé, puis mesuré s'il y a une mesure valide,
+  sinon en attente. Android n'atteint jamais l'état refusé.
 - La valeur affichée est en hPa entiers, arrondie au plus proche, la moitié vers le haut
   (`floor(p + 0,5)`) : 1 013,5 donne 1 014, et 1 013,49 donne 1 013.
 - L'app lit le baromètre tant que l'écran de la carte est au premier plan, enregistrement ou
@@ -202,9 +213,12 @@ Sur la carte, un panneau en bas de l'écran :
 Les nombres s'écrivent en chiffres seuls, sans séparateur ni unité : l'unité est dans le texte.
 
 La position :
-- Android explique l'autorisation avant de la demander : `permission.location.reason` et le
-  bouton `permission.location.allow`, puis la demande du système. iOS porte
-  `permission.location.reason` dans la demande du système elle-même.
+- Android explique l'autorisation avant de la demander. Au premier appui sur `tracking.start`
+  sans autorisation, `permission.location.reason` et le bouton `permission.location.allow`
+  prennent la place du résumé. Ce bouton lance la demande du système.
+- Sur iOS, l'appui sur `tracking.start` lance la demande du système, qui porte
+  `permission.location.reason`.
+- Une fois l'autorisation exacte donnée, l'enregistrement démarre aussitôt.
 - Sans autorisation, `permission.location.denied` prend la place du résumé.
 - Avec la position approximative seule, c'est `permission.location.approximate` : pour
   l'enregistrement, elle vaut un refus.
@@ -225,8 +239,10 @@ jetons.
   tourne même si la notification est refusée.
 - La notification a pour titre `tracking.notification.title`, dans le canal
   `tracking.notification.channel`. Son icône est la couche monochrome de l'icône de l'app
-  (`design/dist/icons/android`).
-- Aucun réseau : au jalon 0, le manifeste fusionné n'a pas la permission `INTERNET`.
+  (`design/dist/icons/android`). Si elle se lit mal dans la barre d'état, le couloir en demande
+  une au couloir design.
+- Aucun réseau : au jalon 0, le manifeste fusionné n'a pas la permission `INTERNET`. MapLibre
+  la déclare : l'app la retire du manifeste fusionné (`tools:node="remove"`).
 - Sur l'émulateur, le test ajoute un fournisseur de test nommé `gps`, démarre l'enregistrement,
   éteint l'écran, pousse des points synthétiques dont il choisit les heures, après l'instant de
   début, puis attend le résumé exact : points, durée, trou, rejetés. S'il lui manque un droit ou
@@ -240,7 +256,7 @@ jetons.
   (`UIBackgroundModes`). Sans `pausesLocationUpdatesAutomatically` à faux, iOS peut couper les
   positions d'un téléphone posé.
 - L'autorisation est « pendant l'utilisation » seulement, et l'enregistrement démarre au premier
-  plan. L'app ne demande jamais « toujours ».
+  plan. Au jalon 0, l'app ne demande jamais « toujours ».
 - `NSLocationWhenInUseUsageDescription` est `permission.location.reason`, et
   `NSMotionUsageDescription` est `permission.motion.reason`. Ces textes ne se recopient pas à la
   main : un test les compare à `strings/fr.json`, comme pour `app.name`. L'orchestrateur
@@ -289,8 +305,8 @@ Les mêmes sur Android et sur iOS :
 - chaque frontière du résumé, et chaque état et frontière du baromètre ;
 - une écriture qui échoue arrête l'enregistrement ;
 - des propriétés : un point gardé est toujours après le précédent ; relire ce qu'on a écrit
-  redonne les mêmes points ; le résumé tenu à jour égale le résumé relu ; aucune suite de points
-  ne fait planter le filtre.
+  redonne les mêmes points ; les trois premières valeurs du résumé tenu à jour égalent celles
+  du résumé relu ; aucune suite de points ne fait planter le filtre.
 
 Android : le test sur l'émulateur de la section « Android », et la garde du manifeste sans
 `INTERNET`. iOS : les réglages de la section « iOS » sont testés, et l'essai de 30 minutes reste
@@ -303,6 +319,7 @@ Ces limites sont connues au jalon 0. Le suivi du jalon 2 les traite dans le cœu
   point (règle 4) ;
 - après un recul durable de l'horloge, chaque point est `not_after` jusqu'au prochain
   démarrage ;
+- une horloge reculée entre deux enregistrements fait passer l'ancien pour le dernier ;
 - l'altitude n'est pas ramenée au niveau de la mer ;
 - une ligne vidée vers le système peut se perdre si le téléphone s'éteint d'un coup ;
 - sur un vrai téléphone Android, rien n'est prouvé : ni la mise en veille, ni les économies de
