@@ -1025,6 +1025,8 @@ mod tests {
     const IOS_YML: &str = include_str!("../../.github/workflows/ios.yml");
     const ANDROID_YML: &str = include_str!("../../.github/workflows/android.yml");
     const ANDROID_EMULATOR_YML: &str = include_str!("../../.github/workflows/android-emulator.yml");
+    /// The text of the night, which `verify` does not replay ([`NOT_REPLAYED`]).
+    const NIGHTLY_YML: &str = include_str!("../../.github/workflows/nightly.yml");
 
     /// The workflow of the emulator tests, which `verify` does not replay: the drift tests check
     /// it all the same, with what an emulator needs on top ([`EMULATOR_JOB_KEYS`]…).
@@ -1703,6 +1705,61 @@ sudo udevadm trigger --name-match=kvm
             matches!(minutes.as_slice(), [Some(9..=20)]),
             "design.yml has one job, which may take 9 to 20 minutes: {timeouts:?}"
         );
+    }
+
+    /// The night mutates the whole of design/ (#58), in a job of its own: a red fuzz does not hide
+    /// it. Each of its steps runs every night, and its Node is the one that `ci_pins` compares.
+    #[test]
+    fn the_night_mutates_the_whole_of_design_in_a_job_of_its_own() {
+        const INSTALL: &str = "npm --prefix design ci --ignore-scripts";
+        const MUTATION: &str = "npm --prefix design run test:mutation:full";
+        let runs = |job: &workflow::Job| -> Vec<String> {
+            job.steps
+                .iter()
+                .filter_map(|step| step.run.clone())
+                .collect()
+        };
+        let jobs = workflow::read(NIGHTLY_YML).unwrap().jobs;
+        let Some(job) = jobs.iter().find(|job| runs(job) == [INSTALL, MUTATION]) else {
+            let all: Vec<Vec<String>> = jobs.iter().map(runs).collect();
+            panic!(
+                "no job of nightly.yml installs the tooling of design/, then runs {MUTATION}, \
+                 and nothing else: {all:?}"
+            );
+        };
+        for step in &job.steps {
+            assert_eq!(
+                step.condition, None,
+                "nightly.yml: job {} does not run a step every night: {step:?}",
+                job.id
+            );
+        }
+        assert!(
+            job.steps.iter().any(|step| step
+                .uses
+                .as_deref()
+                .is_some_and(|uses| uses.starts_with("actions/setup-node@"))),
+            "nightly.yml: job {} sets up no Node",
+            job.id
+        );
+        // The whole of design/ took 32 minutes on the runner, and design.yml gave it 50 (#56).
+        let minutes = job.timeout.as_deref().and_then(|text| text.parse().ok());
+        assert!(
+            minutes.is_some_and(|minutes: u32| minutes >= 50),
+            "nightly.yml: job {} may take {:?} minutes, less than the 50 of a full mutation",
+            job.id,
+            job.timeout
+        );
+        // The install of the night is the one of design.yml, the stage `design-npm`.
+        let install = STAGES.iter().find(|stage| stage.name == "design-npm");
+        assert_eq!(install.unwrap().argv(false).join(" "), INSTALL);
+    }
+
+    /// The night is never a check of a merge: nothing of a PR or of a push starts it.
+    #[test]
+    fn the_night_runs_on_a_schedule_or_by_hand_only() {
+        let events = workflow::read(NIGHTLY_YML).unwrap().events;
+        assert_eq!(events, ["schedule", "workflow_dispatch"]);
     }
 
     /// The single-line runs that check nothing: each installs targets of `no-std`, which

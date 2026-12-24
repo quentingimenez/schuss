@@ -134,7 +134,10 @@ fn the_nightly_toolchain_of_the_fuzz_is_the_same_in_ci_and_in_the_workspace() {
 fn node_has_the_same_version_in_every_workflow_and_in_the_workspace() {
     let image = after(DOCKERFILE, "FROM node:");
     let version = image.strip_suffix("-bookworm-slim").unwrap();
+    // The night mutates the whole of design/ with Stryker (#58).
+    let nightly = nightly_yml();
     for (name, workflow) in [
+        ("nightly.yml", nightly.as_str()),
         ("repo.yml", REPO_YML),
         ("ci-gate.yml", CI_GATE_YML),
         ("gate-mutation.yml", GATE_MUTATION_YML),
