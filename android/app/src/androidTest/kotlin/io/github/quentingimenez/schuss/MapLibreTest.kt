@@ -1,6 +1,7 @@
 package io.github.quentingimenez.schuss
 
 import android.os.SystemClock
+import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -20,7 +21,6 @@ import org.junit.runner.RunWith
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * What the app asks of MapLibre, read on its own objects, on a device: the style it loads, the
@@ -32,23 +32,32 @@ class MapLibreTest {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
 
+    /** The views under [root], itself included. */
+    private fun views(root: View): List<View> {
+        val found = mutableListOf<View>()
+        compose.runOnUiThread {
+            val views = mutableListOf(root)
+            while (views.isNotEmpty()) {
+                val view = views.removeAt(0)
+                found += view
+                val group = view as? ViewGroup
+                views += (0 until (group?.childCount ?: 0)).mapNotNull { group?.getChildAt(it) }
+            }
+        }
+        return found
+    }
+
+    /** The views of MapLibre in the window of the app. */
+    private fun mapViews(): List<MapView> =
+        views(compose.activity.window.decorView).filterIsInstance<MapView>()
+
     /** The view of MapLibre in the window of the app, once the shell says its map has loaded. */
     private fun view(): MapView {
         val loading = compose.activity.getString(R.string.map_loading)
         compose.waitUntil("the map has loaded", TIMEOUT) {
             compose.onAllNodesWithText(loading).fetchSemanticsNodes().isEmpty()
         }
-        val found = mutableListOf<MapView>()
-        compose.runOnUiThread {
-            val views = mutableListOf<View>(compose.activity.window.decorView)
-            while (views.isNotEmpty()) {
-                val view = views.removeAt(0)
-                found += listOfNotNull(view as? MapView)
-                val group = view as? ViewGroup
-                views += (0 until (group?.childCount ?: 0)).mapNotNull { group?.getChildAt(it) }
-            }
-        }
-        return found.single()
+        return mapViews().single()
     }
 
     /** What [read] gives of the map of [view], which is ready. */
@@ -94,14 +103,26 @@ class MapLibreTest {
         return covered
     }
 
+    /** Whether [view] has a surface to draw on. */
+    private fun hasSurface(view: MapView): Boolean {
+        val surfaces = views(view).filterIsInstance<SurfaceView>()
+        var valid = false
+        compose.runOnUiThread { valid = surfaces.any { it.holder.surface.isValid } }
+        return valid
+    }
+
     @Test
     fun drawsItsFirstFramesAndDropsTheColourThatCoveredItsSurface() {
-        val view = view()
-        val frames = AtomicInteger()
+        val started = SystemClock.uptimeMillis()
+        val now = { SystemClock.uptimeMillis() - started }
+        // The view as soon as the shell has it: each frame it draws from then on is counted.
+        compose.waitUntil("the shell has the view of MapLibre", TIMEOUT) { mapViews().isNotEmpty() }
+        val view = mapViews().single()
+        val frames = CopyOnWriteArrayList<Long>()
         val errors = CopyOnWriteArrayList<String>()
         compose.runOnUiThread {
             view.addOnDidFinishRenderingFrameListener(
-                MapView.OnDidFinishRenderingFrameListener { _, _, _ -> frames.incrementAndGet() },
+                MapView.OnDidFinishRenderingFrameListener { _, _, _ -> frames += now() },
             )
             view.addOnRenderErrorListener(
                 object : MapView.OnRenderErrorListener {
@@ -113,22 +134,35 @@ class MapLibreTest {
                 },
             )
         }
+        val listening = now()
+        view()
+        val loaded = now()
         // MapLibre drops the foreground of its view once it has drawn three frames of its style.
+        var surface: Long? = null
         val deadline = SystemClock.uptimeMillis() + TIMEOUT
         while (covered(view) && SystemClock.uptimeMillis() < deadline) {
-            SystemClock.sleep(100)
+            if (surface == null && hasSurface(view)) {
+                surface = now()
+            }
+            SystemClock.sleep(50)
         }
         if (covered(view)) {
             // What tells a map at rest from a map that cannot draw: the frames it draws when asked.
-            val atRest = frames.get()
+            val atRest = frames.toList()
+            val asked = now()
             repeat(5) {
                 compose.runOnUiThread { view.getMapAsync { it.triggerRepaint() } }
                 SystemClock.sleep(200)
             }
+            val size = "${view.width} x ${view.height}"
+            val shown = "attached ${view.isAttachedToWindow}, shown ${view.isShown}, $size"
             fail(
-                "the view of MapLibre is still covered after $TIMEOUT ms. Frames drawn since the " +
-                    "style loaded: $atRest, then ${frames.get() - atRest} once asked to repaint; " +
-                    "still covered after them: ${covered(view)}; errors of the renderer: $errors",
+                "the view of MapLibre is still covered after $TIMEOUT ms. In ms since the test " +
+                    "started: it counts the frames from $listening, sees the style loaded at " +
+                    "$loaded and a surface at $surface, and the frames are drawn at $atRest. " +
+                    "Asked to repaint at $asked, it draws ${frames.size - atRest.size} frames, " +
+                    "the first ones at ${frames.drop(atRest.size).take(5)}; still covered after " +
+                    "them: ${covered(view)}. The view: $shown. Errors of the renderer: $errors",
             )
         }
     }
