@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import io.github.quentingimenez.schuss.core.MapState
 import io.github.quentingimenez.schuss.core.appearance
 import uniffi.schuss.coreVersion
 
@@ -21,6 +22,8 @@ class MainActivity : ComponentActivity() {
                         appearance(theme = null, scheme = null, systemDark = isSystemInDarkTheme()),
                     ),
                 version = version,
+                state = MapState.LOADING,
+                map = {},
             )
         }
     }
