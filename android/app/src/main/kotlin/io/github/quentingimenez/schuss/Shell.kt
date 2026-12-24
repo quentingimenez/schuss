@@ -105,7 +105,8 @@ fun Shell(
 
 /**
  * The credit of the sources of the map, on one line, which opens their licence. Its text is small:
- * what answers a tap is as high as a touch target, over it.
+ * what answers a tap is as high as a touch target, over it. On a phone where no app opens the
+ * licence, a tap opens nothing.
  */
 @Composable
 private fun Credit(
@@ -113,11 +114,18 @@ private fun Credit(
     modifier: Modifier,
 ) {
     val links = LocalUriHandler.current
+    val open = {
+        try {
+            links.openUri(LICENCE)
+        } catch (_: IllegalArgumentException) {
+            // No app opens the address: UriHandler.openUri says so by throwing.
+        }
+    }
     BasicText(
         text = stringResource(R.string.map_attribution),
         modifier =
             modifier
-                .clickable { links.openUri(LICENCE) }
+                .clickable(onClick = open)
                 .heightIn(min = SchussTokens.touchTarget)
                 .wrapContentHeight(Alignment.Bottom)
                 .background(palette.card)
