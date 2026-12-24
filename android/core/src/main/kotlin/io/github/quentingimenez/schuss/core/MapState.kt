@@ -8,8 +8,8 @@ enum class MapState {
     ;
 
     companion object {
-        /** The state of a map that has said nothing yet. */
-        fun initial(): MapState = TODO("the state of a map that has said nothing yet")
+        /** The state of a map that has said nothing yet: it loads its style. */
+        fun initial(): MapState = LOADING
     }
 }
 

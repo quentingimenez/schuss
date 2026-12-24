@@ -234,6 +234,9 @@ class MapStyleTest {
                 """{"a":1,"b":2,"a":3}""",
                 """{"a":{"b":1,"b":2}}""",
                 """{"a":[{"b":1,"b":2}]}""",
+                // On both sides of an array and of an object, which close before the second.
+                """{"a":1,"b":[],"a":2}""",
+                """{"a":1,"b":{},"a":2}""",
                 // The same key in two spellings, and with blanks before its colon.
                 """{"a":1,"\u0061":2}""",
                 "{\"a\" :1,\"a\"\n:2}",
