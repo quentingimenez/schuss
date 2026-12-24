@@ -250,6 +250,30 @@ test('a script runs Stryker as stryker run, and no package.json configures Babel
   assert.deepEqual(packageRefusals('package.json', {}), []);
 });
 
+test('a lane may mutate its diff by a script of its own, next to a full `stryker run`, and nothing more', () => {
+  // The design lane, as the web lane: its script gives Stryker the changed lines, and the lane
+  // tests that script itself. The full mutation of the night stays `stryker run`.
+  const design = { 'test:mutation': 'node mutate-diff.mjs', 'test:mutation:full': 'stryker run' };
+  assert.deepEqual(packageRefusals('design/package.json', { scripts: design }), []);
+  assert.deepEqual(packageRefusals('web/package.json', { scripts: { 'test:mutation': 'node scripts/mutate-diff.mjs' } }), []);
+  // A script that names Stryker is still `stryker run`, whatever the script next to it does.
+  assert.deepEqual(
+    packageRefusals('design/package.json', {
+      scripts: {
+        ...design,
+        'test:mutation:full': 'stryker run --mutate color.mjs',
+        both: 'node mutate-diff.mjs && stryker run',
+        quiet: 'node mutate-diff.mjs; stryker run --dryRunOnly',
+      },
+    }),
+    [
+      'design/package.json: the script test:mutation:full runs Stryker otherwise than `stryker run`',
+      'design/package.json: the script both runs Stryker otherwise than `stryker run`',
+      'design/package.json: the script quiet runs Stryker otherwise than `stryker run`',
+    ],
+  );
+});
+
 // A repository with one commit of `files` (path → text), then `untracked` written after it.
 function repository(files, untracked = {}) {
   const root = mkdtempSync(join(tmpdir(), 'directives-'));
