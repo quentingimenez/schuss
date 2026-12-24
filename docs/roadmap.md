@@ -57,8 +57,9 @@ remettre l'architecture en cause.
   - web : coque, carte, PWA ;
   - design : la déclinaison de l'identité choisie.
 - **Vague 2**, l'intégration : les trois apps affichent la station de référence à travers le
-  cœur, hors-ligne. Avant elle, l'API 2 du cœur donne ce que la carte dessine. Puis tes essais
-  sur iPhone.
+  cœur, hors-ligne. Le crédit de la carte devient celui du paquet ouvert
+  ([décision 0020](decisions/0020-credit-de-la-carte.md)). Avant elle, l'API 2 du cœur donne ce
+  que la carte dessine. Puis tes essais sur iPhone.
 
 ## J1 : la carte
 

@@ -34,8 +34,8 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
   SideStore le signe sur le téléphone. Pas d'extension ni de droit (entitlement) sans décision :
   chacun coûte un identifiant d'app à SideStore.
 - **Une seule ligne de crédit sur la carte**, dessinée par l'app : l'`attribution` du paquet
-  ouvert, sinon `map.attribution`. Elle ouvre la page de copyright d'OpenStreetMap. Le bouton
-  d'attribution et le logo de MapLibre restent cachés
+  ouvert, sinon `map.attribution`. Elle est toujours visible, sans geste, et ouvre la page de
+  copyright d'OpenStreetMap. Le bouton d'attribution et le logo de MapLibre restent cachés
   ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)).
 - Le couloir lit sans y toucher : les contrats, `docs/specs/`, `strings/`, `design/dist/`,
   `style/` et `ffi/bindings/swift/`.

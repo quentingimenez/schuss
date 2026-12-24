@@ -30,9 +30,10 @@ périmètre ; plus tard, ce sera un partenariat ou des signalements faits par le
 - Sur la carte, c'est une seule ligne, que l'app dessine : le crédit du paquet ouvert, sinon
   `map.attribution` ([décision 0020](decisions/0020-credit-de-la-carte.md)).
 - Les mentions exigées par le relief, la météo et le fond de carte s'ajoutent une fois leurs
-  licences vérifiées au J0.
-- Les paquets de station sont des bases de données dérivées : ils sont publiés sous ODbL, avec
-  la même attribution.
+  licences vérifiées au J0. Celles de ce que la carte montre entrent dans cette même ligne,
+  jamais dans une seconde.
+- Les paquets de station sont des bases de données dérivées : ils sont publiés sous ODbL, chacun
+  avec son crédit (`attribution`), qui nomme ses sources.
 
 ## Les paquets de station
 
