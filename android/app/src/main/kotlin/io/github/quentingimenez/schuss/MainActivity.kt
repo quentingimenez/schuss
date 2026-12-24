@@ -4,7 +4,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import io.github.quentingimenez.schuss.core.MapState
 import io.github.quentingimenez.schuss.core.appearance
 import uniffi.schuss.coreVersion
@@ -16,15 +20,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val version = coreVersion()
         setContent {
-            Shell(
-                palette =
-                    palettes.of(
-                        appearance(theme = null, scheme = null, systemDark = isSystemInDarkTheme()),
-                    ),
-                version = version,
-                state = MapState.LOADING,
-                map = {},
-            )
+            val palette =
+                palettes.of(
+                    appearance(theme = null, scheme = null, systemDark = isSystemInDarkTheme()),
+                )
+            // Until the map of MapLibre takes this place: the colour of a map that loads.
+            Shell(palette = palette, version = version, state = MapState.LOADING) {
+                Box(Modifier.fillMaxSize().background(palette.mapBase))
+            }
         }
     }
 }

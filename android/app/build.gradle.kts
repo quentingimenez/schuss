@@ -1,7 +1,8 @@
 // The app: views in Compose on the logic of :core, with the texts of strings/fr.json, which :strings
-// turns into string resources at each build, and the colours of design/dist/SchussTokens.kt,
-// compiled as a source. The Rust core is libschuss_ffi.so for each ABI, which cargo-ndk builds at
-// each build, called through :bindings and JNA. A debug build only: no signing key.
+// turns into string resources at each build, the colours of design/dist/SchussTokens.kt, compiled
+// as a source, and the styles of the map of style/dist, packed as assets. The Rust core is
+// libschuss_ffi.so for each ABI, which cargo-ndk builds at each build, called through :bindings and
+// JNA. A debug build only: no signing key.
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.BuiltArtifactsLoader
 import java.util.zip.ZipEntry
@@ -372,6 +373,8 @@ androidComponents {
             GenerateColors::outputDirectory,
         )
         variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoNdk, CargoNdk::outputDirectory)
+        // The styles of the map, packed as assets from where the design lane writes them.
+        variant.sources.assets?.addStaticSourceDirectory(workspace.resolve("style/dist").path)
         val variantName = variant.name.replaceFirstChar(Char::uppercaseChar)
         val buildTools = android.buildToolsVersion
         // The phones of 64 bits and the emulators of x86_64, whatever abiFilters says.
