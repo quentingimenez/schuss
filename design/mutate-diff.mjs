@@ -66,9 +66,10 @@ export function count(report) {
     .filter((mutant) => mutant.status !== 'Ignored').length;
 }
 
-function git(args, cwd) {
+function git(args, cwd, env) {
   return execFileSync('git', ['-c', 'core.quotePath=false', ...args], {
     cwd,
+    env,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -79,9 +80,9 @@ export function main({ cwd = process.cwd(), env = process.env, run = git, log = 
   let base;
   let entries;
   try {
-    base = run(['merge-base', 'HEAD', upstream(env)], cwd).trim();
-    const diff = run(['diff', '-U0', '--relative', '--no-prefix', '--no-color', '--no-ext-diff', '--no-renames', base, '--'], cwd);
-    const untracked = run(['ls-files', '-z', '--others', '--exclude-standard'], cwd).split('\0');
+    base = run(['merge-base', 'HEAD', upstream(env)], cwd, env).trim();
+    const diff = run(['diff', '-U0', '--relative', '--no-prefix', '--no-color', '--no-ext-diff', '--no-renames', base, '--'], cwd, env);
+    const untracked = run(['ls-files', '-z', '--others', '--exclude-standard'], cwd, env).split('\0');
     entries = [...parseDiff(diff).map(({ file, start, end }) => `${file}:${start}-${end}`), ...untracked.filter(mutable)];
   } catch (error) {
     log(`mutate-diff: ${error.message}`);

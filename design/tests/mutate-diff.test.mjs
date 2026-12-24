@@ -437,6 +437,19 @@ test('main reads the changes of the branch in design/, committed or not, whateve
   assert.deepEqual(lines, ['mutate-diff: stryker failed: exit code 3']);
 });
 
+test('main runs git in the environment it is given', () => {
+  const { design } = repository();
+  write(design, { 'color.mjs': 'one\n2\nthree\nfour\nfive\nsix\nseven\neight\nnine\n' });
+  const bin = standIn();
+  const lines = [];
+  // A GIT_DIR that is no repository: the git of this process would read the one of design/.
+  const env = { ...ENV, PATH: `${bin}:${process.env.PATH}`, STRYKER_DOES: 'fail', GIT_DIR: join(scratch(), 'none') };
+  assert.equal(main({ cwd: design, env, log: (line) => lines.push(line) }), 2);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^mutate-diff: .*not a git repository/s);
+  assert.equal(noted(bin, 'calls'), null);
+});
+
 // Runs `node <args>` in `cwd`, as npm runs the script: with a stryker on the PATH that does `does`.
 function node(args, cwd, does) {
   const bin = standIn();
