@@ -1,7 +1,7 @@
 // The mutation of the lines of design/ that a branch changes (mutate-diff.mjs, which npm runs as
-// `test:mutation`): the files and the lines that Stryker gets, what the last line says, which
-// `cargo xtask verify` reads, and when the run fails. The stand-in of Stryker is a shell script
-// and the repositories are made with git: these tests run under Linux, in Coder and in the CI.
+// `test:mutation`): the files and the lines that Stryker gets, what the last line says, and when
+// the run fails. The stand-in of Stryker is a shell script and the repositories are made with git:
+// these tests run under Linux, in Coder and in the CI.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';

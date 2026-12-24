@@ -252,7 +252,7 @@ test('a script runs Stryker as stryker run, and no package.json configures Babel
 
 test('a lane may mutate its diff by a script of its own, next to a full `stryker run`, and nothing more', () => {
   // The design lane, as the web lane: its script gives Stryker the changed lines, and the lane
-  // tests that script itself. The full mutation of the night stays `stryker run`.
+  // tests that script itself. The full mutation stays `stryker run`.
   const design = { 'test:mutation': 'node mutate-diff.mjs', 'test:mutation:full': 'stryker run' };
   assert.deepEqual(packageRefusals('design/package.json', { scripts: design }), []);
   assert.deepEqual(packageRefusals('web/package.json', { scripts: { 'test:mutation': 'node scripts/mutate-diff.mjs' } }), []);
