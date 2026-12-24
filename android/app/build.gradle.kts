@@ -419,6 +419,8 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.ui)
     implementation(libs.activity.compose)
+    // The map: MapLibre Native Android, with OpenGL ES.
+    implementation(libs.maplibre.android)
     testImplementation(libs.junit4)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
