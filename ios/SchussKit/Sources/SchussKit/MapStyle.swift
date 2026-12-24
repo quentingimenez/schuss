@@ -15,8 +15,7 @@ public enum MapStyle {
         do {
             guard var object = try JSONSerialization.jsonObject(with: style) as? [String: Any]
             else { return nil }
-            // A call on a line of its own, which Muter removes: it finds no other mutant in this
-            // file, and ios/scripts/muter-verdict.sh fails a file without one.
+            // A call, not a subscript: Muter can remove it, and has no other mutant in this file.
             object.updateValue(glyphs, forKey: "glyphs")
             return try JSONSerialization.data(withJSONObject: object)
         } catch {
