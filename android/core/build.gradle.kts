@@ -33,6 +33,8 @@ sourceSets.test {
 }
 
 dependencies {
+    // Reads and writes the style of the map (MapStyle.kt).
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotest.property)
