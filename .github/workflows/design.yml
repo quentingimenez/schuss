@@ -4,8 +4,9 @@ name: design
 # the colour maths, the build), the committed design/dist/ against what the build writes, byte
 # for byte and without writing over it, the npm audit of the design lockfile, and on a PR the
 # mutation testing of the changed lines of design/ (design/mutate-diff.mjs: every mutant killed,
-# or justified next to the code). `cargo xtask verify` replays these command lines verbatim: every
-# single-line `run:` here is a stage of xtask/src/verify.rs.
+# or justified next to the code); the night mutates the whole lane (nightly.yml). `cargo xtask
+# verify` replays these command lines verbatim: every single-line `run:` here is a stage of
+# xtask/src/verify.rs.
 
 on:
   pull_request:

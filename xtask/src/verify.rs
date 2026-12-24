@@ -1054,7 +1054,8 @@ mod tests {
         ("ci-gate.yml", "it waits for the checks of a PR on GitHub"),
         (
             "nightly.yml",
-            "a signal of the night, never a check of a merge: each fuzz target for 45 s",
+            "a signal of the night, never a check of a merge: each fuzz target for 45 s, and \
+             the mutation of the whole of design/",
         ),
     ];
 

@@ -2,8 +2,11 @@ name: nightly
 
 # The night (docs/verification.md, "La nuit"): a signal, never a check of a merge. `verify` does
 # not replay it (NOT_REPLAYED in xtask/src/verify.rs). It fuzzes each target of each <lane>/fuzz/
-# for 45 s, from its seeds, on a nightly toolchain. A red night is documented, justified or fixed,
-# and each crash becomes a seed and a test of its lane.
+# for 45 s, from its seeds, on a nightly toolchain, and it mutates the whole of design/, of which
+# a PR mutates the changed lines only (design.yml). Each has a job of its own: a red one does not
+# hide the other. A red night is documented, justified or fixed; each crash becomes a seed and a
+# test of its lane, and each mutant left undetected is killed by a test or justified next to the
+# code.
 
 on:
   schedule:
@@ -40,3 +43,23 @@ jobs:
           path: "*/fuzz/artifacts/"
           if-no-files-found: ignore
           retention-days: 30
+
+  design-mutation:
+    name: night design mutation
+    runs-on: ubuntu-24.04
+    # Every mutant of the JavaScript of design/, each a run of the whole suite: 32 minutes on this
+    # runner for 1135 mutants, before the script of the mutation of the diff and its tests.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Node of .devcontainer/Dockerfile (checked by xtask/tests/ci_pins.rs).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: design/package-lock.json
+      - run: npm --prefix design ci --ignore-scripts
+      # design/stryker.config.mjs: the log names each mutant left undetected, and fails on one.
+      - run: npm --prefix design run test:mutation:full
