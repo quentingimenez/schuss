@@ -4,8 +4,11 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -14,8 +17,10 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.quentingimenez.schuss.core.LICENCE
 import io.github.quentingimenez.schuss.core.MapState
 import io.github.quentingimenez.schuss.design.SchussPalette
 import org.junit.Assert.assertEquals
@@ -38,14 +43,23 @@ class ShellStatesTest {
 
     private fun text(id: Int): String = compose.activity.getString(id)
 
-    /** Shows the shell in [state] in place of the one of the activity; returns its palette. */
-    private fun show(state: MapState): SchussPalette {
+    /**
+     * Shows the shell in [state] in place of the one of the activity; returns its palette. Its
+     * credit opens the licence with [links], those of the system when null.
+     */
+    private fun show(
+        state: MapState,
+        links: UriHandler? = null,
+    ): SchussPalette {
         val palette = givre(compose.activity)
         compose.enableAccessibilityChecks()
         compose.runOnUiThread {
             compose.activity.setContent {
-                Shell(palette = palette, version = "0.0.0", state = state) {
-                    Box(Modifier.fillMaxSize().background(palette.mapBase).testTag(stand))
+                val opening = links ?: LocalUriHandler.current
+                CompositionLocalProvider(LocalUriHandler provides opening) {
+                    Shell(palette = palette, version = "0.0.0", state = state) {
+                        Box(Modifier.fillMaxSize().background(palette.mapBase).testTag(stand))
+                    }
                 }
             }
         }
@@ -75,6 +89,24 @@ class ShellStatesTest {
         compose.onNodeWithText(text(R.string.map_loading)).assertDoesNotExist()
         assertShowsTheMapAndItsCredit()
         compose.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun onAPhoneWhereNoAppOpensTheLicenceTheCreditOpensNothingAndTheShellStays() {
+        // What the system answers when no app opens an address (UriHandler.openUri).
+        val asked = mutableListOf<String>()
+        val none =
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    asked += uri
+                    throw IllegalArgumentException("no app opens $uri")
+                }
+            }
+        show(MapState.READY, none)
+        compose.onNodeWithText(text(R.string.map_attribution)).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(LICENCE), asked)
+        assertShowsTheMapAndItsCredit()
     }
 
     @Test
