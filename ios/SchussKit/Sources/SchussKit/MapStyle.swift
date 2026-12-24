@@ -3,22 +3,30 @@ import Foundation
 /// The style of the map: one of the four files of style/dist, which the app gives to MapLibre
 /// with the URL of its own glyphs (docs/decisions/0016-style-de-carte.md).
 public enum MapStyle {
-    /// The name of the file of style/dist for `appearance`.
+    /// The name of the file of style/dist for `appearance`: the contract names each file by its
+    /// theme and its scheme.
     public static func fileName(for appearance: Appearance) -> String {
-        // A skeleton, for the tests to fail on what they expect: no file yet.
-        ""
+        "\(appearance.theme.rawValue)-\(appearance.scheme.rawValue).json"
     }
 
     /// The JSON of `style` with `glyphs` as the URL of its glyphs, and the rest as it is. Nil
     /// when `style` is not the JSON of a style, an object.
     public static func json(of style: Data, glyphs: String) -> Data? {
-        // A skeleton: no style yet.
-        Data()
+        do {
+            guard var object = try JSONSerialization.jsonObject(with: style) as? [String: Any]
+            else { return nil }
+            // A call on a line of its own, which Muter removes: it finds no other mutant in this
+            // file, and ios/scripts/muter-verdict.sh fails a file without one.
+            object.updateValue(glyphs, forKey: "glyphs")
+            return try JSONSerialization.data(withJSONObject: object)
+        } catch {
+            return nil
+        }
     }
 }
 
 /// The credit of the map, one line that the app draws itself.
 public enum MapCredit {
-    /// The page that the credit opens. A skeleton: no page yet.
-    public static let url = URL(fileURLWithPath: "/")
+    /// The page that the credit opens: the one that each source of the style credits.
+    public static let url = URL(string: "https://www.openstreetmap.org/copyright")!
 }

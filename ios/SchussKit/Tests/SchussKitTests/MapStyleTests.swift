@@ -122,6 +122,14 @@ struct MapStyleTests {
         #expect(MapStyle.json(of: Data(text.utf8), glyphs: glyphs) == nil)
     }
 
+    @Test("takes an empty object, the smallest style, and refuses what follows a style")
+    func smallest() {
+        let style = MapStyle.json(of: Data("{}".utf8), glyphs: glyphs)
+        #expect(members(of: style) == ["glyphs": .string(glyphs)])
+        #expect(MapStyle.json(of: Data("{}{}".utf8), glyphs: glyphs) == nil)
+        #expect(MapStyle.json(of: Data("{}]".utf8), glyphs: glyphs) == nil)
+    }
+
     @Test("refuses a style cut before its last brace, not after")
     func cut() throws {
         let whole = try contract("givre-light.json")
