@@ -350,6 +350,32 @@ test('main runs the stryker of the environment it is given, not the one of its o
   assert.equal(noted(WITNESS, 'ran'), null);
 });
 
+test('main refuses a module whose name Stryker would read as several entries or as a pattern', () => {
+  for (const mark of [',', '*', '?', '[', ']', '{', '}', '!', '\\']) {
+    const name = `a${mark}b.mjs`;
+    // git writes a name with a backslash as a C string.
+    const header = mark === '\\' ? JSON.stringify(name) : name;
+    const changed = ['--- /dev/null', `+++ ${header}`, '@@ -0,0 +1 @@', '+one', ''].join('\n');
+    // A changed module, then one that git does not track yet.
+    for (const answers of [
+      { diff: changed, 'ls-files': [] },
+      { diff: '', 'ls-files': [name] },
+    ]) {
+      const { bin, go, lines } = setup('pass', answers);
+      assert.equal(go(), 2, name);
+      assert.deepEqual(lines, [`mutate-diff: Stryker cannot mutate ${name}: it splits --mutate on commas and reads each entry as a pattern`]);
+      assert.equal(noted(bin, 'calls'), null);
+    }
+  }
+});
+
+test('main takes any name of a file that Stryker does not mutate', () => {
+  const { bin, go, lines } = setup('fail', { diff: '', 'ls-files': ['tests/a,b.test.mjs', 'notes [draft]!.txt', 'pictograms/a*b.mjs'] });
+  assert.equal(go(), 0);
+  assert.deepEqual(lines, ['mutate-diff: nothing to mutate, no line changed since 0123abc']);
+  assert.equal(noted(bin, 'calls'), null);
+});
+
 test('main never reads the report of an earlier run', () => {
   const { cwd, go, lines } = setup('nothing');
   write(cwd, { [REPORT]: JSON.stringify(report('Killed')) });

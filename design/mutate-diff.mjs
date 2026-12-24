@@ -6,7 +6,8 @@
 // mutation of `cargo xtask verify`. Stryker fails on any mutant left undetected. The last line
 // says how many mutants Stryker tested, from its JSON report, or that there was nothing to mutate.
 // Exit code: 0 when Stryker passes, or when no line changed; Stryker's code when it fails, 1 when
-// a signal stops it; 2 when git fails, when Stryker cannot start or writes no report.
+// a signal stops it; 2 when git fails, when Stryker cannot start or writes no report, or when a
+// changed module has a name that Stryker would not read as one file.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,6 +20,10 @@ export const REPORT = 'reports/mutation/mutation.json';
 export function mutable(file) {
   return !file.includes('/') && file.endsWith('.mjs') && file !== 'stryker.config.mjs';
 }
+
+// What a name must not hold: Stryker splits the value of `--mutate` on commas, and reads each
+// entry as a glob pattern, where a backslash escapes. It would mutate another file, or none.
+const NOT_PLAIN = /[,*?[\]{}!\\]/;
 
 // The path of a `+++ ` line of `git diff --no-prefix`: git ends a path that holds a space with a
 // tab, and writes a path with a quote, a backslash or a control character as a C string, which
@@ -82,16 +87,23 @@ function git(args, cwd, { GIT_DIFF_OPTS: _, ...env }) {
 // Mutates the changed lines, says what it tested, and gives the exit code.
 export function main({ cwd = process.cwd(), env = process.env, run = git, log = console.log } = {}) {
   let base;
-  let entries;
+  let ranges;
+  let added;
   try {
     base = run(['merge-base', 'HEAD', upstream(env)], cwd, env).trim();
-    const diff = run(['diff', '-U0', '--inter-hunk-context=0', '--relative', '--no-prefix', '--no-color', '--no-ext-diff', '--no-renames', base, '--'], cwd, env);
-    const untracked = run(['ls-files', '-z', '--others', '--exclude-standard'], cwd, env).split('\0');
-    entries = [...parseDiff(diff).map(({ file, start, end }) => `${file}:${start}-${end}`), ...untracked.filter(mutable)];
+    const options = ['-U0', '--inter-hunk-context=0', '--relative', '--no-prefix', '--no-color', '--no-ext-diff', '--no-renames'];
+    ranges = parseDiff(run(['diff', ...options, base, '--'], cwd, env));
+    added = run(['ls-files', '-z', '--others', '--exclude-standard'], cwd, env).split('\0').filter(mutable);
   } catch (error) {
     log(`mutate-diff: ${error.message}`);
     return 2;
   }
+  const refused = [...ranges.map(({ file }) => file), ...added].find((file) => NOT_PLAIN.test(file));
+  if (refused !== undefined) {
+    log(`mutate-diff: Stryker cannot mutate ${refused}: it splits --mutate on commas and reads each entry as a pattern`);
+    return 2;
+  }
+  const entries = [...ranges.map(({ file, start, end }) => `${file}:${start}-${end}`), ...added];
   if (entries.length === 0) {
     log(`mutate-diff: nothing to mutate, no line changed since ${base}`);
     return 0;
