@@ -5,6 +5,12 @@ enum class MapState {
     LOADING,
     READY,
     FAILED,
+    ;
+
+    companion object {
+        /** The state of a map that has said nothing yet. */
+        fun initial(): MapState = TODO("the state of a map that has said nothing yet")
+    }
 }
 
 /** What the map says of the style it was given. */

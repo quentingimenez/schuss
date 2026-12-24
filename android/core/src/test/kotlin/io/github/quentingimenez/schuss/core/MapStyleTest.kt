@@ -3,6 +3,9 @@ package io.github.quentingimenez.schuss.core
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.boolean
 import io.kotest.property.arbitrary.enum
+import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.list
+import io.kotest.property.arbitrary.map
 import io.kotest.property.arbitrary.string
 import io.kotest.property.checkAll
 import kotlinx.coroutines.runBlocking
@@ -24,6 +27,12 @@ class MapStyleTest {
             "poudreuse-light.json",
             "poudreuse-dark.json",
         )
+
+    /** A text of any code points of Unicode, a half of a surrogate pair alone among them. */
+    private val anyText =
+        Arb.list(Arb.int(Character.MIN_CODE_POINT..Character.MAX_CODE_POINT), 0..16).map { points ->
+            buildString { points.forEach(::appendCodePoint) }
+        }
 
     private fun contract(file: String): String {
         val style = javaClass.getResource("/$file") ?: fail("style/dist has no $file")
@@ -158,8 +167,14 @@ class MapStyleTest {
         assertOnlyTheGlyphsChange(style, "a\"b\\c\nd")
         assertOnlyTheGlyphsChange(style, "\$1\\1\${range}")
         assertOnlyTheGlyphsChange(style, "")
+        // Beyond ASCII: a letter of French, the first and the last control characters, a line
+        // separator that JavaScript reads as a line end, and a character of two UTF-16 units.
+        for (glyphs in listOf("é", "\u0000", "\u001F", "\u2028", "\uD83C\uDFBF")) {
+            assertOnlyTheGlyphsChange(style, glyphs)
+        }
         runBlocking {
             checkAll(Arb.string()) { glyphs -> assertOnlyTheGlyphsChange(style, glyphs) }
+            checkAll(anyText) { glyphs -> assertOnlyTheGlyphsChange(style, glyphs) }
         }
     }
 
@@ -173,8 +188,67 @@ class MapStyleTest {
 
     @Test
     fun aTextThatIsNoStyleIsRefused() {
-        for (text in listOf("", "{", "[]", "\"glyphs\"")) {
+        // Cut short, another value than an object, and an object with something after it.
+        for (text in listOf("", "{", "[]", "\"glyphs\"", "8", "null", "{}{}", "{}]")) {
             assertThrows<IllegalArgumentException>(text) { withGlyphs(text, GLYPHS) }
         }
+    }
+
+    @Test
+    fun theSmallestStyleTakesTheGlyphsOfTheAppAlone() {
+        assertEquals(mapOf("glyphs" to GLYPHS), json(withGlyphs("{}", GLYPHS)))
+    }
+
+    @Test
+    fun aValueWithoutQuotesThatIsNoNumberNorTrueFalseOrNullIsRefused() {
+        // A word, the words of JSON in another spelling, and what looks like a number.
+        val values = listOf("oops", "NaN", "TRUE", "nul", "01", "1.", ".5", "+1", "1e", "0x10", "-")
+        for (value in values) {
+            val texts =
+                listOf(
+                    """{"version":8,"layers":$value}""",
+                    """{"a":{"b":$value}}""",
+                    """{"a":[1,$value]}""",
+                )
+            for (text in texts) {
+                assertThrows<IllegalArgumentException>(text) { withGlyphs(text, GLYPHS) }
+            }
+        }
+    }
+
+    @Test
+    fun theNumbersTheWordsAndTheStringsOfJsonKeepTheirSpelling() {
+        val numbers = "[0,-0,10,-1.5,0.5,1e5,1E+2,2e-3]"
+        val strings = """{"a":"oops","b":"01","c":"NaN","d":"null"}"""
+        assertOnlyTheGlyphsChange(
+            """{"numbers":$numbers,"words":[true,false,null],"strings":$strings}""",
+            GLYPHS,
+        )
+    }
+
+    @Test
+    fun aKeyThatComesTwiceInAnObjectIsRefused() {
+        val texts =
+            listOf(
+                """{"glyphs":"a","glyphs":"b"}""",
+                """{"a":1,"b":2,"a":3}""",
+                """{"a":{"b":1,"b":2}}""",
+                """{"a":[{"b":1,"b":2}]}""",
+                // The same key in two spellings, and with blanks before its colon.
+                """{"a":1,"\u0061":2}""",
+                "{\"a\" :1,\"a\"\n:2}",
+            )
+        for (text in texts) {
+            assertThrows<IllegalArgumentException>(text) { withGlyphs(text, GLYPHS) }
+        }
+    }
+
+    @Test
+    fun theSameKeyInTwoObjectsOrInAStringIsNoKeyThatComesTwice() {
+        // In an object and in its parent, in two objects of an object and of an array.
+        val objects = """"a":{"x":1},"x":2,"b":{"x":3},"c":[{"x":4},{"x":5}]"""
+        // In a string that is no key, which may hold what closes a string, an object or an array.
+        val strings = """"d":"x","e":["a","a"],"f":"\"a\":","g":"}{][","h":"\\","a\"":6,"i":"a\\""""
+        assertOnlyTheGlyphsChange("{$objects,$strings}", GLYPHS)
     }
 }

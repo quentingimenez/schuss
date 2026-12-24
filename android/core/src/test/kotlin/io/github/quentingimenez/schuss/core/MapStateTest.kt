@@ -12,6 +12,15 @@ import org.junit.jupiter.api.Test
 
 class MapStateTest {
     @Test
+    fun aMapStartsByLoadingItsStyle() {
+        assertEquals(MapState.LOADING, MapState.initial())
+        // The shell shows it at once, under the text that says it loads.
+        val loading = Any()
+        assertSame(loading, MapTexts(loading, Any()).of(MapState.initial()))
+        assertEquals(true, MapState.initial().showsMap())
+    }
+
+    @Test
     fun aMapThatLoadsIsReadyOnceLoadedAndFailedOnceItFailed() {
         assertEquals(MapState.READY, MapState.LOADING.after(MapEvent.LOADED))
         assertEquals(MapState.FAILED, MapState.LOADING.after(MapEvent.FAILED))
