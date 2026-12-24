@@ -11,6 +11,7 @@ name: nightly
 on:
   schedule:
     # 02:30 UTC: 03:30 in Paris in winter, 04:30 in summer.
+    # GitHub starts it hours later: between 08:18 and 09:23 UTC, the seven nights to 2026-12-24.
     - cron: "30 2 * * *"
   workflow_dispatch:
 
@@ -47,8 +48,8 @@ jobs:
   design-mutation:
     name: night design mutation
     runs-on: ubuntu-24.04
-    # Every mutant of the JavaScript of design/, each a run of the whole suite: 32 minutes on this
-    # runner for 1135 mutants, before the script of the mutation of the diff and its tests.
+    # Every mutant of the JavaScript of design/, each a run of the whole suite: 51 min 30 on this
+    # runner for 1474 mutants (run 51617444659, started by hand).
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
