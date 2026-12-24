@@ -1735,6 +1735,22 @@ sudo udevadm trigger --name-match=kvm
                 job.id
             );
         }
+        // Nothing else can skip the job or a step, nor turn a failure into a pass: no `if`, no
+        // `continue-on-error`, no `needs`, no matrix.
+        assert_eq!(
+            job.keys,
+            ["name", "runs-on", "timeout-minutes", "steps"],
+            "nightly.yml: the keys of job {}",
+            job.id
+        );
+        for step in &job.steps {
+            only(
+                "nightly.yml",
+                "a step of the mutation",
+                &step.keys,
+                &["uses", "with", "run"],
+            );
+        }
         assert!(
             job.steps.iter().any(|step| step
                 .uses
@@ -1743,11 +1759,12 @@ sudo udevadm trigger --name-match=kvm
             "nightly.yml: job {} sets up no Node",
             job.id
         );
-        // The whole of design/ took 32 minutes on the runner, and design.yml gave it 50 (#56).
+        // The whole of design/ took 51 min 30 on the runner, for 1474 mutants: under 75 minutes,
+        // a slow runner or a module more would stop the night before its verdict.
         let minutes = job.timeout.as_deref().and_then(|text| text.parse().ok());
         assert!(
-            minutes.is_some_and(|minutes: u32| minutes >= 50),
-            "nightly.yml: job {} may take {:?} minutes, less than the 50 of a full mutation",
+            minutes.is_some_and(|minutes: u32| minutes >= 75),
+            "nightly.yml: job {} may take {:?} minutes, less than the 75 of a full mutation",
             job.id,
             job.timeout
         );
@@ -1761,6 +1778,60 @@ sudo udevadm trigger --name-match=kvm
     fn the_night_runs_on_a_schedule_or_by_hand_only() {
         let events = workflow::read(NIGHTLY_YML).unwrap().events;
         assert_eq!(events, ["schedule", "workflow_dispatch"]);
+    }
+
+    /// The night runs once a night, every night: one cron, whose minute and hour are numbers,
+    /// and whose day, month and weekday are `*`.
+    #[test]
+    fn the_night_runs_once_every_night() {
+        let schedule = workflow::read(NIGHTLY_YML).unwrap().schedule;
+        let [(path, cron)] = schedule.as_slice() else {
+            panic!("nightly.yml: one cron, and nothing else in its schedule: {schedule:?}");
+        };
+        assert_eq!(path, "schedule[0].cron");
+        let fields: Vec<&str> = cron.split(' ').collect();
+        let [minute, hour, "*", "*", "*"] = fields.as_slice() else {
+            panic!("nightly.yml: the cron {cron} does not run every day");
+        };
+        assert!(
+            minute.parse().is_ok_and(|minute: u32| minute < 60)
+                && hour.parse().is_ok_and(|hour: u32| hour < 24),
+            "nightly.yml: the cron {cron} does not run once a day"
+        );
+    }
+
+    /// The night can only read the repository: its token reads the contents and nothing else, in
+    /// every job, no checkout leaves it in the clone, and each action is pinned by a commit.
+    #[test]
+    fn the_night_only_reads_the_repository_and_pins_its_actions() {
+        let night = workflow::read(NIGHTLY_YML).unwrap();
+        let permissions: Vec<(&str, &str)> = night
+            .permissions
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        assert_eq!(permissions, [("permissions.contents", "read")]);
+        for job in &night.jobs {
+            assert!(
+                !job.keys.iter().any(|key| key == "permissions"),
+                "nightly.yml: job {} has permissions of its own",
+                job.id
+            );
+            let uses = job
+                .steps
+                .iter()
+                .filter_map(|step| Some((step, step.uses.as_ref()?)));
+            let checkouts: Vec<&[(String, String)]> = uses
+                .filter(|(_, uses)| pinned("nightly.yml", uses) == "actions/checkout")
+                .map(|(step, _)| step.with.as_slice())
+                .collect();
+            assert_eq!(
+                checkouts,
+                [[("persist-credentials".to_owned(), "false".to_owned())]],
+                "nightly.yml: job {} checks out once, and keeps no token",
+                job.id
+            );
+        }
     }
 
     /// The single-line runs that check nothing: each installs targets of `no-std`, which
@@ -2162,12 +2233,18 @@ sudo udevadm trigger --name-match=kvm
         );
     }
 
-    fn check_action(workflow: &str, uses: &str, step: &Step) {
+    /// The action of `uses`. Panics when no whole commit pins it.
+    fn pinned<'a>(workflow: &str, uses: &'a str) -> &'a str {
         let (action, commit) = uses.split_once('@').unwrap_or((uses, ""));
         assert!(
             commit.len() == 40 && commit.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
             "{workflow}: {uses} is not pinned by commit"
         );
+        action
+    }
+
+    fn check_action(workflow: &str, uses: &str, step: &Step) {
+        let action = pinned(workflow, uses);
         let emulator: &[(&str, &[&str])] = if workflow == EMULATOR {
             &EMULATOR_ACTIONS
         } else {

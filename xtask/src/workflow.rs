@@ -323,6 +323,8 @@ jobs:
                 paths: strings(&["**/*.rs", "Cargo.lock"]),
                 push: strings(&["branches"]),
                 branches: strings(&["main"]),
+                schedule: Vec::new(),
+                permissions: Vec::new(),
                 jobs: vec![
                     Job {
                         id: "first".to_owned(),
@@ -463,6 +465,63 @@ jobs:
         assert_eq!(
             read("jobs:\n  a:\n    timeout-minutes: [20]\n"),
             Err("job a: timeout-minutes is not a string".to_owned())
+        );
+    }
+
+    #[test]
+    fn read_keeps_the_crons_and_the_permissions_of_a_workflow() {
+        let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+            list.iter()
+                .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
+                .collect()
+        };
+        let text = "\
+on:
+  schedule:
+    - cron: \"30 2 * * *\"
+    - cron: 0 12 * * 1
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+";
+        let workflow = read(text).unwrap();
+        assert_eq!(
+            workflow.schedule,
+            pairs(&[
+                ("schedule[0].cron", "30 2 * * *"),
+                ("schedule[1].cron", "0 12 * * 1")
+            ])
+        );
+        assert_eq!(
+            workflow.permissions,
+            pairs(&[
+                ("permissions.contents", "read"),
+                ("permissions.issues", "write")
+            ])
+        );
+        // One word for every permission, and no permission at all.
+        assert_eq!(
+            read("permissions: read-all\n").map(|workflow| workflow.permissions),
+            Ok(pairs(&[("permissions", "read-all")]))
+        );
+        assert_eq!(
+            read("permissions: {}\n").map(|workflow| workflow.permissions),
+            Ok(Vec::new())
+        );
+        // Neither of them: the permissions of the repository, and no schedule.
+        let neither = read("on:\n  push:\n").unwrap();
+        assert_eq!(
+            (neither.schedule, neither.permissions),
+            (Vec::new(), Vec::new())
+        );
+        assert_eq!(
+            read("permissions:\n"),
+            Err("the workflow: permissions is not a string".to_owned())
+        );
+        assert_eq!(
+            read("on:\n  schedule:\n    - cron:\n"),
+            Err("on: schedule[0].cron is not a string".to_owned())
         );
     }
 
