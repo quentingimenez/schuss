@@ -134,7 +134,7 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
   second lecteur du fichier la voit. Un arrêt brutal de l'app perd au plus le point en cours
   d'écriture.
 - Le premier fichier naît avec le premier point gardé : un enregistrement sans point gardé ne
-  laisse aucun fichier.
+  laisse aucun fichier. Le dossier, lui, peut exister ou non avant ce premier point.
 - Un fichier contient 600 points au plus : 10 minutes à un point par seconde. Le 601e point
   gardé ouvre le fichier suivant. Un fichier fermé n'est plus jamais ouvert en écriture, et l'app
   n'ouvre jamais en écriture un fichier qui existe : un fichier abîmé coûte 10 minutes au plus.
@@ -157,8 +157,11 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
 - Les fichiers sont seuls dans leur dossier, dans le stockage privé de l'app. Le dossier est
   créé avec le premier fichier s'il manque ; absent, il se relit comme un dossier vide, sans
   dernier enregistrement.
-- Un fichier du dossier dont le nom n'a pas cette forme est ignoré, pour la collision comme
-  pour la relecture : `notes.txt`, ou `20261224T093000Z-1.track`.
+- Un nom a cette forme quand l'app aurait pu l'écrire : un `<début>` qui est un instant réel,
+  dans les bornes de `time`, et un `<numéro>` d'au moins 1, sans zéro de trop. Un fichier du
+  dossier dont le nom n'a pas cette forme est ignoré, pour la collision comme pour la
+  relecture : `notes.txt`, `20261224T093000Z-1.track`, `20261224T093000Z-0000.track`,
+  `20261224T093000Z-00001.track`, `20261340T250000Z-0001.track`.
 
 La relecture :
 - Elle redonne exactement les points écrits : les mêmes entiers, les mêmes doubles bit pour
@@ -218,7 +221,8 @@ fichiers d'un enregistrement : quand aucune ligne n'est abîmée, les deux donne
   sinon en attente. Android n'atteint jamais l'état refusé : sa logique n'a que les trois
   autres.
 - L'état ne dépend que de la présence du capteur, de l'accès et de la dernière mesure valide.
-  Un accès refusé puis rendu retrouve cette mesure.
+  Une mesure valide compte toujours, quel que soit l'accès quand elle arrive. Un accès refusé
+  puis rendu retrouve cette mesure.
 - Seul l'état mesuré a une valeur affichée.
 - La valeur affichée est en hPa entiers, arrondie au plus proche, la moitié vers le haut
   (`floor(p + 0,5)`) : 1 013,5 donne 1 014 ; 1 013,49, le double juste sous 1 013,5 et
@@ -333,9 +337,9 @@ Les mêmes sur Android et sur iOS :
 - le 600e et le 601e point, le nom des fichiers (l'instant 0 ; un autre fuseau, une autre
   langue et un autre calendrier que ceux de la machine de test, là où un test peut les
   changer) et sa collision (un autre numéro que 0001, le passage d'une année), le fichier
-  suivant qui existe déjà, un nom étranger dans le dossier, le dossier absent,
-  l'enregistrement sans point,
-  la relecture, une ligne illisible au milieu, la dernière ligne sans saut de ligne ;
+  suivant qui existe déjà, un nom étranger dans le dossier et chaque nom qui n'a pas la forme,
+  le dossier absent, l'enregistrement sans point, la relecture, une ligne illisible au
+  milieu, la dernière ligne sans saut de ligne ;
 - chaque frontière du résumé, et chaque état et frontière du baromètre ;
 - une écriture qui échoue arrête l'enregistrement, et un point donné ensuite ne change rien ;
 - des propriétés : un point gardé est toujours après le précédent ; relire ce qu'on a écrit
