@@ -136,6 +136,9 @@ fn read_job(id: String, job: &Yaml) -> Result<Job, String> {
     let runs_on = get(job, "runs-on")
         .map(|label| scalar(label, &format!("{place}: runs-on")))
         .transpose()?;
+    let timeout = get(job, "timeout-minutes")
+        .map(|minutes| scalar(minutes, &format!("{place}: timeout-minutes")))
+        .transpose()?;
     let mut strategy = Vec::new();
     if let Some(value) = get(job, "strategy") {
         leaves(value, &place, "strategy", &mut strategy)?;
@@ -143,8 +146,7 @@ fn read_job(id: String, job: &Yaml) -> Result<Job, String> {
     Ok(Job {
         keys: keys(job, &place)?,
         runs_on,
-        // A skeleton for the tests of #58: the reader does not read `timeout-minutes` yet.
-        timeout: None,
+        timeout,
         env: env(job, &place)?,
         strategy,
         steps,
