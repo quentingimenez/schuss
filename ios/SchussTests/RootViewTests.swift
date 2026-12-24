@@ -7,6 +7,8 @@ import XCTest
 /// The root view shows the shell in the palette of the stored choices and of the scheme of the
 /// system: it renders exactly as the shell in the palette that SchussKit chooses, and asks the
 /// system for the stored scheme, which its window, its status bar and its system controls take.
+/// It gives its map that palette and hears what the map reports. A stand-in takes the place of
+/// MapLibre: the colour of the map of the palette it is given.
 @MainActor
 final class RootViewTests: XCTestCase {
     private let version = "1.2.3"
@@ -28,11 +30,10 @@ final class RootViewTests: XCTestCase {
         return renderer.uiImage?.pngData()
     }
 
-    /// The scheme of a window of the app that shows `view`, while the system is in `system`: the
-    /// one that the view asks of the system, or `system` when it asks for none.
-    private func windowScheme(of view: some View, system: UIUserInterfaceStyle) throws
-        -> UIUserInterfaceStyle
-    {
+    /// A window of the app that has shown `view` for half a second, while the system is in
+    /// `system`: SwiftUI gives the window the scheme it asks for, and the shell follows what its
+    /// map reports, after an update, a turn of the run loop.
+    private func host(_ view: some View, system: UIUserInterfaceStyle) throws -> UIWindow {
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -40,20 +41,62 @@ final class RootViewTests: XCTestCase {
         let host = UIHostingController(rootView: view)
         window.rootViewController = host
         window.isHidden = false
-        defer { window.isHidden = true }
         host.view.layoutIfNeeded()
-        // SwiftUI gives the window the scheme it asks for after an update: a turn of the run loop.
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
-        return host.view.traitCollection.userInterfaceStyle
+        return window
     }
 
-    private func shell(_ theme: Theme, _ scheme: Scheme) -> ShellView {
-        ShellView(palette: .of(Appearance(theme: theme, scheme: scheme)), version: version)
+    /// The scheme of a window of the app that shows `view`, while the system is in `system`: the
+    /// one that the view asks of the system, or `system` when it asks for none.
+    private func windowScheme(of view: some View, system: UIUserInterfaceStyle) throws
+        -> UIUserInterfaceStyle
+    {
+        let window = try host(view, system: system)
+        defer { window.isHidden = true }
+        return try XCTUnwrap(window.rootViewController?.view).traitCollection.userInterfaceStyle
+    }
+
+    /// What a stand-in for the map lives through, in order, while the root view is on screen and
+    /// the map reports `event` as soon as it is shown.
+    private func life(ofAMapThatReports event: MapEvent) throws -> [String] {
+        var seen: [String] = []
+        let root = RootView(version: version) { _, report in
+            Color.clear
+                .onAppear {
+                    seen.append("shown")
+                    report(event)
+                }
+                .onDisappear { seen.append("gone") }
+        }
+        let window = try host(root.defaultAppStorage(try store()), system: .light)
+        // Read before the window goes, which takes every view with it.
+        let lived = seen
+        window.isHidden = true
+        return lived
+    }
+
+    private func shell(_ theme: Theme, _ scheme: Scheme) -> some View {
+        let palette = SchussPalette.of(Appearance(theme: theme, scheme: scheme))
+        return ShellView(palette: palette, version: version, state: MapState()) { palette.mapBase }
+    }
+
+    /// The root view, its choices stored in `store`.
+    private func rootView(_ store: UserDefaults) -> some View {
+        RootView(version: version) { appearance, _ in SchussPalette.of(appearance).mapBase }
+            .defaultAppStorage(store)
+    }
+
+    func testAMapThatFailedLeavesItsPlace() throws {
+        XCTAssertEqual(try life(ofAMapThatReports: .failed), ["shown", "gone"])
+    }
+
+    func testAMapThatLoadedStaysTheSameOne() throws {
+        XCTAssertEqual(try life(ofAMapThatReports: .loaded), ["shown"])
     }
 
     func testFollowsTheSchemeOfTheSystemWhenNothingIsStored() throws {
         let empty = try store()
-        let root = RootView(version: version).defaultAppStorage(empty)
+        let root = rootView(empty)
         let light = pixels(root, in: .light)
         let dark = pixels(root, in: .dark)
         XCTAssertNotNil(light)
@@ -67,7 +110,7 @@ final class RootViewTests: XCTestCase {
             Appearance.themeKey: Theme.poudreuse.rawValue,
             Appearance.schemeKey: Scheme.dark.rawValue,
         ])
-        let root = RootView(version: version).defaultAppStorage(stored)
+        let root = rootView(stored)
         let expected = pixels(shell(.poudreuse, .dark), in: .dark)
         XCTAssertNotNil(expected)
         XCTAssertEqual(pixels(root, in: .light), expected)
@@ -76,7 +119,7 @@ final class RootViewTests: XCTestCase {
 
     func testIgnoresAStoredValueItDoesNotKnow() throws {
         let stored = try store([Appearance.themeKey: "Poudreuse", Appearance.schemeKey: "night"])
-        let root = RootView(version: version).defaultAppStorage(stored)
+        let root = rootView(stored)
         XCTAssertEqual(pixels(root, in: .dark), pixels(shell(.givre, .dark), in: .dark))
         XCTAssertNotEqual(pixels(root, in: .dark), pixels(shell(.poudreuse, .dark), in: .dark))
     }
@@ -84,21 +127,21 @@ final class RootViewTests: XCTestCase {
     func testAsksTheSystemForTheStoredScheme() throws {
         let dark = try store([Appearance.schemeKey: Scheme.dark.rawValue])
         let light = try store([Appearance.schemeKey: Scheme.light.rawValue])
-        let inDark = RootView(version: version).defaultAppStorage(dark)
-        let inLight = RootView(version: version).defaultAppStorage(light)
+        let inDark = rootView(dark)
+        let inLight = rootView(light)
         XCTAssertEqual(try windowScheme(of: inDark, system: .light), .dark)
         XCTAssertEqual(try windowScheme(of: inLight, system: .dark), .light)
     }
 
     func testLeavesTheSchemeOfTheSystemWhenNothingIsStored() throws {
-        let root = RootView(version: version).defaultAppStorage(try store())
+        let root = rootView(try store())
         XCTAssertEqual(try windowScheme(of: root, system: .light), .light)
         XCTAssertEqual(try windowScheme(of: root, system: .dark), .dark)
     }
 
     func testLeavesTheSchemeOfTheSystemForAStoredValueItDoesNotKnow() throws {
         let stored = try store([Appearance.schemeKey: "Dark"])
-        let root = RootView(version: version).defaultAppStorage(stored)
+        let root = rootView(stored)
         XCTAssertEqual(try windowScheme(of: root, system: .light), .light)
     }
 }
