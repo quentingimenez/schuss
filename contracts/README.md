@@ -118,6 +118,11 @@ cœur avant de le publier.
   numéro d'urgence et fuseau horaire dans le paquet.
 - Un identifiant tient en 128 caractères : des minuscules et des chiffres, séparés par un seul
   `.`, `_` ou `-`.
+- `attribution` est le crédit des données du paquet. Une app qui a ouvert le paquet montre cette
+  ligne sur la carte, telle quelle, et aucun autre crédit. Tant qu'aucun paquet n'est ouvert,
+  elle montre le texte `map.attribution`. Le crédit du style de carte ne s'affiche jamais dans
+  une app ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)). Cette règle ne change
+  pas les octets du paquet : elle ne monte pas `format_version`.
 
 ## L'API du cœur
 
@@ -165,6 +170,9 @@ cœur avant de le publier.
 - Rien qui ne vaille que pour un appareil quand le texte sert aussi sur le web : « cet
   appareil », pas « ton téléphone ».
 - `poi.kind.<type>` : le nom de chaque type de lieu du schéma, pour la légende de la carte.
+- `map.attribution` : la ligne de crédit de la carte tant qu'aucun paquet n'est ouvert. Ensuite,
+  c'est l'`attribution` du paquet
+  ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)).
 
 ### Les variables
 

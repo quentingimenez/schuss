@@ -37,8 +37,7 @@ Vague 1, mergé :
 
 Reste à faire dans le jalon 0, par ses tickets :
 - la carte, le GPS et le baromètre sur Android (#32) et sur iOS (#33) ;
-- durcir les jobs android (#40), muter seulement les lignes changées du design (#58), dire quel
-  crédit la carte affiche (#64) ;
+- durcir les jobs android (#40), muter seulement les lignes changées du design (#58) ;
 - la vague 2, l'intégration ([feuille de route](docs/roadmap.md)).
 
 Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a pas lancé.

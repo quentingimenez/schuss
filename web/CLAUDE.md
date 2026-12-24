@@ -54,6 +54,10 @@ Le détail de chaque règle et de son test est dans la
 - **La logique va dans `src/lib`, sans React ni JSX** (`tests/lane.test.ts`), et les vues
   l'appellent. Ce qui vient du navigateur (stockage, `matchMedia`) arrive en paramètre, pour se
   tester sous jsdom.
+- **Une seule ligne de crédit sur la carte**, dessinée par l'app : l'`attribution` du paquet
+  ouvert, sinon `map.attribution`. Elle est toujours visible, sans geste, et ouvre la page de
+  copyright d'OpenStreetMap. MapLibre n'affiche pas la sienne : `attributionControl: false`
+  ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)).
 - **Aucun réseau dans les tests.** Dans Vitest, `fetch`, `XMLHttpRequest`, `WebSocket` et
   `EventSource` échouent tout de suite (`src/test/setup.ts`). Playwright ne parle qu'à
   `vite preview`, sur un port libre de 127.0.0.1 choisi à chaque lancement : une requête vers une
