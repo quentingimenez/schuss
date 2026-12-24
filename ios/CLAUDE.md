@@ -27,7 +27,9 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
 - **La logique va dans SchussKit**, avec ses tests. Une vue lit des valeurs et les affiche ;
   un `if`, un calcul ou un choix dans une vue est un défaut.
 - **Pas de réseau dans les tests**, ni de fichier hors du dépôt. Les tests de SchussKit lisent
-  au plus les contrats, par le chemin de leur source.
+  au plus les contrats, par le chemin de leur source. Une exception : les tests de
+  l'enregistrement ([spec](../docs/specs/enregistrement.md)) écrivent dans un dossier
+  temporaire du système, que chaque test crée puis supprime.
 - **Les liaisons de ffi** (`ffi/bindings/swift/`) se compilent telles quelles dans l'app ; la
   bibliothèque statique vient de l'XCFramework que la CI assemble.
 - **Pas de signature** : ni certificat, ni profil, ni équipe. L'`.ipa` n'est pas signé ;
