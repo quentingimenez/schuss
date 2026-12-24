@@ -77,6 +77,8 @@ les lignes que la branche change dans les modules de la racine de `design/` : qu
 - Chaque mutant relance toute la suite : 2,2 s par mutant sur le runner de la CI. Le job a 20
   minutes, soit environ 500 mutants. S'il les dépasse, coupe la PR, un module à la fois ; ne
   monte pas le délai.
+- Sa ligne donne le nombre de mutants testés, `PASS design-mutation (12 mutants tested)`, ou
+  `(nothing to mutate)` sans ligne de module changée.
 - La mutation complète du couloir, `npm --prefix design run test:mutation:full`, prend 30 à 60
   minutes : ne la lance pas pour une PR.
 
