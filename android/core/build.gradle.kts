@@ -27,6 +27,11 @@ kotlin {
     }
 }
 
+// The tests read the styles of the contract on their classpath, as givre-light.json.
+sourceSets.test {
+    resources.srcDir("../../style/dist")
+}
+
 dependencies {
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

@@ -276,7 +276,8 @@ abstract class GenerateColors : DefaultTask() {
 
 /**
  * The files the JVM tests of a variant read, as system properties: its merged manifest, the
- * resources of the lane, and the generated colours of the window.
+ * resources of the lane, the generated colours of the window, the assets its APK packs, and the
+ * styles of the map in style/dist.
  */
 abstract class TestFiles : CommandLineArgumentProvider {
     @get:InputFile
@@ -291,11 +292,21 @@ abstract class TestFiles : CommandLineArgumentProvider {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val windowColors: DirectoryProperty
 
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val assets: DirectoryProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val styles: DirectoryProperty
+
     override fun asArguments(): List<String> =
         listOf(
             "-Dschuss.manifest=${manifest.get().asFile.path}",
             "-Dschuss.resources=${resources.get().asFile.path}",
             "-Dschuss.windowColors=${windowColors.get().asFile.path}",
+            "-Dschuss.assets=${assets.get().asFile.path}",
+            "-Dschuss.styles=${styles.get().asFile.path}",
         )
 }
 
@@ -378,6 +389,8 @@ androidComponents {
         files.manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
         files.resources = layout.projectDirectory.dir("src/main/res")
         files.windowColors = generateColors.flatMap { it.outputDirectory }
+        files.assets = variant.artifacts.get(SingleArtifact.ASSETS)
+        files.styles = layout.projectDirectory.dir("../../style/dist")
         // testDebugUnitTest, and the tasks of Paparazzi for the variant.
         tasks.withType<Test>().matching { it.name.contains(variantName) }.configureEach {
             jvmArgumentProviders.add(files)

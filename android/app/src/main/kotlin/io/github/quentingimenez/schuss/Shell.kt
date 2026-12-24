@@ -20,19 +20,26 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.quentingimenez.schuss.core.MapState
 import io.github.quentingimenez.schuss.design.SchussPalette
 
 /** The tag of the root of the shell, for the tests. */
 const val SHELL = "shell"
 
+/** The tag of what holds the map in the shell, on the whole screen, for the tests. */
+const val MAP = "map"
+
 /**
  * The shell of the app, in [palette]: its name, its status and [version], the version of its Rust
- * core, each in its text of strings/fr.json. The map comes with wave 1.
+ * core, each in its text of strings/fr.json. To do: [map], the map on the whole screen, with its
+ * credit, as [state] says.
  */
 @Composable
 fun Shell(
     palette: SchussPalette,
     version: String,
+    state: MapState,
+    map: @Composable () -> Unit,
 ) {
     Column(
         modifier =
