@@ -14,7 +14,6 @@ remettre l'architecture en cause.
 **Critères de sortie**
 - L'`.ipa` construit en CI s'installe par SideStore sur ton iPhone.
 - 30 minutes d'enregistrement GPS écran verrouillé, sans trou de plus de 10 s.
-- La demande d'autorisation HealthKit s'affiche encore après la re-signature par SideStore.
 - Le baromètre de l'iPhone donne des valeurs.
 - En mode avion, la carte d'une station s'affiche sur l'iPhone et sur l'émulateur Android.
 - Sur l'émulateur Android, le service de premier plan enregistre une trace GPX injectée, écran
@@ -52,7 +51,7 @@ remettre l'architecture en cause.
   - core : modèle, lecture du paquet, connexité ;
   - pipeline : le paquet de la station test ;
   - ffi : l'API 1 du cœur exposée à Swift, Kotlin et au web ;
-  - ios : coque, carte, GPS en arrière-plan, HealthKit, baromètre ;
+  - ios : coque, carte, GPS en arrière-plan, baromètre ;
   - android : coque, carte, service GPS, baromètre ;
   - web : coque, carte, PWA ;
   - design : la déclinaison de l'identité choisie.
@@ -77,7 +76,8 @@ SOS ×3.
 
 L'enregistrement de la journée écran verrouillé, les stats, le découpage en montées et
 descentes, la reconnaissance des pistes, l'historique, l'import et l'export GPX, l'import
-HealthKit et Health Connect.
+Health Connect, et celui des séances de l'Apple Watch s'il est possible
+([décision 0021](decisions/0021-healthkit-hors-du-jalon-0.md)).
 
 ## J3 : les itinéraires
 

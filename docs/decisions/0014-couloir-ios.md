@@ -131,6 +131,7 @@ Linux.
 - les bibliothèques du crate ffi en release pour l'`.ipa` (la CI lie celles de debug) ;
 - les polices de l'identité (Archivo, Schuss Mono) dans l'app : le shell prend celles du système ;
 - l'écran des licences (UniFFI, MPL-2.0, [décision 0009](0009-couloir-ffi.md)) ;
-- la carte (MapLibre Native), le choix du thème dans l'app, le suivi, HealthKit ;
+- la carte (MapLibre Native), le choix du thème dans l'app, le suivi (sans HealthKit :
+  [décision 0021](0021-healthkit-hors-du-jalon-0.md)) ;
 - l'`.ipa` publié dans les releases et la source SideStore ([architecture](../architecture.md)) ;
 - les essais sur l'iPhone de l'utilisateur, critère de sortie du jalon 0.
