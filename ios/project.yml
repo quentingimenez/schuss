@@ -34,6 +34,11 @@ targets:
       - path: ../design/dist/SchussTokens.swift
       - path: ../ffi/bindings/swift/schuss.swift
       - path: build/generated/Texts.swift
+      # The styles of the map, in the bundle as the folder dist: style/dist as it is, never
+      # copied into ios/.
+      - path: ../style/dist
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: SchussKit
         product: SchussKit
