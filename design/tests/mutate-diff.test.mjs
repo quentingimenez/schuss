@@ -26,6 +26,14 @@ const ENV = {
 
 const scratch = () => mkdtempSync(join(tmpdir(), 'schuss-design-'));
 
+// A `stryker` at the head of the PATH of this process, which notes that it ran and fails at once
+// with a code of its own. main runs the `stryker` of the environment it is given, never this one:
+// under Stryker, the PATH of this process holds the real one, which would run the tests again.
+const WITNESS = scratch();
+writeFileSync(join(WITNESS, 'stryker'), `#!/bin/sh\necho ran >> '${WITNESS}/ran'\nexit 97\n`);
+chmodSync(join(WITNESS, 'stryker'), 0o755);
+process.env.PATH = `${WITNESS}:${process.env.PATH}`;
+
 // Writes `files` (path → text) under `root`.
 function write(root, files) {
   for (const [path, text] of Object.entries(files)) {
@@ -333,6 +341,13 @@ test('main mutates the changed lines and the new files, then says how many mutan
     [true],
   );
   assert.deepEqual([...new Set(calls.map((call) => call.cwd))], [cwd]);
+});
+
+test('main runs the stryker of the environment it is given, not the one of its own process', () => {
+  const { bin, go } = setup('pass');
+  assert.equal(go(), 0);
+  assert.deepEqual(noted(bin, 'cwd')?.length, 1);
+  assert.equal(noted(WITNESS, 'ran'), null);
 });
 
 test('main never reads the report of an earlier run', () => {
