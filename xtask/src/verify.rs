@@ -10,11 +10,11 @@
 //! android/ ([`crate::pitest`]). The verdict line of the Rust step notes how many mutants
 //! cargo-mutants tested: a pass without mutants shows `0 mutants tested`. The ones of
 //! `design-mutation` and of `web-mutation` note how many mutants Stryker tested, or
-//! `nothing to mutate`, from the last line of the `mutate-diff.mjs` of the lane; the one of
-//! `android-mutation`, how many mutants Pitest tested, or `nothing to mutate`. A mutation stage
-//! whose workflow filters the paths of its PRs runs only when the change touches one of them, as
-//! on a PR; otherwise its line is `SKIP <name>: <why>`, which is not a failure
-//! ([`crate::path_filter`]).
+//! `nothing to mutate`, from the last line that says so in the output of the `mutate-diff.mjs` of
+//! the lane; the one of `android-mutation`, how many mutants Pitest tested, or `nothing to
+//! mutate`. A mutation stage whose workflow filters the paths of its PRs runs only when the change
+//! touches one of them, as on a PR; otherwise its line is `SKIP <name>: <why>`, which is not a
+//! failure ([`crate::path_filter`]).
 //!
 //! Every stage runs a command line of a workflow verbatim. The mutation steps of Rust and Android
 //! are the exceptions: `rust.yml` runs the first through `cargo xtask mutants` ([`MUTANTS_CI`]),
@@ -936,9 +936,9 @@ fn run_noted(dir: &Path, argv: &[&str], note: fn(&str) -> Option<String>) -> Ver
     }
 }
 
-/// The note of the last line of the `mutate-diff.mjs` of design/ or of web/: `35 mutants tested`
-/// for `mutate-diff: 35 mutants tested`, `nothing to mutate` for `mutate-diff: nothing to mutate,
-/// no line changed since …`; `None` for any other line.
+/// The note of a line of the `mutate-diff.mjs` of design/ or of web/: `35 mutants tested` for
+/// `mutate-diff: 35 mutants tested`, `nothing to mutate` for `mutate-diff: nothing to mutate, no
+/// line changed since …`; `None` for any other line.
 fn mutate_diff_note(line: &str) -> Option<String> {
     let said = line.strip_prefix("mutate-diff: ")?;
     if said.starts_with("nothing to mutate") {

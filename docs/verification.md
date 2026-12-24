@@ -119,11 +119,14 @@ Comme dans LiveChat :
   `PASS android-mutation (39 mutants tested)`, ou dit qu'aucune ligne n'a changé). Un
   fichier `.rs` non suivi par Git échappe à `git diff` : l'étape échoue alors en le nommant,
   d'où le `git add -N .` d'avant.
-- La ligne de `design-mutation` et celle de `web-mutation` donnent le nombre de mutants testés,
-  lu sur la dernière ligne du `mutate-diff.mjs` du couloir : `PASS design-mutation (12 mutants
-  tested)`, `PASS web-mutation (35 mutants tested)`. Sans ligne changée, elles disent
-  `(nothing to mutate)`. Une fin qui ne dit ni l'un ni l'autre échoue, comme le ferait un
-  `stryker run` complet : `FAIL design-mutation (it did not say what it tested)`.
+- La ligne de `design-mutation` et celle de `web-mutation` donnent le nombre de mutants testés :
+  `PASS design-mutation (12 mutants tested)`, `PASS web-mutation (35 mutants tested)`. `verify`
+  le lit dans la sortie du `mutate-diff.mjs` du couloir, sur la dernière ligne qui le dit
+  (`mutate-diff: 12 mutants tested`), où qu'elle soit dans cette sortie. Des lignes changées qui
+  ne portent aucun mutant donnent `(0 mutants tested)` : Stryker a tourné, et un vert sans
+  mutant se voit. Sans ligne changée, elles disent `(nothing to mutate)`. Une sortie qui ne dit
+  rien de tout ça échoue, comme le ferait un `stryker run` complet : `FAIL design-mutation (it
+  did not say what it tested)`.
 - Une étape de mutation dont le workflow filtre les chemins de ses PR (`on.pull_request.paths`)
   ne tourne que si le changement touche l'un d'eux, comme en CI. Sinon, sa ligne dit pourquoi :
   `SKIP gate-mutation: nothing under scripts/ci/**, … changed since <base>`. Un saut n'est pas
