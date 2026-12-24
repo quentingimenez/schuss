@@ -1,5 +1,6 @@
 package io.github.quentingimenez.schuss
 
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -12,11 +13,14 @@ import io.github.quentingimenez.schuss.core.Theme
 import io.github.quentingimenez.schuss.core.styleFile
 import io.github.quentingimenez.schuss.core.withGlyphs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * What the app asks of MapLibre, read on its own objects, on a device: the style it loads, the
@@ -83,14 +87,49 @@ class MapLibreTest {
         assertEquals(emptyList<String>(), shown.filter { it.second }.map { it.first })
     }
 
+    /** Whether the colour that covers the surface of [view] until its first frames is there. */
+    private fun covered(view: MapView): Boolean {
+        var covered = true
+        compose.runOnUiThread { covered = view.foreground != null }
+        return covered
+    }
+
     @Test
     fun drawsItsFirstFramesAndDropsTheColourThatCoveredItsSurface() {
         val view = view()
+        val frames = AtomicInteger()
+        val errors = CopyOnWriteArrayList<String>()
+        compose.runOnUiThread {
+            view.addOnDidFinishRenderingFrameListener(
+                MapView.OnDidFinishRenderingFrameListener { _, _, _ -> frames.incrementAndGet() },
+            )
+            view.addOnRenderErrorListener(
+                object : MapView.OnRenderErrorListener {
+                    override fun onRenderError() = Unit
+
+                    override fun onRenderError(message: String) {
+                        errors += message
+                    }
+                },
+            )
+        }
         // MapLibre drops the foreground of its view once it has drawn three frames of its style.
-        compose.waitUntil("MapLibre has drawn its first frames", TIMEOUT) {
-            var covered = true
-            compose.runOnUiThread { covered = view.foreground != null }
-            !covered
+        val deadline = SystemClock.uptimeMillis() + TIMEOUT
+        while (covered(view) && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(100)
+        }
+        if (covered(view)) {
+            // What tells a map at rest from a map that cannot draw: the frames it draws when asked.
+            val atRest = frames.get()
+            repeat(5) {
+                compose.runOnUiThread { view.getMapAsync { it.triggerRepaint() } }
+                SystemClock.sleep(200)
+            }
+            fail(
+                "the view of MapLibre is still covered after $TIMEOUT ms. Frames drawn since the " +
+                    "style loaded: $atRest, then ${frames.get() - atRest} once asked to repaint; " +
+                    "still covered after them: ${covered(view)}; errors of the renderer: $errors",
+            )
         }
     }
 
