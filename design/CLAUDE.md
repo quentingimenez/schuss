@@ -63,14 +63,22 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
 `verify` rejoue `.github/workflows/design.yml` : `design-npm`, `design-tests`, `design-dist`,
 `design-audit`, et avec `--mutants`, `design-mutation`. Il rejoue aussi
 `.github/workflows/style.yml`, avec les mêmes étapes pour `style/` (`style-npm`,
-`style-tests`…). La mutation de `design/` mute tout le couloir : environ 20 à 35 minutes (#58).
+`style-tests`…).
+
+`design-mutation` (`npm --prefix design run test:mutation`, soit `mutate-diff.mjs`) mute seulement
+les lignes que la branche change dans les modules de la racine de `design/`, depuis sa base
+commune avec `origin/main` : quelques minutes. Sans ligne changée, elle ne lance pas Stryker. La
+mutation complète du couloir, `npm --prefix design run test:mutation:full`, prend 30 à 60
+minutes : ne la lance pas pour une PR.
 
 ## Tests
 
 - Les tests vont dans `tests/`, un fichier par sujet, et tournent sous `node --test`.
 - Les valeurs attendues viennent d'une source citée (Sharma, Machado, WCAG) ou d'un calcul
   donné en commentaire, jamais d'une sortie du code.
-- Stryker mute tout le JavaScript de `design/` et de `style/` (`stryker.config.mjs` de chacun).
+- Stryker mute le JavaScript de la racine de `design/` et de `style/` (`stryker.config.mjs` de
+  chacun) : les lignes changées pour `design/`, tout pour `style/`. `mutate-diff.mjs` choisit les
+  mêmes fichiers que `stryker.config.mjs`, et un test les compare.
   Chaque mutant manqué est tué par un test, ou justifié à côté du code : `// Stryker disable
   next-line <mutateur>: <raison>`, avec la catégorie (équivalent…) et le risque résiduel. Jamais
   dans `docs/verification.md`, qui est à l'orchestrateur.

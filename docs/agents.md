@@ -207,7 +207,7 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
     - l'`.ipa` non signé et les captures en artefacts ;
   - contrats : schémas valides, fixtures dorées intactes, fichiers générés à jour ;
   - design (`design.yml`) : le test de contraste, `design/dist/` à jour, l'audit npm de son
-    lockfile, et sur une PR, Stryker ;
+    lockfile, et sur une PR, Stryker sur les lignes changées ;
   - commitlint, `actionlint`, et l'audit des dépendances npm, bloquant (avec sa liste
     d'exceptions justifiées).
 - **La vitesse** :
