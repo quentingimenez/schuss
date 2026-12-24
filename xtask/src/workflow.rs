@@ -2,6 +2,8 @@
 //! (yaml-rust2) and keeps what can change a command line: the keys at each level, the env
 //! names, the runner of each job, every step, the events that trigger the workflow, the
 //! `pull_request` trigger with its `paths:` filter, and the `push` trigger with its `branches:`.
+//! It also keeps what says when a workflow runs by itself and what its token may do: the crons
+//! of `on.schedule` and the top-level `permissions:`.
 //!
 //! The values the tests compare are strings: a number or a boolean comes out as its text. A list
 //! or a mapping where the reader expects a string, or a string where it expects a mapping, is an
@@ -26,6 +28,12 @@ pub struct Workflow {
     pub push: Vec<String>,
     /// The branches of `on.push.branches`.
     pub branches: Vec<String>,
+    /// The leaves of `on.schedule`, in order, each with its path from `schedule`:
+    /// `schedule[0].cron` and its text. Empty without the trigger.
+    pub schedule: Vec<(String, String)>,
+    /// The leaves of the top-level `permissions:`, each with its path: `permissions.contents`
+    /// and its text, or `permissions` alone for one word. Empty without the key.
+    pub permissions: Vec<(String, String)>,
     /// The jobs, in order.
     pub jobs: Vec<Job>,
 }
@@ -93,10 +101,17 @@ pub fn read(text: &str) -> Result<Workflow, String> {
             workflow.events = keys(on, "on")?;
             (workflow.pull_request, workflow.paths) = trigger(on, "pull_request", "paths")?;
             (workflow.push, workflow.branches) = trigger(on, "push", "branches")?;
+            if let Some(schedule) = get(on, "schedule") {
+                leaves(schedule, "on", "schedule", &mut workflow.schedule)?;
+            }
         }
         Some(on @ Yaml::Array(_)) => workflow.events = list(on, "on")?,
         Some(on) => workflow.events = vec![scalar(on, "on")?],
         None => {}
+    }
+    if let Some(permissions) = get(root, "permissions") {
+        let found = &mut workflow.permissions;
+        leaves(permissions, "the workflow", "permissions", found)?;
     }
     if let Some(jobs) = get(root, "jobs") {
         for (id, job) in mapping(jobs, "jobs")? {
@@ -156,7 +171,7 @@ fn read_job(id: String, job: &Yaml) -> Result<Job, String> {
 
 /// Pushes onto `found` each scalar under `value`, with its path from `path`: `.key` for a value
 /// of a mapping, `[index]` for an item of a list. A null or a key that is not a string is an
-/// error, which names the place of the job `place`.
+/// error, which names `place`, where `path` starts.
 fn leaves(
     value: &Yaml,
     place: &str,
