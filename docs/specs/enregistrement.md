@@ -24,7 +24,7 @@ l'essai : le nombre de points, la durée, le plus long trou et le nombre de poin
 | `time` | entier signé de 64 bits, millisecondes depuis le 1er janvier 1970 UTC | L'heure de la mesure, donnée par le système de position, pas l'heure de réception |
 | `latitude`, `longitude` | double, degrés WGS 84 | La position |
 | `altitude` | double, mètres, ou absent | La hauteur au-dessus de l'ellipsoïde WGS 84, pas du niveau de la mer ; une valeur non finie compte comme absente |
-| `accuracy` | double, mètres, ou absent | La précision horizontale : le rayon que donne le système |
+| `accuracy` | double, mètres, ou absent | La précision horizontale : le rayon que donne le système ; une valeur non finie compte comme absente |
 
 ### Du système au point
 
@@ -32,11 +32,13 @@ l'essai : le nombre de points, la durée, le plus long trou et le nombre de poin
 |---|---|---|
 | `time` | `getTime()` | `floor(timestamp.timeIntervalSince1970 × 1000)` |
 | `latitude`, `longitude` | `getLatitude()`, `getLongitude()` | `coordinate` |
-| `altitude` | `getAltitude()` ; absente quand `hasAltitude()` est faux | `ellipsoidalAltitude` ; absente quand `verticalAccuracy` ≤ 0 |
-| `accuracy` | `getAccuracy()` ; absente quand `hasAccuracy()` est faux | `horizontalAccuracy` ; absente quand elle est négative |
+| `altitude` | `getAltitude()` ; absente quand `hasAltitude()` est faux | `ellipsoidalAltitude` ; présente seulement quand `verticalAccuracy` est supérieure à 0 |
+| `accuracy` | `getAccuracy()`, un `float` élargi en double sans arrondi ; absente quand `hasAccuracy()` est faux | `horizontalAccuracy` ; absente quand elle est négative |
 
 - Sur iOS, une heure non finie, ou hors des bornes de la règle 1 une fois en millisecondes, donne
   un point rejeté `invalid_time` : la conversion ne plante jamais.
+- Une `verticalAccuracy` qui n'est pas un nombre (NaN) n'est pas supérieure à 0 : l'altitude
+  est absente. Une précision non finie donne un champ absent, sur les deux apps.
 - Les points d'un même lot se traitent dans l'ordre du tableau que donne le système.
 - Cette conversion est une fonction pure, testée comme le filtre. Elle reçoit les valeurs
   brutes (l'heure, les coordonnées, `hasAccuracy()`, `verticalAccuracy`…), pas l'objet du
@@ -46,6 +48,9 @@ l'essai : le nombre de points, la durée, le plus long trou et le nombre de poin
 
 Un enregistrement a un **instant de début** : l'horloge de l'appareil quand l'utilisateur le
 démarre, en millisecondes, dans les mêmes bornes que `time`. La logique le reçoit en paramètre.
+Hors de ces bornes, l'enregistrement ne démarre pas : il n'a pas de nom de fichier
+(« Les fichiers »), et l'app reste à l'arrêt. L'instant de début ne change jamais ensuite,
+même quand le nom du fichier avance d'une seconde.
 
 Les points se traitent dans l'ordre où ils arrivent. Un point est **gardé** quand il passe les
 six règles, dans cet ordre ; sinon il est **rejeté**, pour la première règle qu'il enfreint.
@@ -116,6 +121,8 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
 - Si une écriture échoue (disque plein), l'enregistrement s'arrête. Le point ne compte ni dans
   les points ni dans les rejetés. `tracking.error.storage` prend la place de
   `tracking.recording` jusqu'au prochain démarrage.
+- Un point donné à un enregistrement fini, arrêté par l'utilisateur ou par une écriture en
+  échec, ne change rien : ni les fichiers, ni le résumé, rejetés compris.
 - Le **dernier enregistrement**, celui dont l'écran montre le résumé une fois à l'arrêt : dans
   le même lancement de l'app, celui qui vient de finir, même sans point gardé ; après un
   nouveau lancement, celui des fichiers.
@@ -131,22 +138,34 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
 - Un fichier contient 600 points au plus : 10 minutes à un point par seconde. Le 601e point
   gardé ouvre le fichier suivant. Un fichier fermé n'est plus jamais ouvert en écriture, et l'app
   n'ouvre jamais en écriture un fichier qui existe : un fichier abîmé coûte 10 minutes au plus.
-- Le nom d'un fichier : `<début>-<numéro>`, puis l'extension du couloir.
-  - `<début>` est l'instant de début, coupé à la seconde, en UTC : `20261224T093000Z`.
-  - Si `<début>-0001` existe déjà, `<début>` avance d'une seconde jusqu'à un nom libre.
+  Si le fichier à ouvrir existe déjà, c'est une écriture qui échoue : rien n'est écrit dessus.
+- Le nom d'un fichier : `<début>-<numéro>.track`, sur les deux apps :
+  `20261224T093000Z-0001.track`.
+  - `<début>` est l'instant de début, coupé à la seconde, en UTC : `20261224T093000Z`, et
+    `19700101T000000Z` pour l'instant 0. Ni la langue, ni le calendrier, ni le fuseau de
+    l'appareil n'y changent rien : le calendrier est le grégorien, les chiffres ceux de
+    l'ASCII.
+  - Un `<début>` est pris dès qu'un fichier du dossier le porte, quel que soit son numéro. Il
+    avance alors d'une seconde, jusqu'à un `<début>` libre : `20261231T235959Z` pris donne
+    `20270101T000000Z`.
     Au-delà de `99991231T235959Z`, il n'y a plus de nom : la logique n'en rend aucun, et
     l'enregistrement ne démarre pas.
   - `<numéro>` part de `0001`, sur quatre chiffres au moins : `9999`, puis `10000`.
 - Les fichiers d'un enregistrement se lisent dans l'ordre de leur numéro, comparé comme un
   nombre. Le dernier enregistrement est celui dont le `<début>` est le plus grand.
 - Démarrer un nouvel enregistrement ne touche à aucun fichier d'un enregistrement passé.
-- Les fichiers sont seuls dans leur dossier, dans le stockage privé de l'app.
+- Les fichiers sont seuls dans leur dossier, dans le stockage privé de l'app. Le dossier est
+  créé avec le premier fichier s'il manque ; absent, il se relit comme un dossier vide, sans
+  dernier enregistrement.
+- Un fichier du dossier dont le nom n'a pas cette forme est ignoré, pour la collision comme
+  pour la relecture : `notes.txt`, ou `20261224T093000Z-1.track`.
 
 La relecture :
-- Elle redonne exactement les points écrits : les mêmes entiers, les mêmes doubles, et une
-  altitude absente reste absente.
+- Elle redonne exactement les points écrits : les mêmes entiers, les mêmes doubles bit pour
+  bit (-0,0 reste -0,0), et une altitude absente reste absente.
 - Une ligne est lisible quand elle donne un point qui passe les règles 1 à 3. Une ligne
-  illisible est ignorée, où qu'elle soit.
+  illisible est ignorée, où qu'elle soit. Un retour chariot (U+000D) avant le saut de ligne
+  rend la ligne illisible : l'app n'en écrit pas.
 - La dernière ligne d'un fichier est ignorée quand son saut de ligne manque, même si elle se
   lit : elle peut être coupée.
 - La relecture ne refait pas les règles 4 à 6.
@@ -167,10 +186,14 @@ fichiers d'un enregistrement : quand aucune ligne n'est abîmée, les deux donne
 | rejetés | Le nombre de points rejetés depuis le début, toutes règles confondues | `tracking.rejected` |
 
 - Sans point : 0, 0, 0. Avec un seul point : durée 0, trou 0.
-- Les frontières : un écart de 10 000 ms donne 10, et 10 001 ms donne 11 ; 59 999 ms de durée
-  donnent 0, et 60 000 ms donnent 1.
+- Les frontières : un écart de 1 ms donne 1, 10 000 ms donnent 10, et 10 001 ms donnent 11 ;
+  59 999 ms de durée donnent 0, et 60 000 ms donnent 1.
+- Le résumé relu suit l'ordre des fichiers et des lignes : la durée va de la première ligne
+  lisible à la dernière, et le trou se mesure entre deux lignes lisibles qui se suivent.
 - Dans un résumé relu, un écart négatif compte pour 0, et une durée négative aussi : cela
-  n'arrive que dans un fichier abîmé.
+  n'arrive que dans un fichier abîmé. Des heures de 0, 120 000 puis 60 000 ms donnent une
+  durée de 1 et un trou de 120 ; 60 000, 100 000 puis 0 donnent une durée de 0 et un trou
+  de 40.
 - Les points rejetés ne sont pas dans les fichiers. Leur nombre vaut pour un enregistrement de
   ce lancement de l'app ; pour un résumé relu, la ligne n'est pas affichée.
 - L'essai de 30 minutes est réussi quand la durée vaut 30 au moins et le trou 10 au plus. Un
@@ -192,9 +215,14 @@ fichiers d'un enregistrement : quand aucune ligne n'est abîmée, les deux donne
 | mesuré | Une mesure valide est arrivée | `barometer.pressure` et la dernière mesure valide |
 
 - L'ordre du tableau tranche : absent, puis refusé, puis mesuré s'il y a une mesure valide,
-  sinon en attente. Android n'atteint jamais l'état refusé.
+  sinon en attente. Android n'atteint jamais l'état refusé : sa logique n'a que les trois
+  autres.
+- L'état ne dépend que de la présence du capteur, de l'accès et de la dernière mesure valide.
+  Un accès refusé puis rendu retrouve cette mesure.
+- Seul l'état mesuré a une valeur affichée.
 - La valeur affichée est en hPa entiers, arrondie au plus proche, la moitié vers le haut
-  (`floor(p + 0,5)`) : 1 013,5 donne 1 014, et 1 013,49 donne 1 013.
+  (`floor(p + 0,5)`) : 1 013,5 donne 1 014 ; 1 013,49, le double juste sous 1 013,5 et
+  1 012,5 donnent 1 013.
 - L'app lit le baromètre tant que l'écran de la carte est au premier plan, enregistrement ou
   non. Elle ne le lit pas en arrière-plan au jalon 0.
 - Sans baromètre, ou sans son accès, l'enregistrement marche quand même.
@@ -207,7 +235,8 @@ Sur la carte, un panneau en bas de l'écran :
 - pendant l'enregistrement, `tracking.recording` ; après une écriture en échec,
   `tracking.error.storage` ;
 - le résumé de l'enregistrement en cours, ou du dernier : une ligne par valeur, le texte à
-  gauche et le nombre à droite ;
+  gauche et le nombre à droite. Sans enregistrement en cours ni dernier enregistrement, il
+  n'est pas affiché ;
 - le baromètre, selon son état.
 
 Les nombres s'écrivent en chiffres seuls, sans séparateur ni unité : l'unité est dans le texte.
@@ -293,17 +322,22 @@ Les mêmes sur Android et sur iOS :
   - `time` : -1 et 253 402 300 800 000 rejetés, 0 et 253 402 300 799 999 gardés ;
   - 90 et -90, 180 et -180 gardés ; le double juste au-delà, l'infini et NaN rejetés ;
   - une précision de 0 et de 50 m gardée ; le double juste au-dessus de 50, une précision
-    négative, NaN et une précision absente rejetés ;
+    négative, infinie, NaN et une précision absente rejetés ;
   - une heure égale à l'instant de début gardée, 1 ms avant rejetée ;
-  - une heure égale à celle du dernier point gardé rejetée, 1 ms après gardée ;
+  - une heure égale à celle du dernier point gardé rejetée, 1 ms avant aussi, 1 ms après
+    gardée ;
   - chaque ligne de la frontière de la vitesse ;
 - la première règle enfreinte donne le rejet ;
 - chaque distance de référence, à un millimètre près ;
 - la conversion du système au point, avec chaque valeur absente ;
-- le 600e et le 601e point, le nom des fichiers et sa collision, l'enregistrement sans point,
+- le 600e et le 601e point, le nom des fichiers (l'instant 0 ; un autre fuseau, une autre
+  langue et un autre calendrier que ceux de la machine de test, là où un test peut les
+  changer) et sa collision (un autre numéro que 0001, le passage d'une année), le fichier
+  suivant qui existe déjà, un nom étranger dans le dossier, le dossier absent,
+  l'enregistrement sans point,
   la relecture, une ligne illisible au milieu, la dernière ligne sans saut de ligne ;
 - chaque frontière du résumé, et chaque état et frontière du baromètre ;
-- une écriture qui échoue arrête l'enregistrement ;
+- une écriture qui échoue arrête l'enregistrement, et un point donné ensuite ne change rien ;
 - des propriétés : un point gardé est toujours après le précédent ; relire ce qu'on a écrit
   redonne les mêmes points ; les trois premières valeurs du résumé tenu à jour égalent celles
   du résumé relu ; aucune suite de points ne fait planter le filtre.
