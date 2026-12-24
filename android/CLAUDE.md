@@ -60,6 +60,10 @@ dans le rapport de fin.
   `cargo xtask pitest` refuse `excludedMethods`, `excludedClasses`, `avoidCallsTo`, un autre
   `targetClasses` ou d'autres mutateurs, et `@Generated`, `@DoNotMutate` ou `@CoverageIgnore`.
   Aucun mutant n'est justifié aujourd'hui.
+- **Une seule ligne de crédit sur la carte**, dessinée par l'app : l'`attribution` du paquet
+  ouvert, sinon `map.attribution`. Elle ouvre la page de copyright d'OpenStreetMap. Le bouton
+  d'attribution et le logo de MapLibre restent cachés
+  ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)).
 - **Un build debug seulement**, sans clé de signature.
 - **Rien n'est écrit dans le home de l'espace**, sauf dans `~/.gradle`. JNA écrit dans
   `bindings/build/`.

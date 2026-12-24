@@ -23,7 +23,7 @@
       "const": "ODbL-1.0"
     },
     "attribution": {
-      "description": "The credit line the apps show on the map, as is.",
+      "description": "The credit of the data of the bundle. An app that has opened the bundle shows this line on the map, as is, and no other credit: it replaces the credit of the map style (decision 0020).",
       "$ref": "#/$defs/text"
     },
     "resort": { "$ref": "#/$defs/resort" },

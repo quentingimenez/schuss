@@ -118,6 +118,10 @@ cœur avant de le publier.
   numéro d'urgence et fuseau horaire dans le paquet.
 - Un identifiant tient en 128 caractères : des minuscules et des chiffres, séparés par un seul
   `.`, `_` ou `-`.
+- `attribution` est le crédit des données du paquet. Une app qui a ouvert le paquet montre cette
+  ligne sur la carte, telle quelle, et aucun autre crédit : elle remplace celui du style de
+  carte ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)). Cette règle ne change
+  pas les octets du paquet : elle ne monte pas `format_version`.
 
 ## L'API du cœur
 

@@ -53,8 +53,9 @@ demande à l'API 2 du cœur (vague 2), positions `[lon, lat]` sans altitude :
 Une valeur inconnue reste `null`. `style/features.mjs` donne déjà cette forme depuis un paquet,
 pour la page de revue. Chaque source porte le crédit des données
 ([données](../donnees.md#lattribution)) : « © OpenStreetMap contributors, OpenSkiMap », avec un
-lien vers https://www.openstreetmap.org/copyright. MapLibre l'affiche une seule fois sur la
-carte ; l'app n'a rien à ajouter.
+lien vers https://www.openstreetmap.org/copyright. Sur la page de revue, MapLibre l'affiche une
+seule fois. Une app coupe ce crédit et dessine le sien, une seule ligne
+([décision 0020](0020-credit-de-la-carte.md)).
 
 **Les couches, de bas en haut.** `background` (le fond de carte, `mapBase`), `slot-relief` et
 `slot-basemap`, `run-casings`, `runs`, `runs-dashed`, `runs-unrated`, `lifts`, `stations`,

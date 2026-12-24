@@ -27,6 +27,8 @@ périmètre ; plus tard, ce sera un partenariat ou des signalements faits par le
 - Dans les trois apps, sur la carte et dans l'écran « À propos » :
   **© OpenStreetMap contributors, OpenSkiMap**, avec un lien vers
   [la page de copyright d'OpenStreetMap](https://www.openstreetmap.org/copyright).
+- Sur la carte, c'est une seule ligne, que l'app dessine : le crédit du paquet ouvert, sinon
+  `map.attribution` ([décision 0020](decisions/0020-credit-de-la-carte.md)).
 - Les mentions exigées par le relief, la météo et le fond de carte s'ajoutent une fois leurs
   licences vérifiées au J0.
 - Les paquets de station sont des bases de données dérivées : ils sont publiés sous ODbL, avec
