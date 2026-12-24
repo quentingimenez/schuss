@@ -66,10 +66,19 @@ Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
 `style-tests`…).
 
 `design-mutation` (`npm --prefix design run test:mutation`, soit `mutate-diff.mjs`) mute seulement
-les lignes que la branche change dans les modules de la racine de `design/`, depuis sa base
-commune avec `origin/main` : quelques minutes. Sans ligne changée, elle ne lance pas Stryker. La
-mutation complète du couloir, `npm --prefix design run test:mutation:full`, prend 30 à 60
-minutes : ne la lance pas pour une PR.
+les lignes que la branche change dans les modules de la racine de `design/` : quelques minutes.
+- La base du diff est la base commune de `HEAD` et de la branche où la PR sera fusionnée, en
+  CI ; ailleurs, d'`origin/main`. Dans Coder, une branche empilée mute donc aussi les lignes de
+  sa base.
+- Stryker ne teste que les mutants contenus en entier dans les lignes changées : une
+  instruction de plusieurs lignes dont une seule change n'est pas mutée, et des lignes
+  seulement retirées ne mutent rien. Sans ligne de module changée (des tests, la config de
+  Stryker, `package.json`, `tokens.json`), l'étape ne lance pas Stryker.
+- Chaque mutant relance toute la suite : 2,2 s par mutant sur le runner de la CI. Le job a 20
+  minutes, soit environ 500 mutants. S'il les dépasse, coupe la PR, un module à la fois ; ne
+  monte pas le délai.
+- La mutation complète du couloir, `npm --prefix design run test:mutation:full`, prend 30 à 60
+  minutes : ne la lance pas pour une PR.
 
 ## Tests
 
