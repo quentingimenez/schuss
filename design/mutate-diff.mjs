@@ -28,16 +28,18 @@ function newPath(header) {
   return path[0] === '"' ? JSON.parse(path) : path;
 }
 
-// The new lines of each hunk of `git diff -U0 --no-prefix`, in the files that Stryker mutates. A
-// hunk lists its removed lines, then its added ones: counting the added ones tells where it ends,
-// so that an added line is never read as a header.
+// The new lines of each hunk of `git diff -U0 --no-prefix`, in the files that Stryker mutates. The
+// header of a hunk counts the lines of the new file that follow it: counting them tells where the
+// hunk ends, so that an added line is never read as a header. A removed line and the mark of a
+// file that ends without a line break are not lines of the new file. A line of context is one,
+// should git write some all the same: the range then holds more lines than changed, never fewer.
 export function parseDiff(text) {
   const ranges = [];
   let file;
   let pending = 0;
   for (const line of text.split('\n')) {
     if (pending > 0) {
-      if (line.startsWith('+')) pending -= 1;
+      if (!line.startsWith('-') && !line.startsWith('\\')) pending -= 1;
       continue;
     }
     if (line.startsWith('+++ ')) {
@@ -66,7 +68,9 @@ export function count(report) {
     .filter((mutant) => mutant.status !== 'Ignored').length;
 }
 
-function git(args, cwd, env) {
+// Runs git in `cwd`, in the environment `env` but for GIT_DIFF_OPTS, whose lines of context git
+// would write whatever `-U0` says.
+function git(args, cwd, { GIT_DIFF_OPTS: _, ...env }) {
   return execFileSync('git', ['-c', 'core.quotePath=false', ...args], {
     cwd,
     env,
@@ -81,7 +85,7 @@ export function main({ cwd = process.cwd(), env = process.env, run = git, log = 
   let entries;
   try {
     base = run(['merge-base', 'HEAD', upstream(env)], cwd, env).trim();
-    const diff = run(['diff', '-U0', '--relative', '--no-prefix', '--no-color', '--no-ext-diff', '--no-renames', base, '--'], cwd, env);
+    const diff = run(['diff', '-U0', '--inter-hunk-context=0', '--relative', '--no-prefix', '--no-color', '--no-ext-diff', '--no-renames', base, '--'], cwd, env);
     const untracked = run(['ls-files', '-z', '--others', '--exclude-standard'], cwd, env).split('\0');
     entries = [...parseDiff(diff).map(({ file, start, end }) => `${file}:${start}-${end}`), ...untracked.filter(mutable)];
   } catch (error) {

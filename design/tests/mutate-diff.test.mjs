@@ -227,6 +227,51 @@ test('parseDiff reads the header of a hunk at the start of a line only', () => {
   assert.deepEqual(parseDiff(diff), [{ file: 'a @@ -7 +7,3 @@.mjs', start: 2, end: 2 }]);
 });
 
+test('parseDiff counts the lines of context of a hunk, and reads the next hunk and the next file after them', () => {
+  const diff = [
+    // `git diff -U3`: the two changes of color.mjs are one hunk, with the lines around them.
+    'diff --git color.mjs color.mjs',
+    '--- color.mjs',
+    '+++ color.mjs',
+    '@@ -1,7 +1,7 @@',
+    ' one',
+    '-two',
+    '+2',
+    ' three',
+    ' four',
+    '-five',
+    '+5',
+    ' six',
+    ' seven',
+    // The mark of a file that ends without a line break is no line of the new file, wherever it
+    // stands: the added line after it, which reads like a header, is the last of its hunk.
+    'diff --git gate.mjs gate.mjs',
+    '--- gate.mjs',
+    '+++ gate.mjs',
+    '@@ -2,2 +2,2 @@',
+    ' two',
+    '-three',
+    '\\ No newline at end of file',
+    '+++ three',
+    '@@ -9 +9 @@',
+    '-nine',
+    '+9',
+    'diff --git marks.mjs marks.mjs',
+    '--- marks.mjs',
+    '+++ marks.mjs',
+    '@@ -3 +3 @@',
+    '-three',
+    '+3',
+    '',
+  ].join('\n');
+  assert.deepEqual(parseDiff(diff), [
+    { file: 'color.mjs', start: 1, end: 7 },
+    { file: 'gate.mjs', start: 2, end: 3 },
+    { file: 'gate.mjs', start: 9, end: 9 },
+    { file: 'marks.mjs', start: 3, end: 3 },
+  ]);
+});
+
 test('upstream is the branch that a PR merges into, origin/main elsewhere', () => {
   assert.equal(upstream({}), 'origin/main');
   assert.equal(upstream({ GITHUB_BASE_REF: '' }), 'origin/main');
@@ -412,8 +457,8 @@ test('main reads the changes of the branch in design/, committed or not, whateve
   });
   run('rm', '-q', 'design/gate.mjs');
   run('add', '-N', 'design/added.mjs');
-  // A config of git that colours the diff, renames its prefixes, follows renames and copies, and
-  // hands the diff to another program.
+  // A config of git that colours the diff, renames its prefixes, follows renames and copies,
+  // hands the diff to another program, and asks for lines of context, as its environment does.
   write(root, { 'external.sh': '#!/bin/sh\necho external\n' });
   chmodSync(join(root, 'external.sh'), 0o755);
   for (const [name, value] of Object.entries({
@@ -422,12 +467,14 @@ test('main reads the changes of the branch in design/, committed or not, whateve
     'diff.mnemonicPrefix': 'true',
     'diff.renames': 'copies',
     'diff.external': join(root, 'external.sh'),
+    'diff.context': '3',
+    'diff.interHunkContext': '3',
   })) {
     run('config', name, value);
   }
   const bin = standIn();
   const lines = [];
-  const env = { ...ENV, PATH: `${bin}:${process.env.PATH}`, STRYKER_DOES: 'fail' };
+  const env = { ...ENV, PATH: `${bin}:${process.env.PATH}`, STRYKER_DOES: 'fail', GIT_DIFF_OPTS: '-u3' };
   assert.equal(main({ cwd: design, env, log: (line) => lines.push(line) }), 3);
   assert.deepEqual(
     mutated(bin),
