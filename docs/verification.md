@@ -207,7 +207,7 @@ Les étapes en place :
 | design-tests | `npm --prefix design test` : le contraste WCAG de chaque paire de `design/checks.json` dans les quatre palettes (Givre et Poudreuse, en clair et en sombre), l'écart CIEDE2000 entre l'accent et chaque piste en vision normale et en daltonisme simulé (Machado 2009), la génération des jetons ([décision 0010](decisions/0010-couloir-design.md)) | `design.yml` |
 | design-dist | `npm --prefix design run check` : `design/dist/` est, octet pour octet, ce qu'écrit la génération, sans l'écraser | `design.yml` |
 | design-audit | `node scripts/ci/npm-audit.mjs design` : l'audit de `npm-audit` sur `design/package-lock.json` | `design.yml` |
-| design-mutation (`--mutants`) | `npm --prefix design run test:mutation` : `design/mutate-diff.mjs` donne à Stryker les lignes changées des modules de la racine de `design/` (`*.mjs`, sans la config de Stryker), et leurs nouveaux fichiers en entier ; sans ligne changée, il ne lance pas Stryker. Stryker ne teste que les mutants contenus en entier dans ces lignes : une instruction de plusieurs lignes dont une seule change n'est pas mutée, et des lignes seulement retirées ne mutent rien. Un diff sans ligne de module (des tests, la config de Stryker, `package.json`, des données) ne mute rien non plus. Un module dont le nom porte une virgule ou un caractère de motif (`*`, `?`, `[`, `]`, `{`, `}`, `!`, `\`) fait échouer l'étape : Stryker lirait autre chose que ce fichier. La mutation complète est `npm --prefix design run test:mutation:full` | `design.yml`, sur une PR |
+| design-mutation (`--mutants`) | `npm --prefix design run test:mutation` : `design/mutate-diff.mjs` donne à Stryker les lignes changées des modules de la racine de `design/` (`*.mjs`, sans la config de Stryker), et leurs nouveaux fichiers en entier ; sans ligne changée, il ne lance pas Stryker. Stryker ne teste que les mutants contenus en entier dans ces lignes : une instruction de plusieurs lignes dont une seule change n'est pas mutée, et des lignes seulement retirées ne mutent rien. Un diff sans ligne de module (des tests, la config de Stryker, `package.json`, des données) ne mute rien non plus. Un module dont le nom porte une virgule ou un caractère de motif (`*`, `?`, `[`, `]`, `{`, `}`, `!`, `\`) fait échouer l'étape : Stryker lirait autre chose que ce fichier. La mutation complète est `npm --prefix design run test:mutation:full`, que lance [la nuit](#la-nuit) | `design.yml`, sur une PR |
 | style-npm | `npm --prefix style ci --ignore-scripts` : le lockfile du style de carte | `style.yml` |
 | style-tests | `npm --prefix style test` : chaque style valide pour `@maplibre/maplibre-gl-style-spec`, ses couleurs toutes des jetons de `design/dist/`, la couleur et le pictogramme de chaque difficulté dans chaque convention, un rendu neutre pour le reste, le contraste des noms (AAA) et des pistes sur le fond, dans les quatre palettes ([décision 0016](decisions/0016-style-de-carte.md)) | `style.yml` |
 | style-dist | `npm --prefix style run check` : `style/dist/` et `style/review.html` sont, octet pour octet, ce qu'écrit la génération | `style.yml` |
@@ -307,6 +307,11 @@ justifie ou se corrige.
 - Le fuzz, en place : `nightly.yml` lance `cargo xtask fuzz --seconds 45`, chaque cible de chaque
   `<couloir>/fuzz/` pendant 45 s depuis ses graines, sur la nightly épinglée. Les entrées d'un
   crash partent en artefact ; chaque crash devient une graine et un test de son couloir.
+- La mutation complète de `design/`, en place : le job `night design mutation` de `nightly.yml`
+  lance `npm --prefix design run test:mutation:full`, Stryker sur tout le JavaScript de la racine
+  du couloir, dont une PR ne mute que les lignes changées. Il a son propre job : un fuzz rouge ne
+  le cache pas. Son journal nomme chaque mutant manqué, qui se tue par un test ou se justifie à
+  côté du code.
 - La mutation par zone, contre la baseline.
 - Les tests ignorés sont inventoriés dans un manifeste, et un test de garde le confronte aux
   `#[ignore]` réels.

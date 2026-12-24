@@ -80,8 +80,9 @@ les lignes que la branche change dans les modules de la racine de `design/` : qu
 - Sa ligne donne le nombre de mutants testés, `PASS design-mutation (12 mutants tested)` ;
   `(0 mutants tested)` quand les lignes changées ne portent aucun mutant ; `(nothing to
   mutate)` sans ligne de module changée.
-- La mutation complète du couloir, `npm --prefix design run test:mutation:full`, prend 30 à 60
-  minutes : ne la lance pas pour une PR.
+- La mutation complète du couloir, `npm --prefix design run test:mutation:full`, prend près
+  d'une heure : la nightly la lance chaque nuit (`nightly.yml`), ne la lance pas pour une PR.
+  Un mutant qu'elle trouve se tue par un test ou se justifie à côté du code, comme les autres.
 
 ## Tests
 
