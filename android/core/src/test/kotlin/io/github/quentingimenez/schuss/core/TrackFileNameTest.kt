@@ -1,0 +1,98 @@
+package io.github.quentingimenez.schuss.core
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import java.util.Locale
+import java.util.TimeZone
+
+/** « Les fichiers » (docs/specs/enregistrement.md): the name of a file and its collision. */
+class TrackFileNameTest {
+    private val stem = "20261224T093000Z"
+
+    @Test
+    fun theStemIsTheStartCutToTheSecondInUtc() {
+        assertEquals("20261224T093000Z", recordingStem(START, emptySet()))
+        assertEquals("20261224T093000Z", recordingStem(START + 999, emptySet()), "999 ms later")
+        assertEquals("20261224T093001Z", recordingStem(START + 1_000, emptySet()), "1 s later")
+        assertEquals("19700101T000000Z", recordingStem(0, emptySet()), "at 0")
+        assertEquals("99991231T235959Z", recordingStem(253_402_300_799_999, emptySet()))
+    }
+
+    @Test
+    fun aStartOutOfTheBoundsOfATimeHasNoName() {
+        assertNull(recordingStem(-1, emptySet()), "1 ms before 0")
+        assertNull(recordingStem(253_402_300_800_000, emptySet()), "the first ms of 10000")
+    }
+
+    @Test
+    fun aTakenStemMovesForwardSecondBySecondToAFreeOne() {
+        assertEquals("20261224T093001Z", recordingStem(START, setOf("$stem-0001.track")))
+        val two = setOf("$stem-0001.track", "20261224T093001Z-0001.track")
+        assertEquals("20261224T093002Z", recordingStem(START + 999, two))
+        // The last second of 2026 is taken: the next one is in 2027.
+        val newYear = recordingStem(1_798_761_599_000, setOf("20261231T235959Z-0001.track"))
+        assertEquals("20270101T000000Z", newYear)
+    }
+
+    @Test
+    fun aFileTakesItsStemWhateverItsNumber() {
+        for (name in listOf("$stem-0002.track", "$stem-0600.track", "$stem-10000.track")) {
+            assertEquals("20261224T093001Z", recordingStem(START, setOf(name)), "with $name")
+        }
+    }
+
+    @Test
+    fun aNameOfAnotherRecordingOrThatTheAppCouldNotHaveWrittenTakesNothing() {
+        // The second before and the second after.
+        val recordings = setOf("20261224T092959Z-0001.track", "20261224T093001Z-0001.track")
+        assertEquals(stem, recordingStem(START, recordings), "with other recordings")
+        // Another name, then a number of one digit, below 1, and with a zero too many.
+        val numbers = listOf("1", "0000", "00001", "010000").map { "$stem-$it.track" }
+        for (name in numbers + "notes.txt" + "$stem-0001.txt") {
+            assertEquals(stem, recordingStem(START, setOf(name)), "with $name")
+        }
+    }
+
+    @Test
+    fun beyondTheLastSecondOfTheYear9999ThereIsNoName() {
+        val secondToLast = "99991231T235958Z-0001.track"
+        val last = "99991231T235959Z-0001.track"
+        assertEquals("99991231T235959Z", recordingStem(253_402_300_798_000, setOf(secondToLast)))
+        assertNull(recordingStem(253_402_300_799_999, setOf(last)), "from the last second")
+        assertNull(recordingStem(253_402_300_798_000, setOf(secondToLast, last)), "from before")
+    }
+
+    @Test
+    fun theNumberOfAFileHasFourDigitsAtLeast() {
+        assertEquals("20261224T093000Z-0001.track", trackFileName(stem, 1))
+        assertEquals("20261224T093000Z-9999.track", trackFileName(stem, 9_999))
+        assertEquals("20261224T093000Z-10000.track", trackFileName(stem, 10_000))
+    }
+
+    @Test
+    fun aNameDependsOnNeitherTheLanguageNorTheCalendarNorTheTimeZoneOfTheDevice() {
+        val language = Locale.getDefault()
+        val zone = TimeZone.getDefault()
+        // Thai digits and the Buddhist year 2569, 13 hours ahead of UTC; then Arabic digits, 8
+        // hours behind.
+        val devices =
+            listOf(
+                "th-TH-u-ca-buddhist-nu-thai" to "Pacific/Auckland",
+                "ar-EG" to "America/Los_Angeles",
+            )
+        try {
+            for ((tag, id) in devices) {
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                TimeZone.setDefault(TimeZone.getTimeZone(id))
+                assertEquals(stem, recordingStem(START, emptySet()), "in $tag, $id")
+                val next = recordingStem(START, setOf("$stem-0001.track"))
+                assertEquals("20261224T093001Z", next, "in $tag, $id")
+                assertEquals("$stem-0012.track", trackFileName(stem, 12), "in $tag, $id")
+            }
+        } finally {
+            Locale.setDefault(language)
+            TimeZone.setDefault(zone)
+        }
+    }
+}
