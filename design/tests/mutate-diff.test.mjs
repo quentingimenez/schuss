@@ -206,6 +206,27 @@ test('parseDiff gives the first and the last new line of each hunk of the files 
   assert.deepEqual(parseDiff(''), []);
 });
 
+test('parseDiff reads the header of a hunk at the start of a line only', () => {
+  const diff = [
+    'diff --git color.mjs color.mjs',
+    '--- color.mjs',
+    '+++ color.mjs',
+    // Two lines removed, none added: each removed line reads like the header of a hunk.
+    '@@ -20,2 +19,0 @@',
+    '-@@ -1 +5 @@',
+    '-// @@ -1 +9,2 @@',
+    // A file whose name reads like one too, in the three lines that name it.
+    'diff --git a @@ -7 +7,3 @@.mjs a @@ -7 +7,3 @@.mjs',
+    '--- a @@ -7 +7,3 @@.mjs\t',
+    '+++ a @@ -7 +7,3 @@.mjs\t',
+    '@@ -2 +2 @@',
+    '-a',
+    '+b',
+    '',
+  ].join('\n');
+  assert.deepEqual(parseDiff(diff), [{ file: 'a @@ -7 +7,3 @@.mjs', start: 2, end: 2 }]);
+});
+
 test('upstream is the branch that a PR merges into, origin/main elsewhere', () => {
   assert.equal(upstream({}), 'origin/main');
   assert.equal(upstream({ GITHUB_BASE_REF: '' }), 'origin/main');
