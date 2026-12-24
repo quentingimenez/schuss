@@ -1457,10 +1457,15 @@ sudo udevadm trigger --name-match=kvm
     }
 
     #[test]
-    fn mutate_diff_note_reads_the_last_line_of_the_mutation_of_web() {
+    fn mutate_diff_note_reads_what_the_mutation_of_a_diff_tested() {
         assert_eq!(
             mutate_diff_note("mutate-diff: 35 mutants tested"),
             Some("35 mutants tested".to_owned())
+        );
+        // Changed lines that hold no mutant: Stryker ran, and tested nothing.
+        assert_eq!(
+            mutate_diff_note("mutate-diff: 0 mutants tested"),
+            Some("0 mutants tested".to_owned())
         );
         assert_eq!(
             mutate_diff_note("mutate-diff: nothing to mutate, no line changed since 0123abc"),
