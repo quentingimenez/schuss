@@ -11,8 +11,9 @@
 > CI mute le diff Rust de chaque PR. L'app iOS se construit et se teste en CI macOS seulement ;
 > Muter y mute les fichiers source de SchussKit que la PR change
 > ([décision 0014](decisions/0014-couloir-ios.md)).
-> Le fuzz a son étape `fuzz-check` et sa nightly ; ses cibles arrivent avec la vague 1. Tant
-> qu'une étape n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
+> Le fuzz a son étape `fuzz-check` et sa nightly, qui lance aussi la mutation complète de
+> `design/` ([la nuit](#la-nuit)) ; ses cibles arrivent avec la vague 1. Tant qu'une étape
+> n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
@@ -311,7 +312,8 @@ justifie ou se corrige.
   lance `npm --prefix design run test:mutation:full`, Stryker sur tout le JavaScript de la racine
   du couloir, dont une PR ne mute que les lignes changées. Il a son propre job : un fuzz rouge ne
   le cache pas. Son journal nomme chaque mutant manqué, qui se tue par un test ou se justifie à
-  côté du code.
+  côté du code. Mesuré à la main sur le runner : 1 474 mutants en 51 min 30, pour un délai de 90
+  minutes. GitHub lance la nuit avec des heures de retard sur son horaire de 02:30 UTC.
 - La mutation par zone, contre la baseline.
 - Les tests ignorés sont inventoriés dans un manifeste, et un test de garde le confronte aux
   `#[ignore]` réels.
