@@ -329,6 +329,6 @@ Ces limites sont connues au jalon 0. Le suivi du jalon 2 les traite dans le cœu
 
 - Le lissage, le découpage en montées et descentes, les stats, la reconnaissance des pistes,
   l'altitude du baromètre, l'import et l'export GPX : jalon 2, dans le cœur.
-- La lecture de HealthKit (ticket #33) : elle demande le droit `com.apple.developer.healthkit`,
-  et la [décision 0014](../decisions/0014-couloir-ios.md) n'admet aucun droit sans une nouvelle
-  décision.
+- La lecture de HealthKit : elle demande un droit que SideStore ne garde pas en signant l'app.
+  Elle est sortie du jalon 0
+  ([décision 0021](../decisions/0021-healthkit-hors-du-jalon-0.md)).

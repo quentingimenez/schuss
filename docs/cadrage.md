@@ -37,7 +37,7 @@ préparation et les iPhone sans SideStore.
 
 | Contrainte | Conséquence pour Schuss |
 |---|---|
-| **Compte Apple gratuit** (tableau officiel d'Apple [^apple-cap]). Disponibles : modes en arrière-plan, HealthKit, MapKit (sans calcul d'itinéraire). Pas disponibles : notifications push, iCloud, Sign in with Apple, domaines associés (donc pas de liens universels ni de passkeys), Siri, WeatherKit | Le GPS écran verrouillé fonctionne. Les séances de ski de l'Apple Watch sont lisibles. Sans push, les positions des amis ne se mettent à jour que quand l'app tourne. Pas de comptes Apple ni de passkeys, d'où des groupes par code d'invitation. La météo vient d'Open-Meteo |
+| **Compte Apple gratuit** (tableau officiel d'Apple [^apple-cap]). Disponibles : modes en arrière-plan, HealthKit, MapKit (sans calcul d'itinéraire). Pas disponibles : notifications push, iCloud, Sign in with Apple, domaines associés (donc pas de liens universels ni de passkeys), Siri, WeatherKit | Le GPS écran verrouillé fonctionne. Apple accorde HealthKit, mais SideStore ne le garde pas en signant l'app : les séances de ski de l'Apple Watch ne sont pas lisibles ([décision 0021](decisions/0021-healthkit-hors-du-jalon-0.md)). Sans push, les positions des amis ne se mettent à jour que quand l'app tourne. Pas de comptes Apple ni de passkeys, d'où des groupes par code d'invitation. La météo vient d'Open-Meteo |
 | **SideStore** [^sidestore] : 3 apps actives (SideStore comprise), 10 identifiants d'app par semaine, re-signature tous les 7 jours avec internet | Un seul identifiant d'app, sans extension au début (chaque widget ou Live Activity compte comme une app). Un bandeau dans l'app : « expire dans N jours, rafraîchis avant de partir » |
 | **Pas de Mac** | L'app iOS se compile sur les machines macOS de GitHub Actions (gratuites pour un dépôt public) en `.ipa` non signé [^unsigned], que SideStore re-signe. Chaque essai sur iPhone prend environ 15 minutes. Pour limiter ça : un maximum de logique dans un cœur Rust testé sous Linux ; les écrans conçus d'abord sur Android (émulateur sous Windows) puis portés en SwiftUI ; des captures des écrans iOS produites en CI. Si c'est encore trop lent : un Mac mini d'occasion ou un Mac en location |
 | iPhone sans SideStore | La version web les couvre : carte, préparation, suivi tant que l'écran reste allumé |
@@ -78,7 +78,7 @@ dans la [feuille de route](roadmap.md).
 | Suivi | Stats : distance, dénivelé négatif (avec le baromètre), vitesse max et moyenne, nombre de descentes, temps sur les remontées | J2 |
 | Suivi | Découpage automatique en montées et descentes, et reconnaissance des pistes descendues | J2 |
 | Suivi | Historique des journées, import et export GPX | J2 |
-| Suivi | Import des séances de l'Apple Watch (HealthKit) et d'Android (Health Connect) | J2 |
+| Suivi | Import des séances d'Android (Health Connect), et de l'Apple Watch s'il est possible ([décision 0021](decisions/0021-healthkit-hors-du-jalon-0.md)) | J2 |
 | Itinéraires | De A à B (piste, remontée, lieu, sommet), avec une durée estimée selon le niveau | J3 |
 | Itinéraires | Contraintes : niveau maximal, éviter les téléskis ou une remontée, préférer les remontées couvertes | J3 |
 | Itinéraires | Rentrer avant la fermeture des remontées | J3 |
