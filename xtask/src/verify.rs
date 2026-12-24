@@ -5,15 +5,15 @@
 //!
 //! `--mutants` adds, after the battery, the mutation testing of the diff: cargo-mutants on the
 //! `.rs` lines changed since the merge base of `HEAD` and [`upstream`], then Stryker on the
-//! gate scripts, as the `gate mutation` workflow runs it, on design/, on style/, on the changed
-//! lines of web/, and Pitest on the changed lines of the pure Kotlin of android/
-//! ([`crate::pitest`]). The verdict line of the Rust step notes how many mutants cargo-mutants
-//! tested: a pass without mutants shows `0 mutants tested`. The one of `web-mutation` notes how
-//! many mutants Stryker tested, or `nothing to mutate`, from the last line of
-//! `web/scripts/mutate-diff.mjs`; the one of `android-mutation`, how many mutants Pitest tested,
-//! or `nothing to mutate`. A mutation stage whose workflow filters the paths of its PRs runs only
-//! when the change touches one of them, as on a PR; otherwise its line is `SKIP <name>: <why>`,
-//! which is not a failure ([`crate::path_filter`]).
+//! gate scripts, as the `gate mutation` workflow runs it, on the changed lines of design/, on
+//! style/, on the changed lines of web/, and Pitest on the changed lines of the pure Kotlin of
+//! android/ ([`crate::pitest`]). The verdict line of the Rust step notes how many mutants
+//! cargo-mutants tested: a pass without mutants shows `0 mutants tested`. The one of
+//! `web-mutation` notes how many mutants Stryker tested, or `nothing to mutate`, from the last
+//! line of `web/scripts/mutate-diff.mjs`; the one of `android-mutation`, how many mutants Pitest
+//! tested, or `nothing to mutate`. A mutation stage whose workflow filters the paths of its PRs
+//! runs only when the change touches one of them, as on a PR; otherwise its line is
+//! `SKIP <name>: <why>`, which is not a failure ([`crate::path_filter`]).
 //!
 //! Every stage runs a command line of a workflow verbatim. The mutation steps of Rust and Android
 //! are the exceptions: `rust.yml` runs the first through `cargo xtask mutants` ([`MUTANTS_CI`]),
@@ -491,6 +491,7 @@ pub const MUTATION_STAGES: &[Stage] = &[
         command: &["npm", "run", "test:mutation"],
         offline: None,
     },
+    // The changed lines of design/, from the merge base with the upstream of `run_mutants`.
     Stage {
         name: "design-mutation",
         workflow: Workflow::Design,
