@@ -1,7 +1,10 @@
 package io.github.quentingimenez.schuss
 
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.quentingimenez.schuss.core.Appearance
 import io.github.quentingimenez.schuss.core.GLYPHS
@@ -10,11 +13,13 @@ import io.github.quentingimenez.schuss.core.Theme
 import io.github.quentingimenez.schuss.core.styleFile
 import io.github.quentingimenez.schuss.core.withGlyphs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import java.io.FileNotFoundException
 
 /**
  * What the app asks of MapLibre, read on its own objects, on a device: the style it loads and
@@ -69,6 +74,23 @@ class MapLibreTest {
                 )
             }
         assertEquals(emptyList<String>(), shown.filter { it.second }.map { it.first })
+    }
+
+    @Test
+    fun aStyleThatCannotBeReadFailsTheMapAndTheAppStays() {
+        // The screen of the app, on a phone whose assets have lost the style.
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                MapScreen(version = "0.0.0") { file -> throw FileNotFoundException(file) }
+            }
+        }
+        compose.waitForIdle()
+        val text = { id: Int -> compose.activity.getString(id) }
+        compose.onNodeWithText(text(R.string.map_failed)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.map_loading)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.map_attribution)).assertDoesNotExist()
+        val root = compose.activity.window.decorView
+        assertNull("the view of MapLibre", compose.runOnUiThread<MapView?> { mapView(root) })
     }
 
     private companion object {
