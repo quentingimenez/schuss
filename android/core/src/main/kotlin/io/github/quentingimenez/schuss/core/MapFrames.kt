@@ -8,12 +8,14 @@ const val FRAMES_AT_MOST = 40
 
 /**
  * Whether the app asks the map for one more frame, when it has [asked] for that many since the
- * style loaded.
+ * style loaded. MapLibre covers its view until it has finished three frames of a loaded style,
+ * asks for no frame after one that failed, and draws none at rest: the app asks while the style
+ * is [loaded] and the view still [covered] and [attached] to its window, [FRAMES_AT_MOST] times
+ * at most.
  */
-@Suppress("UNUSED_PARAMETER")
 fun asksForAFrame(
     loaded: Boolean,
     covered: Boolean,
     attached: Boolean,
     asked: Int,
-): Boolean = false
+): Boolean = loaded && covered && attached && asked < FRAMES_AT_MOST
