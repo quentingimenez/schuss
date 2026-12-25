@@ -237,6 +237,7 @@ final class RecordingSessionTests {
         #expect(asked.change(access: .exact) == nil)
         #expect(asked.state == rest(.exact))
         clock.seconds = Double(trackStart) / 1000
+        #expect(asked.change(access: .exact) == nil)
         #expect(session.press() == .start)
         #expect(session.state.recording)
         #expect(files(folder).isEmpty)
