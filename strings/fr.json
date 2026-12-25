@@ -1,7 +1,7 @@
 {
   "app.name": "Schuss",
   "app.version": "Version {version}",
-  "map.failed": "La carte n’a pas pu se charger. Vérifie ta connexion, puis réessaie.",
+  "map.failed": "La carte n’a pas pu se charger. Relance Schuss.",
   "map.loading": "Chargement de la carte…",
   "map.title": "Carte",
   "map.attribution": "© OpenStreetMap contributors, OpenSkiMap",
