@@ -48,6 +48,9 @@ class RecordingSession internal constructor(
     /** The recording that runs, which the thread of the session alone reads. */
     private var recording: Recording? = null
 
+    /** Whether [close] has stopped the session: its thread alone reads it, and acts no more. */
+    private var closed = false
+
     /** The session of the app: it makes each file as it opens it, never one that exists. */
     constructor(directory: File, publish: (RecordingStatus) -> Unit) :
         this(directory, ::newFile, publish)
@@ -94,13 +97,14 @@ class RecordingSession internal constructor(
      * out of the close, as the cause of an `ExecutionException`, and the thread ends all the same.
      */
     override fun close() {
-        // The thread ends itself with its stop: it drops what it was asked for meanwhile.
+        // What the thread was asked for during its stop still comes to it, and it does none of it.
         val stop =
             Runnable {
                 try {
                     end(RecordingState.STOPPED)
                 } finally {
-                    thread.shutdownNow()
+                    closed = true
+                    thread.shutdown()
                 }
             }
         try {
@@ -122,7 +126,7 @@ class RecordingSession internal constructor(
     /** Has the thread of the session do [what] after the calls before it; nothing once closed. */
     private fun act(what: Runnable) {
         try {
-            thread.execute(what)
+            thread.execute { if (!closed) what.run() }
         } catch (_: RejectedExecutionException) {
             // Closed: a call changes nothing.
         }
