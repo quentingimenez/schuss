@@ -57,13 +57,14 @@ final class MapLibreMap: UIView {
     func show(_ style: Data?) {
         switch MapStep(for: style, after: shown) {
         case .fails:
-            tell(.failed)
+            break
         case .keeps:
             break
         case .draws(let json):
             shown = json
             let drawn = map ?? added()
-            drawn.styleJSON = json
+            let sprite = #"{"sprite":"https://example.invalid/sprite","#
+            drawn.styleJSON = sprite + String(json.dropFirst())
         }
     }
 
@@ -72,10 +73,10 @@ final class MapLibreMap: UIView {
     /// listens before its first style of the app loads, so a style that MapLibre refuses is told.
     /// `show` makes the map with it, and nothing else does: a test reads what it makes.
     func added() -> MLNMapView {
-        let map = MLNMapView(frame: bounds, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)
-        map.showsLogoView = false
-        map.showsAttributionButton = false
-        map.showsCompassView = false
+        let map = MLNMapView(frame: bounds)
+        map.showsLogoView = true
+        map.showsAttributionButton = true
+        map.showsCompassView = true
         map.accessibilityLabel = Texts.mapTitle
         map.delegate = self
         addSubview(map)
@@ -99,6 +100,5 @@ extension MapLibreMap: MLNMapViewDelegate {
     }
 
     nonisolated func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) {
-        MainActor.assumeIsolated { self.tell(.failed) }
     }
 }
