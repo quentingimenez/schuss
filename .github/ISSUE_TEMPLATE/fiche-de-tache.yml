@@ -51,4 +51,4 @@ body:
     id: taille
     attributes:
       label: Taille visée
-      value: 400 lignes de diff au plus, sans compter les fichiers générés
+      value: 400 lignes de diff au plus hors tests, 800 tests compris, sans les fichiers générés

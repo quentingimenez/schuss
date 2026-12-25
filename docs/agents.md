@@ -75,7 +75,8 @@ de l'agent. La fiche donne :
 - les critères d'acceptation et les tests à écrire en premier ;
 - la commande de vérification : `projet run --copy <id> "…"`. Chaque agent a sa propre copie
   dans Coder, qui n'accepte qu'une commande à la fois par copie ;
-- la taille visée : une PR de 400 lignes de diff au plus, sans compter les fichiers générés.
+- la taille visée : une PR de 400 lignes de diff au plus hors tests, et de 800 au plus tests
+  compris, sans compter les fichiers générés ([décision 0022](decisions/0022-taille-des-pr.md)).
 
 Le rapport de fin va dans la description de la PR (modèle de PR). Il est court et suit un format
 fixe :
