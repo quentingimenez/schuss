@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
             val palette = palettes.of(look)
             var state by remember { mutableStateOf(MapState.initial()) }
             Shell(palette = palette, version = version, state = state) {
-                StyledMap(appearance = look) { state = state.after(it) }
+                StyledMap(appearance = look, base = palette.mapBase) { state = state.after(it) }
             }
         }
     }
