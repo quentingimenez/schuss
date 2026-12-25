@@ -1,126 +1,57 @@
 name: ios
 
-# The checks of the ios lane (docs/decisions/0014-couloir-ios.md).
-#
-# On Linux, the job `kit`: the format of the Swift of ios/, the tests of ios/SchussKit, with the
-# Swift of the Coder image, and shellcheck on the scripts of the macOS jobs. `cargo xtask verify`
-# replays these three command lines verbatim.
-#
-# On macOS, the jobs `app` and `mutation`: what only Xcode runs. The XCFramework of the static
-# libraries of the ffi crate, the Xcode project that XcodeGen generates from ios/project.yml, the
-# unit tests and screenshots (swift-snapshot-testing), the UI tests with their accessibility audit
-# on the simulator, the unsigned .ipa that SideStore signs, and on a PR, Muter on the changed
-# Swift files of SchussKit. Each of their single-line `run:` is a script of ios/scripts, which
-# xtask/src/verify.rs allows in a macOS job of this workflow only, a stage that ffi.yml runs too,
-# or the install of the targets of the apps.
-#
-# Every pin of these jobs is in `env:` below, and only there (checked by xtask/tests/ci_pins.rs).
+# MEASUREMENT ONLY (branch diag/ios-simulator-load, never merged): the job `ios app` of main, run
+# several times at once, with what the machine does while the tests run (ios/scripts/test.sh).
+# `baseline` is main; `preboot` starts the simulator at the start of the job and waits for it
+# before the tests.
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "ios/**"
-      - "ffi/**"
-      - "core/**"
-      - "contracts/**"
-      - "fixtures/**"
-      - "design/dist/**"
-      - "style/dist/**"
-      - "strings/**"
-      # The version that coreVersion() gives, the dependencies and the toolchain of the ffi crate.
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".github/workflows/ios.yml"
   push:
-    branches: [main]
+    branches: ["diag/ios-simulator-load"]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.event.pull_request.number || github.sha }}
+  group: ios-${{ github.sha }}
   cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  # The Swift of the Coder image (.devcontainer/Dockerfile), here for Ubuntu 24.04.
   SWIFT_VERSION: "6.4.4"
-  SWIFT_SHA256: "d43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6"
-  # The shellcheck of repo.yml and of the Coder image, for the scripts of the macOS jobs.
-  SHELLCHECK_VERSION: "0.12.0"
-  SHELLCHECK_SHA256: "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754"
-  # The Xcode of the runner image (`xcode-` and its major version), its simulator, XcodeGen and
-  # Muter.
   XCODE_VERSION: "27.2"
   SIMULATOR: "iPhone 17"
   SIMULATOR_OS: "27.2"
   XCODEGEN_VERSION: "2.49.1"
   XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
-  MUTER_VERSION: "17"
-  MUTER_SHA256: "77d8fd147fadb25d838e8673cfc78747bf6f17c1b73727197b77c20e3ab54210"
 
 jobs:
-  kit:
-    name: ios kit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Swift
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/swift.tar.gz" \
-            "https://download.swift.org/swift-${SWIFT_VERSION}-release/ubuntu2404/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu24.04.tar.gz"
-          echo "${SWIFT_SHA256}  $RUNNER_TEMP/swift.tar.gz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/swift"
-          tar -xzf "$RUNNER_TEMP/swift.tar.gz" -C "$RUNNER_TEMP/swift" --strip-components=1
-          "$RUNNER_TEMP/swift/usr/bin/swift" --version
-          echo "$RUNNER_TEMP/swift/usr/bin" >> "$GITHUB_PATH"
-
-      - name: Format
-        run: swift format lint --strict --recursive ios
-
-      - name: SchussKit tests
-        run: swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors
-
-      - name: Install shellcheck
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/shellcheck.txz" \
-            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
-          echo "${SHELLCHECK_SHA256}  $RUNNER_TEMP/shellcheck.txz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar -xJf "$RUNNER_TEMP/shellcheck.txz" -C "$RUNNER_TEMP/bin" --strip-components=1 \
-            "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-
-      # The scripts that only the macOS jobs run, each named: verify replays this line as it is.
-      - name: Scripts of the macOS jobs
-        run: shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh
-          ios/scripts/muter-verdict.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh
-
   app:
-    name: ios app
+    name: ios app (${{ matrix.variant }} ${{ matrix.copy }})
     runs-on: xcode-27
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, preboot]
+        copy: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # Xcode of XCODE_VERSION, whose Swift has the major and minor version of SWIFT_VERSION.
       - name: Select Xcode
         run: bash ios/scripts/xcode.sh
 
+      - name: Boot the simulator
+        if: matrix.variant == 'preboot'
+        run: bash ios/scripts/boot.sh
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
 
-      # The static libraries of the ffi crate, as ffi.yml builds them.
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - run: cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios --locked
       - run: cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios-sim
@@ -135,54 +66,10 @@ jobs:
       - name: Unit tests, screenshots and UI tests
         run: bash ios/scripts/test.sh
 
-      # The screenshots in light and dark: the references, on a failure what differs, and the app
-      # on the simulator with its status bar.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: screenshots
-          path: |
-            ios/SchussTests/__Snapshots__/
-            ios/build/snapshot-failures/
-            ios/build/ui-screenshots/
-          if-no-files-found: ignore
-          retention-days: 14
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: xcresult
+          name: xcresult-${{ matrix.variant }}-${{ matrix.copy }}
           path: ios/build/Schuss.xcresult
           if-no-files-found: ignore
           retention-days: 7
-
-      - name: Unsigned .ipa
-        run: bash ios/scripts/ipa.sh
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Schuss-ipa
-          path: ios/build/Schuss.ipa
-          if-no-files-found: error
-          retention-days: 30
-
-  mutation:
-    name: ios mutation
-    runs-on: xcode-27
-    timeout-minutes: 25
-    steps:
-      # The whole history, for the merge base of the diff. On main the diff is merged and
-      # checked: the mutation runs on PRs only.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Select Xcode
-        if: github.event_name == 'pull_request'
-        run: bash ios/scripts/xcode.sh
-
-      - name: Muter on the changed files of SchussKit
-        if: github.event_name == 'pull_request'
-        run: bash ios/scripts/mutate.sh
