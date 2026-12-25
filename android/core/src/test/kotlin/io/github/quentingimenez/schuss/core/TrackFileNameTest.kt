@@ -70,6 +70,19 @@ class TrackFileNameTest {
     }
 
     @Test
+    fun aNameThatOnlyHoldsANameOfTheAppHasNotItsFormAndTakesNothing() {
+        // A character before the name, then an ending after it.
+        val foreign = listOf("x$stem-0001.track", "$stem-0001.track.bak")
+        for (name in foreign) {
+            assertNull(trackFileParts(name), name)
+            assertEquals(stem, recordingStem(START, setOf(name)), "with $name")
+        }
+        // Beside them, the name itself still takes its stem.
+        val taken = recordingStem(START, foreign.toSet() + "$stem-0001.track")
+        assertEquals("20261224T093001Z", taken, "with the name itself")
+    }
+
+    @Test
     fun aNumberOfNineDigitsTakesItsStemAndALongerOneTakesNothing() {
         assertEquals("20261224T093001Z", recordingStem(START, setOf("$stem-999999999.track")))
         for (number in listOf("1000000000", "99999999999")) {

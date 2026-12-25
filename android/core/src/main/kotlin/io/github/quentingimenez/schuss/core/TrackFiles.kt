@@ -35,7 +35,9 @@ internal fun decodePoint(line: String): TrackPoint? {
  * passes rules 1 to 3 is ignored, a carriage return before its line feed included, and so is the
  * last line of a file without its line feed. Rules 4 to 6 are not applied again. A file whose
  * name the app could not have written is ignored (see [recordingStem]). Null without a last
- * recording: [directory] is absent, or no file in it has such a name. It never throws.
+ * recording: [directory] is absent, or no file in it has such a name. No [IOException] comes out
+ * of it: a file that does not read has no line. Nothing else in it throws for what a name or a
+ * line holds; a file too large for the memory is an error that it does not catch.
  */
 fun readLastRecording(directory: File): List<TrackPoint>? {
     // The names of the files of each recording, by its `<début>` then by their numbers.

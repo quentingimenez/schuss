@@ -12,7 +12,9 @@ class TrackPointTest {
     }
 
     @Test
-    fun thePointHoldsTheAltitudeOfTheFixWhateverAnotherPointWouldGive() {
+    fun theAltitudeReadFromThePointIsTheOneOfTheFix() {
+        // Against a literal: assertSamePoint reads both of its sides from a point, so it would
+        // pass with a point that gives back no altitude, or another one.
         assertEquals(1850.5, pointFromLocation(0, 45.2, 6.7, true, 1850.5, true, 12.5f).altitude)
     }
 
