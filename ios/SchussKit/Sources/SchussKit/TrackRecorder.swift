@@ -15,6 +15,9 @@ public final class TrackRecorder {
     /// The file in progress, from the first kept point until the recording is over.
     private var file: FileHandle?
     private var stopped = false
+    /// Opens for writing a file that the recorder just created. A test gives an opening whose
+    /// file fails at a write.
+    var open: (URL) throws -> FileHandle = { try FileHandle(forWritingTo: $0) }
 
     /// Starts a recording at `start`, in milliseconds since 1970, whose files go to `directory`.
     /// It writes nothing before its first kept point, whose file comes with the folder when it is
@@ -85,6 +88,6 @@ public final class TrackRecorder {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent(TrackFiles.name(stamp: stamp, number: number))
         try Data().write(to: file, options: .withoutOverwriting)
-        return try FileHandle(forWritingTo: file)
+        return try open(file)
     }
 }
