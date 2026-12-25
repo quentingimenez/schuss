@@ -127,6 +127,62 @@ class TrackFilesTest {
     }
 
     @Test
+    fun aPointIsReadBackBitForBitWithItsNegativeZerosAndAnAbsentAltitudeStaysAbsent() {
+        val written =
+            listOf(
+                point(0, -0.0, -0.0, -0.0, null),
+                point(253_402_300_799_999, -90.0, 180.0, 50.0, -Double.MAX_VALUE),
+                point(START, Double.MIN_VALUE, -Double.MIN_VALUE, 0.1, Double.MAX_VALUE),
+            )
+        file(stem, 1).writeText(lines(written))
+        assertSamePoints(written, readLastRecording(directory))
+        // An altitude that is not finite is absent in a point: it is written as an absent one.
+        for (wrong in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            val line = encodePoint(point(altitude = wrong))
+            assertEquals(encodePoint(point(altitude = null)), line, "an altitude of $wrong")
+        }
+    }
+
+    @Test
+    fun aLineThatTheAppWouldNotHaveWrittenIsIgnoredWhicheverFieldIsWrong() {
+        val good = encodePoint(point())
+        val fields = good.split(",")
+        assertEquals(5, fields.size, "the fields of a line")
+        // One field too few and one too many, then in each field: no number, a number that is
+        // not finite, a space after it and a zero before it.
+        val damaged = arrayListOf(fields.drop(1).joinToString(","), "$good,")
+        for (at in fields.indices) {
+            for (piece in listOf("x", "NaN", "Infinity", "${fields[at]} ", "0${fields[at]}")) {
+                damaged += fields.toMutableList().also { it[at] = piece }.joinToString(",")
+            }
+        }
+        file(stem, 1).writeText((damaged + good).joinToString("") { "$it\n" })
+        assertSamePoints(listOf(point()), readLastRecording(directory))
+    }
+
+    @Test
+    fun aNameThatIsNoInstantOrWhoseNumberIsTooLongIsIgnoredAndCrashesNothing() {
+        val foreign = lines(listOf(point(time = START + 9_000)))
+        val later = listOf("20261224T235960Z", "20261224T240000Z", "20270230T093000Z")
+        val names = later.map { "$it-0001" } + "20261225T093000Z-1000000000"
+        for (name in names) File(directory, "$name.track").writeText(foreign)
+        assertNull(readLastRecording(directory), "with these files alone")
+        // A number that no integer holds is not a file of a recording that has other files.
+        file(stem, 1).writeText(lines(listOf(point())))
+        File(directory, "$stem-99999999999.track").writeText(foreign)
+        assertSamePoints(listOf(point()), readLastRecording(directory))
+    }
+
+    @Test
+    fun aFileThatDoesNotReadHasNoLineAndCrashesNothing() {
+        file(stem, 1).writeText(lines(listOf(point())))
+        // A directory that has the name of the second file, then a file in place of the directory.
+        assertTrue(file(stem, 2).mkdir(), "the directory named as a file")
+        assertSamePoints(listOf(point()), readLastRecording(directory))
+        assertNull(readLastRecording(file(stem, 1)), "a file in place of the directory")
+    }
+
+    @Test
     fun theLastLineOfAFileIsIgnoredWithoutItsLineFeedEvenWhenItReads() {
         val (first, cut, third, alone) = List(4) { point(time = START + it * 1_000L) }
         file(stem, 1).writeText(lines(listOf(first)) + encodePoint(cut))
