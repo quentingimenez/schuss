@@ -55,6 +55,32 @@ class TrackFileNameTest {
     }
 
     @Test
+    fun aNameHasTheFormOnlyWhenTheAppCouldHaveWrittenIt() {
+        assertEquals(stem to 1, trackFileParts("$stem-0001.track"))
+        // The first second of a time, with the longest number.
+        val longest = trackFileParts("19700101T000000Z-999999999.track")
+        assertEquals("19700101T000000Z" to 999_999_999, longest)
+        // The second before the bounds of a time, a second 60, an hour 24 and a 30th of
+        // February; then a number of ten digits, and one that no integer holds.
+        val starts = listOf("19691231T235959Z", "20261224T235960Z", "20261224T240000Z")
+        val names = (starts + "20260230T093000Z").map { "$it-0001" }
+        for (name in names + "$stem-1000000000" + "$stem-99999999999") {
+            assertNull(trackFileParts("$name.track"), name)
+        }
+    }
+
+    @Test
+    fun aNumberOfNineDigitsTakesItsStemAndALongerOneTakesNothing() {
+        assertEquals("20261224T093001Z", recordingStem(START, setOf("$stem-999999999.track")))
+        for (number in listOf("1000000000", "99999999999")) {
+            assertEquals(stem, recordingStem(START, setOf("$stem-$number.track")), "with $number")
+        }
+        // A start that is no instant takes nothing, and the first second of a time is taken.
+        assertEquals(stem, recordingStem(START, setOf("20261224T235960Z-0001.track")))
+        assertEquals("19700101T000001Z", recordingStem(0, setOf("19700101T000000Z-0001.track")))
+    }
+
+    @Test
     fun beyondTheLastSecondOfTheYear9999ThereIsNoName() {
         val secondToLast = "99991231T235958Z-0001.track"
         val last = "99991231T235959Z-0001.track"

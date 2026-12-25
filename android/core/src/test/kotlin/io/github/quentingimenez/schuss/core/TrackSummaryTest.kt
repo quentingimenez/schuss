@@ -48,6 +48,11 @@ class TrackSummaryTest {
     }
 
     @Test
+    fun aSummaryKeptUpToDateHoldsItsRejectedPoints() {
+        assertSummary(SummaryRow(listOf(), 0, 0, 0), 2, SummaryTally().summary(2))
+    }
+
+    @Test
     fun aGapOrADurationBelowZeroCountsForZeroInASummaryReadBack() {
         // Times that go back: only a damaged file has them.
         val damaged =

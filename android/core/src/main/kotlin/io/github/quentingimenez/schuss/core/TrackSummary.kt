@@ -13,8 +13,31 @@ class TrackSummary(
     val rejected: Int?,
 )
 
+/** The times of the points of a recording, one after the other, for its summary. */
+internal class SummaryTally {
+    private var points = 0
+    private var first = 0L
+    private var last = 0L
+    private var gap = 0L
+
+    /** Counts a point at [time], in milliseconds. */
+    fun add(time: Long) {
+        if (points == 0) first = time else gap = Math.max(gap, time - last)
+        last = time
+        points++
+    }
+
+    /** The summary so far, with its [rejected] points. A gap or a duration below zero is 0. */
+    fun summary(rejected: Int?) =
+        TrackSummary(points, Math.max(0, last - first) / 60_000, (gap + 999) / 1_000, rejected)
+}
+
 /**
  * The summary read back, from the [points] of the files of a recording in their order. A gap or a
  * duration below zero, which only a damaged file gives, counts for 0.
  */
-fun summaryOf(points: List<TrackPoint>): TrackSummary = TrackSummary(-1, -1, -1, -1) // Skeleton.
+fun summaryOf(points: List<TrackPoint>): TrackSummary {
+    val tally = SummaryTally()
+    for (point in points) tally.add(point.time)
+    return tally.summary(null)
+}
