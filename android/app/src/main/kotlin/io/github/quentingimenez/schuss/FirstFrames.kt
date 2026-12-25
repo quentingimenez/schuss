@@ -224,6 +224,27 @@ object FirstFrames {
         }
     }
 
+    /**
+     * Loses the frames of [view] that upload something, while [on]: after each draw, the thread
+     * that draws makes a call that OpenGL refuses, whose error stays pending for the next draw.
+     */
+    fun loseFrames(
+        view: MapView,
+        on: () -> Boolean,
+    ) {
+        val renderer = renderer(view)
+        declared(MapRenderer::class.java, "timeElapsed").setLong(renderer, 1L)
+        view.queueEvent {
+            renderer.setOnFpsChangedListener {
+                mark("gl: onDrawFrame returned")
+                if (on()) {
+                    GLES20.glEnable(0)
+                }
+            }
+        }
+        mark("test: loses the frames")
+    }
+
     /** Adds to [view] a listener for each thing it can tell. */
     fun listen(view: MapView) {
         if (!on) {

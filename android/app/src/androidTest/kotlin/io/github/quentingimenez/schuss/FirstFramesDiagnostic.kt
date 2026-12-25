@@ -1,9 +1,13 @@
 package io.github.quentingimenez.schuss
 
+import android.app.Activity
+import android.app.Application
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -42,6 +46,43 @@ private fun mapViews(root: View): List<MapView> {
     return found
 }
 
+/** Loses the frames of the map of each activity that resumes, from its first layout, while on. */
+private class LostFrames : Application.ActivityLifecycleCallbacks {
+    @Volatile
+    var on = true
+
+    override fun onActivityResumed(activity: Activity) {
+        val root = activity.window.decorView
+        root.viewTreeObserver.addOnGlobalLayoutListener(
+            object : ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    val view = mapViews(root).singleOrNull() ?: return
+                    root.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    FirstFrames.loseFrames(view) { on }
+                }
+            },
+        )
+    }
+
+    override fun onActivityCreated(
+        activity: Activity,
+        state: Bundle?,
+    ) = Unit
+
+    override fun onActivityStarted(activity: Activity) = Unit
+
+    override fun onActivityPaused(activity: Activity) = Unit
+
+    override fun onActivityStopped(activity: Activity) = Unit
+
+    override fun onActivitySaveInstanceState(
+        activity: Activity,
+        state: Bundle,
+    ) = Unit
+
+    override fun onActivityDestroyed(activity: Activity) = Unit
+}
+
 /** The lines of the log of this process that MapLibre wrote, the last ones. */
 private fun log(): List<String> =
     try {
@@ -66,8 +107,15 @@ private fun start(
     index: Int,
     traced: Boolean,
     onMain: (() -> Unit) -> Unit,
+    lost: Long = 0,
     launched: () -> Unit,
 ): Start {
+    // The frames are lost until [lost] ms after the launch, if it is not zero.
+    val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+    val losing = LostFrames()
+    if (lost > 0) {
+        (app as Application).registerActivityLifecycleCallbacks(losing)
+    }
     try {
         Runtime.getRuntime().exec(arrayOf("logcat", "-c")).waitFor()
     } catch (_: java.io.IOException) {
@@ -92,8 +140,13 @@ private fun start(
         look()
         while (uncovered == null && FirstFrames.now() < WAIT) {
             SystemClock.sleep(25)
+            if (lost > 0 && losing.on && FirstFrames.now() >= lost) {
+                losing.on = false
+                FirstFrames.mark("test: stops losing the frames")
+            }
             look()
         }
+        (app as Application).unregisterActivityLifecycleCallbacks(losing)
         var atRest = ""
         var asked = ""
         val lines = log()
@@ -140,7 +193,8 @@ private fun report(
         val frames = alone.filter { "frame: did finish" in it }
         val counted = frames.count { "style loaded true" in it }
         val draws = alone.count { "gl: onDrawFrame" in it }
-        val errors = alone.filter { "log: E" in it }.map { it.substringBefore(", tid") }
+        val thrown = alone.filter { "log: E" in it }.map { it.substringBefore(" log:") }
+        val errors = "${thrown.size} from ${thrown.firstOrNull()} to ${thrown.lastOrNull()}"
         // Which draw threw: the draws that returned between the style and the error, and one.
         val styled = alone.dropWhile { "its style has loaded" !in it }
         val threw = styled.takeWhile { "log: E" !in it }.count { "gl: onDrawFrame" in it } + 1
@@ -206,15 +260,16 @@ class FirstFramesDiagnostic {
         name: String,
         count: Int,
         style: String?,
-        reads: Int = 0,
+        lost: Long = 0,
+        retries: Boolean = false,
     ): String {
         FirstFrames.style = style
-        FirstFrames.reads = reads
+        FirstFrames.retries = retries
         try {
-            return report(name, (1..count).map { start(it, true, onMain) {} })
+            return report(name, (1..count).map { start(it, true, onMain, lost) {} })
         } finally {
             FirstFrames.style = null
-            FirstFrames.reads = 0
+            FirstFrames.retries = false
         }
     }
 
@@ -224,20 +279,13 @@ class FirstFramesDiagnostic {
     }
 
     @Test
-    fun startsOfTheAppThatReadsThePendingErrorsAtEachDraw() {
-        val name = "the app, its style, pending errors read at each draw"
-        fail(starts(name, STARTS, null, reads = Int.MAX_VALUE))
+    fun startsOfTheAppThatLosesItsFrames() {
+        fail(starts("the app, frames lost for 1000 ms", STARTS, null, lost = 1_000))
     }
 
     @Test
-    fun startsOfTheAppThatReadsThePendingErrorsAtItsFirstDraw() {
-        val name = "the app, its style, pending errors read at the first draw"
-        fail(starts(name, STARTS, null, reads = 1))
-    }
-
-    @Test
-    fun startsOfTheAppWithoutLayersThatReadsThePendingErrorsAtEachDraw() {
-        val name = "the app, no layer, pending errors read at each draw"
-        fail(starts(name, VARIANT, style { false }, reads = Int.MAX_VALUE))
+    fun startsOfTheAppThatLosesItsFramesAndAsksAgain() {
+        val name = "the app, frames lost for 1000 ms, asking again"
+        fail(starts(name, STARTS, null, lost = 1_000, retries = true))
     }
 }
