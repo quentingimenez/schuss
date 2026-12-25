@@ -3,6 +3,8 @@
 # tests and screenshots of SchussTests, the UI tests and accessibility audit of SchussUITests.
 # The screenshots that differ from their reference go to ios/build/snapshot-failures, those of the
 # app on the simulator to ios/build/ui-screenshots, the result bundle to ios/build/Schuss.xcresult.
+# Twice: on the device in light, then in dark. simctl sets its scheme, which a test cannot do on
+# this simulator, and DEVICE_SCHEME names it to the tests.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -11,11 +13,30 @@ mkdir -p ios/build/ui-screenshots
 # xcodebuild gives a TEST_RUNNER_ variable to the tests, without its prefix.
 export TEST_RUNNER_SNAPSHOT_ARTIFACTS="$PWD/ios/build/snapshot-failures"
 export TEST_RUNNER_UI_SCREENSHOTS="$PWD/ios/build/ui-screenshots"
-xcodebuild test \
-  -project ios/Schuss.xcodeproj \
-  -scheme Schuss \
-  -destination "platform=iOS Simulator,name=${SIMULATOR},OS=${SIMULATOR_OS}" \
-  -derivedDataPath ios/build/DerivedData \
-  -resultBundlePath ios/build/Schuss.xcresult \
-  -onlyUsePackageVersionsFromResolvedFile \
-  -parallel-testing-enabled NO
+# The identifier of the simulator: simctl lists "    name (identifier) (state)" under its iOS,
+# which it may name more than once.
+devices="$(xcrun simctl list devices available)"
+udid="$(awk -v os="-- iOS ${SIMULATOR_OS} --" -v device="    ${SIMULATOR} (" '
+  /^-- / { listed = ($0 == os) }
+  listed && !found && index($0, device) == 1 { print substr($0, length(device) + 1, 36); found = 1 }
+' <<<"$devices")"
+if [ -z "$udid" ]; then
+  printf 'test.sh: no simulator %s with iOS %s among:\n%s\n' "$SIMULATOR" "$SIMULATOR_OS" "$devices" >&2
+  exit 1
+fi
+xcrun simctl bootstatus "$udid" -b
+# Whatever happens, the simulator is left in light, as a new one is.
+trap 'xcrun simctl ui "$udid" appearance light' EXIT
+for scheme in light dark; do
+  # Only the result bundle of a pass that failed stays.
+  rm -rf ios/build/Schuss.xcresult
+  xcrun simctl ui "$udid" appearance "$scheme"
+  TEST_RUNNER_DEVICE_SCHEME="$scheme" xcodebuild test \
+    -project ios/Schuss.xcodeproj \
+    -scheme Schuss \
+    -destination "platform=iOS Simulator,id=${udid}" \
+    -derivedDataPath ios/build/DerivedData \
+    -resultBundlePath ios/build/Schuss.xcresult \
+    -onlyUsePackageVersionsFromResolvedFile \
+    -parallel-testing-enabled NO
+done
