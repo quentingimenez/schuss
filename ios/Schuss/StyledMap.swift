@@ -70,7 +70,8 @@ final class MapLibreMap: UIView {
     /// The map of MapLibre, new in this view, with nothing to draw yet. MapLibre wants a style
     /// from the start, or asks the network for its default one: this one is empty. The map
     /// listens before its first style of the app loads, so a style that MapLibre refuses is told.
-    private func added() -> MLNMapView {
+    /// `show` makes the map with it, and nothing else does: a test reads what it makes.
+    func added() -> MLNMapView {
         let map = MLNMapView(frame: bounds, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)
         map.showsLogoView = false
         map.showsAttributionButton = false
