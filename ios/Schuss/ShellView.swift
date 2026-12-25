@@ -52,7 +52,10 @@ struct ShellView<Map: View>: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if state.showsMap {
-                MapCreditLink(palette: palette)
+                VStack {
+                    MapCreditLink(palette: palette)
+                    MapCreditLink(palette: palette)
+                }
             }
         }
     }
