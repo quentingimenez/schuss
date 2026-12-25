@@ -268,6 +268,12 @@ La position :
   `permission.location.reason`.
 - Une fois l'autorisation exacte donnée, l'enregistrement démarre aussitôt.
 - Sans autorisation, `permission.location.denied` prend la place du résumé.
+- Après un refus, tout appui sur `tracking.start` sans l'autorisation exacte fait comme le
+  premier : l'app ne compte pas les refus. Sur Android, l'explication et son bouton
+  reviennent, et le bouton relance la demande ; si le système ne montre plus sa fenêtre et
+  répond par un refus, `permission.location.denied` revient. Sur iOS, le système ne redemande
+  pas : `permission.location.denied` reste. Si l'autorisation exacte a été donnée entre-temps
+  dans les réglages, l'appui démarre l'enregistrement.
 - Avec la position approximative seule, c'est `permission.location.approximate` : pour
   l'enregistrement, elle vaut un refus.
 - Dans les deux cas, la carte reste et l'app ne plante pas.
@@ -321,8 +327,11 @@ jetons.
 
 Une trace est une donnée personnelle : elle ne quitte pas le téléphone.
 - Les fichiers restent dans le stockage privé de l'app, hors de toute sauvegarde. Sur Android,
-  les règles de sauvegarde du manifeste le font déjà. Sur iOS, le dossier est hors de
-  `Documents`, avec `isExcludedFromBackup`.
+  le dossier est `recordings`, dans le dossier des fichiers de l'app (`Context.filesDir`),
+  jamais sur le stockage externe ; les règles de sauvegarde du manifeste font le reste. Sur
+  iOS, le dossier est `recordings`, dans `Library/Application Support`, hors de `Documents`,
+  de `Caches` et de `tmp`, que le système peut vider. L'app le crée avant de le donner à
+  l'enregistreur, avec `isExcludedFromBackup` et la protection de la section « iOS ».
 - Aucune position dans un journal, dans les préférences, ni dans la notification.
 - Les tests n'utilisent que des points synthétiques.
 - Au jalon 0, rien ne supprime un point écrit, sauf désinstaller l'app. L'app ne supprime qu'un
@@ -367,8 +376,10 @@ Les mêmes sur Android et sur iOS :
   du résumé relu ; aucune suite de points ne fait planter le filtre.
 
 Android : le test sur l'émulateur de la section « Android », et la garde du manifeste sans
-`INTERNET`. iOS : les réglages de la section « iOS » sont testés, et l'essai de 30 minutes reste
-manuel.
+`INTERNET` ; un test nomme le dossier des enregistrements. iOS : les réglages de la section
+« iOS » sont testés ; un test lit l'exclusion des sauvegardes et la protection sur le dossier
+et sur des fichiers que l'enregistreur a vraiment écrits (« La vie privée »), et dit ce que le
+simulateur n'en montre pas ; l'essai de 30 minutes reste manuel.
 
 ## Ce que le jalon 2 reprend
 
