@@ -34,9 +34,13 @@ final class MapLibreMap: UIView {
     private var shown: String?
     /// What happened to the map and is not told yet, in order.
     private var untold: [MapEvent] = []
+    /// Makes the map of MapLibre for a frame: `blank` in the app.
+    private let make: @MainActor (CGRect) -> MLNMapView
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    /// A test gives `make` to see that the view draws in the map it makes, and in no other.
+    init(make: (@MainActor (CGRect) -> MLNMapView)? = nil) {
+        self.make = make ?? { MapLibreMap.blank(in: $0) }
+        super.init(frame: .zero)
         isAccessibilityElement = true
         accessibilityIdentifier = Self.identifier
         accessibilityLabel = Texts.mapTitle
@@ -67,12 +71,16 @@ final class MapLibreMap: UIView {
         }
     }
 
-    /// The map of MapLibre, new in this view, with nothing to draw yet. MapLibre wants a style
-    /// from the start, or asks the network for its default one: this one is empty. The map
-    /// listens before its first style of the app loads, so a style that MapLibre refuses is told.
-    /// `show` makes the map with it, and nothing else does: a test reads what it makes.
-    func added() -> MLNMapView {
-        let map = MLNMapView(frame: bounds, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)
+    /// A map of MapLibre with nothing to draw yet. MapLibre wants a style from the start, or asks
+    /// the network for its default one: this one is empty.
+    static func blank(in frame: CGRect) -> MLNMapView {
+        MLNMapView(frame: frame, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)
+    }
+
+    /// The map of MapLibre, new in this view. It listens before its first style of the app
+    /// loads, so a style that MapLibre refuses is told.
+    private func added() -> MLNMapView {
+        let map = make(bounds)
         map.showsLogoView = false
         map.showsAttributionButton = false
         map.showsCompassView = false

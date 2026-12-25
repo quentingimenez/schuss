@@ -162,11 +162,22 @@ final class MapLibreTests: XCTestCase {
 
     /// A map that MapLibre makes without a style takes the address of the default style of
     /// MapLibre, on the network. MapLibre asks for it unless a style comes first, a matter of
-    /// moment that no list of requests pins. So it is read as soon as the view has made its map,
-    /// before any style of the app: MapLibre names a style that it was given, not an address.
-    func testMakesItsMapWithoutTheDefaultStyleOfMapLibre() {
-        let made = MapLibreMap().added()
-        XCTAssertEqual(made.styleURL?.absoluteString, "local://style.json")
+    /// moment that no list of requests pins. So the map that the view makes is read as it is
+    /// made, before any style of the app: MapLibre names a style that it was given, not an
+    /// address. And the view draws its first style in a map made that way, the only one it has.
+    func testMakesItsMapWithoutTheDefaultStyleOfMapLibre() throws {
+        XCTAssertEqual(
+            MapLibreMap.blank(in: .zero).styleURL?.absoluteString, "local://style.json")
+        let made = NSMutableArray()
+        let map = MapLibreMap { frame in
+            let new = MapLibreMap.blank(in: frame)
+            made.add(new)
+            return new
+        }
+        map.show(try bundled(.givre, .light))
+        XCTAssertEqual(made.count, 1)
+        XCTAssertTrue(made.isEqual(to: map.subviews))
+        XCTAssertTrue(map.map === map.subviews.first)
     }
 
     /// A recorder hears every request that MapLibre is about to send while the map draws each
