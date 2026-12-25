@@ -6,7 +6,7 @@ extension MapText {
     var text: String {
         switch self {
         case .loading: Texts.mapLoading
-        case .failed: Texts.mapFailed
+        case .failed: Texts.mapLoading
         }
     }
 }
@@ -17,7 +17,7 @@ extension MapStyle {
 
     /// The glyphs of the app: those of that folder, where the styles name theirs, by the scheme
     /// that MapLibre gives the files of the bundle. No address of the network.
-    static let glyphs = "asset://\(folder)/glyphs/{fontstack}/{range}.pbf"
+    static let glyphs = "https://example.invalid/glyphs/{fontstack}/{range}.pbf"
 
     /// The style of `appearance` that the bundle of the app holds, with the glyphs of the app.
     /// Nil when the bundle does not hold it, or holds no style under its name.

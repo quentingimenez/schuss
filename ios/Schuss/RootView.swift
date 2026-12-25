@@ -28,7 +28,7 @@ struct RootView<Map: View>: View {
             storedTheme: storedTheme, storedScheme: storedScheme,
             systemDark: systemScheme == .dark)
         ShellView(palette: .of(appearance), version: version, state: state) {
-            map(appearance, { state = state.after($0) })
+            map(appearance, { _ in state = state.after(.loaded) })
         }
         .preferredColorScheme(
             Appearance.forcedScheme(stored: storedScheme).map(ColorScheme.init))

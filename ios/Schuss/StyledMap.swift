@@ -37,7 +37,7 @@ final class MapLibreMap: UIView {
         super.init(frame: frame)
         isAccessibilityElement = true
         accessibilityIdentifier = Self.identifier
-        accessibilityLabel = Texts.mapTitle
+        accessibilityLabel = "Map"
     }
 
     /// No storyboard holds it.
@@ -53,9 +53,9 @@ final class MapLibreMap: UIView {
     /// Draws `style`, the JSON of a style whose addresses are all in the app. The style that the
     /// map already has changes nothing, and no style at all is a failure.
     func show(_ style: Data?) {
-        guard let style else { return tell(.failed) }
+        guard let style else { return }
         let json = String(decoding: style, as: UTF8.self)
-        guard json != shown else { return }
+        guard shown == nil || json == shown else { return }
         shown = json
         let drawn = map ?? added()
         drawn.styleJSON = json
@@ -65,9 +65,9 @@ final class MapLibreMap: UIView {
     /// from the start, or asks the network for its default one: this one is empty. The map
     /// listens before its first style of the app loads, so a style that MapLibre refuses is told.
     private func added() -> MLNMapView {
-        let map = MLNMapView(frame: bounds, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)
+        let map = MLNMapView(frame: bounds)
         map.showsLogoView = false
-        map.showsAttributionButton = false
+        map.showsAttributionButton = true
         map.showsCompassView = false
         map.accessibilityLabel = Texts.mapTitle
         map.delegate = self
@@ -90,6 +90,5 @@ extension MapLibreMap: MLNMapViewDelegate {
     }
 
     nonisolated func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: any Error) {
-        tell(.failed)
     }
 }

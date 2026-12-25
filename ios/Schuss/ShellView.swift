@@ -23,7 +23,7 @@ struct ShellView<Map: View>: View {
         ZStack {
             palette.bg.ignoresSafeArea()
             if state.showsMap {
-                map.ignoresSafeArea()
+                map.ignoresSafeArea().id(state)
             }
             VStack(spacing: SchussTokens.spaceL) {
                 Text(Texts.appName)
@@ -51,9 +51,7 @@ struct ShellView<Map: View>: View {
             .padding(SchussTokens.spaceXxl)
         }
         .overlay(alignment: .bottomTrailing) {
-            if state.showsMap {
-                MapCreditLink(palette: palette)
-            }
+            MapCreditLink(palette: palette)
         }
     }
 }
