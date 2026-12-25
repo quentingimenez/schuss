@@ -18,6 +18,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -243,6 +246,29 @@ object FirstFrames {
             }
         }
         mark("test: loses the frames")
+    }
+
+    /**
+     * Stops the thread that draws [view] at the end of its first draw, until [released] or 5 s.
+     */
+    fun block(
+        view: MapView,
+        released: CountDownLatch,
+    ) {
+        val renderer = renderer(view)
+        val first = AtomicBoolean(true)
+        declared(MapRenderer::class.java, "timeElapsed").setLong(renderer, 1L)
+        view.queueEvent {
+            renderer.setOnFpsChangedListener {
+                mark("gl: onDrawFrame returned")
+                if (first.getAndSet(false)) {
+                    mark("gl: blocked")
+                    released.await(5, TimeUnit.SECONDS)
+                    mark("gl: released")
+                }
+            }
+        }
+        mark("test: will block the thread that draws")
     }
 
     /** Adds to [view] a listener for each thing it can tell. */
