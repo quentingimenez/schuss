@@ -389,7 +389,9 @@ fn the_actions_of_the_emulator_workflow_are_pinned_by_commit() {
 }
 
 /// The android workflows run on every PR that changes what the app builds from: its lane, the
-/// Rust core and its bindings, the contracts, the tokens and the texts, the Rust toolchain.
+/// Rust core and its bindings, the contracts, the tokens, the built style of the map and the
+/// texts, the Rust toolchain. The sources of the style are not built into the app: only
+/// style/dist is.
 #[test]
 fn the_android_workflows_run_on_what_the_app_builds_from() {
     let shared = [
@@ -398,6 +400,7 @@ fn the_android_workflows_run_on_what_the_app_builds_from() {
         "ffi/**",
         "contracts/**",
         "design/dist/**",
+        "style/dist/**",
         "strings/**",
         "Cargo.toml",
         "Cargo.lock",
@@ -418,6 +421,31 @@ fn the_android_workflows_run_on_what_the_app_builds_from() {
         let workflow = xtask::workflow::read(text).unwrap();
         assert_eq!(workflow.paths, [&shared[..], own].concat(), "{name}");
     }
+}
+
+/// The ios workflow runs on every PR that changes what the app, or the tests of `SchussKit`,
+/// read: the lane, the Rust core and its bindings, the contracts, the fixtures, the tokens, the
+/// built style of the map and the texts, the Rust toolchain.
+#[test]
+fn the_ios_workflow_runs_on_what_the_app_builds_from() {
+    let workflow = xtask::workflow::read(IOS_YML).unwrap();
+    assert_eq!(
+        workflow.paths,
+        [
+            "ios/**",
+            "ffi/**",
+            "core/**",
+            "contracts/**",
+            "fixtures/**",
+            "design/dist/**",
+            "style/dist/**",
+            "strings/**",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            ".github/workflows/ios.yml",
+        ]
+    );
 }
 
 /// The wrapper checks the distribution it downloads, a binary one, against its checksum.

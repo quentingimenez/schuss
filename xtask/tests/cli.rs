@@ -810,8 +810,9 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
          .github/workflows/style.yml changed since 0123abc\n\
          PASS web-mutation (nothing to mutate)\n\
          SKIP android-mutation: nothing under android/**, core/**, ffi/**, contracts/**, \
-         design/dist/**, strings/**, Cargo.toml, Cargo.lock, rust-toolchain.toml, \
-         xtask/src/pitest.rs, .github/workflows/android.yml changed since 0123abc\n\
+         design/dist/**, style/dist/**, strings/**, Cargo.toml, Cargo.lock, \
+         rust-toolchain.toml, xtask/src/pitest.rs, .github/workflows/android.yml changed since \
+         0123abc\n\
          verify: 41 passed, 4 skipped, 0 failed\n";
     assert!(stdout.ends_with(expected), "{stdout}");
     // The battery runs whole, whatever the change.
@@ -857,6 +858,63 @@ fn verify_mutants_runs_pitest_alone_when_the_change_touches_a_path_of_android_ym
          verify: 41 passed, 4 skipped, 0 failed\n"
     );
     assert!(stdout.ends_with(&expected), "{stdout}");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_runs_pitest_too_when_the_built_style_of_the_map_changes() {
+    let dir = stand_ins("stand-ins-mutants-style-dist", 0);
+    // The android app embeds style/dist: a change there is one of style.yml and of android.yml,
+    // and of no other.
+    std::fs::write(dir.join("changed"), "style/dist/givre-light.json\0").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let calls = calls(&dir);
+    assert_eq!(
+        calls[40..],
+        after_the_battery([false, false, true, false, true])
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let expected = format!(
+        "PASS style-mutation\n\
+         SKIP web-mutation: nothing under web/**, design/dist/**, strings/**, \
+         scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-web.json, .github/workflows/web.yml \
+         changed since 0123abc\n\
+         PASS android-mutation ({NOTHING_CHANGED})\n\
+         verify: 42 passed, 3 skipped, 0 failed\n"
+    );
+    assert!(stdout.ends_with(&expected), "{stdout}");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_leaves_pitest_out_when_the_sources_of_the_style_change_alone() {
+    let dir = stand_ins("stand-ins-mutants-style-sources", 0);
+    // The android app embeds style/dist, not what builds it: until the built style changes,
+    // nothing of android does.
+    std::fs::write(dir.join("changed"), "style/build.mjs\0style/style.mjs\0").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let calls = calls(&dir);
+    assert_eq!(
+        calls[40..],
+        after_the_battery([false, false, true, false, false])
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with(
+            "PASS style-mutation\n\
+             SKIP web-mutation: nothing under web/**, design/dist/**, strings/**, \
+             scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-web.json, \
+             .github/workflows/web.yml changed since 0123abc\n\
+             SKIP android-mutation: nothing under android/**, core/**, ffi/**, contracts/**, \
+             design/dist/**, style/dist/**, strings/**, Cargo.toml, Cargo.lock, \
+             rust-toolchain.toml, xtask/src/pitest.rs, .github/workflows/android.yml changed \
+             since 0123abc\n\
+             verify: 41 passed, 4 skipped, 0 failed\n"
+        ),
+        "{stdout}"
+    );
     assert_eq!(output.status.code(), Some(0));
 }
 
