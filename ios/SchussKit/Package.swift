@@ -14,7 +14,8 @@ let package = Package(
         .executable(name: "schuss-texts", targets: ["schuss-texts"]),
     ],
     targets: [
-        // What the app decides: the appearance, and the style and the state of the map.
+        // What the app decides: the appearance, the style and the state of the map, the recording
+        // of the positions and the barometer.
         .target(name: "SchussKit"),
         // strings/fr.json to the Swift source of the texts, which the build of the app compiles.
         .target(name: "SchussTexts"),
