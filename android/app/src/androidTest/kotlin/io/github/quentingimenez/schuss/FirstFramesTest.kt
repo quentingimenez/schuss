@@ -1,8 +1,11 @@
 package io.github.quentingimenez.schuss
 
+import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.os.SystemClock
+import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleCallback
@@ -28,12 +31,16 @@ class FirstFramesTest {
 
     @Volatile private var map: MapView? = null
 
+    /** What covered the view of the map when it was found, before its style had loaded. */
+    @Volatile private var cover: Drawable? = null
+
     /** Notes what [view] does, and if [held] covers it again after each frame that finishes. */
     private fun watch(
         view: MapView,
         held: Boolean,
     ) {
         map = view
+        cover = view.foreground
         view.addOnDidFinishLoadingStyleListener { loaded = SystemClock.uptimeMillis() }
         // MapLibre uncovers its view from a listener of this kind, added before this one.
         view.addOnDidFinishRenderingFrameListener(
@@ -91,6 +98,18 @@ class FirstFramesTest {
     fun aMapWhoseViewIsUncoveredIsAskedForNothing() {
         assertEquals("the frames of a map at rest", 0, framesOfAStart(held = false, from = ASKED))
         assertNull("what covers the view of the map", checkNotNull(map).foreground)
+    }
+
+    @Test
+    fun aMapThatLoadsIsCoveredWithTheBaseColourOfTheMap() {
+        // The view is found before its style loads: framesOfAStart fails unless the style loads
+        // after. MapLibre uncovers its view only once its style has loaded (InitialRenderCallback
+        // of MapView): what covered the view when it was found is what the app asked for.
+        framesOfAStart(held = false, from = 0)
+        val base = givre(checkNotNull(map).context as Activity).mapBase
+        val colour = (cover as? ColorDrawable)?.color
+        val hex = { argb: Int? -> argb?.let { "#%08x".format(it) } ?: "nothing" }
+        assertEquals("what covers a map that loads", hex(base.toArgb()), hex(colour))
     }
 
     private companion object {

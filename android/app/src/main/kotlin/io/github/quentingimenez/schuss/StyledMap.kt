@@ -9,7 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -19,34 +22,58 @@ import io.github.quentingimenez.schuss.core.FramesEvent
 import io.github.quentingimenez.schuss.core.MapEvent
 import io.github.quentingimenez.schuss.core.MapFrames
 import io.github.quentingimenez.schuss.core.styleFile
+import io.github.quentingimenez.schuss.core.styleToLoad
 import org.maplibre.android.MapLibre
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
 /**
- * The map of MapLibre in the style of style/dist of [appearance], read in the assets of the app.
- * It tells [report] when its style has loaded or failed.
+ * The map of MapLibre in the style of style/dist of [appearance], whose text [read] gives by the
+ * name of its file, with the glyphs of the app. A style that cannot be read fails the map, as one
+ * that MapLibre cannot load. It shows [base], the colour of an empty map, until its first frames,
+ * and tells [report] when its style has loaded or failed. The shell credits the map and every
+ * text comes from strings/fr.json: the logo, the attribution button and the compass of MapLibre,
+ * which has an English description, are off, and the map is described by `map.title`.
  */
 @Composable
 fun StyledMap(
     appearance: Appearance,
+    base: Color,
+    read: (String) -> String,
     report: (MapEvent) -> Unit,
 ) {
     val context = LocalContext.current
+    val title = stringResource(R.string.map_title)
     val said by rememberUpdatedState(report)
+    val reading by rememberUpdatedState(read)
     val view =
         remember {
             MapLibre.getInstance(context)
-            MapView(context).apply { addOnDidFailLoadingMapListener { said(MapEvent.FAILED) } }
+            val options =
+                MapLibreMapOptions
+                    .createFromAttributes(context)
+                    .logoEnabled(false)
+                    .attributionEnabled(false)
+                    .compassEnabled(false)
+                    .foregroundLoadColor(base.toArgb())
+            MapView(context, options).apply {
+                contentDescription = title
+                addOnDidFailLoadingMapListener { said(MapEvent.FAILED) }
+            }
         }
     val frames = remember(view) { Frames(view).also(view::addOnAttachStateChangeListener) }
     val file = styleFile(appearance)
     LaunchedEffect(view, file) {
-        val style = context.assets.open(file).use { it.reader().readText() }
-        view.getMapAsync { map ->
-            map.setStyle(Style.Builder().fromJson(style)) {
-                said(MapEvent.LOADED)
-                frames.tell(FramesEvent.STYLE_LOADED)
+        val style = styleToLoad { reading(file) }
+        if (style == null) {
+            said(MapEvent.FAILED)
+        } else {
+            view.getMapAsync { map ->
+                map.setStyle(Style.Builder().fromJson(style)) {
+                    said(MapEvent.LOADED)
+                    frames.tell(FramesEvent.STYLE_LOADED)
+                }
             }
         }
     }
