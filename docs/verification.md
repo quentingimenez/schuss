@@ -1,8 +1,10 @@
 # Vérification : le pipeline de LiveChat, appliqué à Schuss
 
 > **État : en place pour Rust, les scripts du dépôt, le design, le web, iOS et Android.**
-> `cargo xtask verify` et la CI existent pour les crates Rust (le cœur et le pipeline, des
-> squelettes pour l'instant), les scripts du dépôt, les workflows, le couloir design (jetons et
+> `cargo xtask verify` et la CI existent pour les crates Rust (le cœur, qui lit un paquet et
+> mesure sa connexité, le pipeline, qui fait un paquet d'un domaine d'OpenSkiMap, et les
+> liaisons du cœur, `ffi` et `wasm`),
+> les scripts du dépôt, les workflows, le couloir design (jetons et
 > contraste, et le style de carte de `style/`), le couloir web (une coquille : format, lint,
 > types, Vitest, build, Playwright avec axe), SchussKit (iOS, sous Linux) et le couloir android
 > (une coquille : ktlint, Android Lint, tests JVM, Paparazzi, build debug, OSV-Scanner ;
@@ -12,8 +14,9 @@
 > Muter y mute les fichiers source de SchussKit que la PR change
 > ([décision 0014](decisions/0014-couloir-ios.md)).
 > Le fuzz a son étape `fuzz-check` et sa nightly, qui lance aussi la mutation complète de
-> `design/` ([la nuit](#la-nuit)) ; ses cibles arrivent avec la vague 1. Tant qu'une étape
-> n'existe pas, rien de ce qu'elle couvrirait ne peut être présenté comme vérifié.
+> `design/` ([la nuit](#la-nuit)) ; il a deux cibles, `open_bundle` (`core/fuzz/`) et `geojson`
+> (`pipeline/fuzz/`). Tant qu'une étape n'existe pas, rien de ce qu'elle couvrirait ne peut être
+> présenté comme vérifié.
 
 Schuss reprend les règles et les outils de LiveChat (`docs/rust/verification.md`, `AGENTS.md`,
 le skill `verify` du dépôt LiveChat). Il les étend aux couloirs que LiveChat n'a pas : iOS, wasm
