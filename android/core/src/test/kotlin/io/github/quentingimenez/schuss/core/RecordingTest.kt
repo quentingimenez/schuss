@@ -235,6 +235,7 @@ class RecordingTest {
             assertTrue(recording.failed, "with room for $bytes bytes")
             assertSummary(none, 1, recording.summary)
             assertEquals(emptyList<String>(), run.list().orEmpty().toList(), "with $bytes bytes")
+            assertTrue(run.isDirectory, "the directory stays, even empty, with $bytes bytes")
             // Room comes back, but the recording is over: a point changes nothing.
             room = 1_000
             recording.offer(point(time = START + 1_000))
@@ -244,6 +245,41 @@ class RecordingTest {
             assertEquals(emptyList<String>(), run.list().orEmpty().toList(), "after the stop")
             assertNull(readLastRecording(run), "the last recording of the files")
         }
+    }
+
+    /** A recording in [run] whose file [bad] takes each line whole, then fails to flush it. */
+    private fun unflushed(
+        run: File,
+        bad: String,
+    ) = startRecording(START, run) { file ->
+        object : FilterOutputStream(FileOutputStream(file)) {
+            override fun flush() {
+                if (file.name == bad) throw IOException("Input/output error")
+            }
+        }
+    }!!
+
+    @Test
+    fun aFileWhoseFirstLineIsWrittenWholeButNotFlushedDoesNotStay() {
+        // The first file: its line is there with its line feed, and it is still no point.
+        val alone = File(directory, "alone")
+        val recording = unflushed(alone, first)
+        recording.offer(point())
+        assertTrue(recording.failed, "once the first line is not flushed")
+        assertSummary(none, 0, recording.summary)
+        recording.stop()
+        assertEquals(emptyList<String>(), alone.list().orEmpty().toList(), "the files")
+        assertTrue(alone.isDirectory, "the directory stays, even empty")
+        // The 601st point: its file does not stay, and the file before keeps its 600 points.
+        val long = File(directory, "long")
+        val next = unflushed(long, second)
+        val points = walk(601)
+        points.forEach(next::offer)
+        assertTrue(next.failed, "once the 601st line is not flushed")
+        assertSummary(SummaryRow(listOf(), 600, 9, 1), 0, next.summary)
+        next.stop()
+        assertEquals(listOf(first), long.list().orEmpty().toList(), "the files of 601 points")
+        assertSamePoints(points.take(600), readLastRecording(long))
     }
 
     @Test
