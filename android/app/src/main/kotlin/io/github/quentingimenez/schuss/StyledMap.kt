@@ -141,12 +141,17 @@ private class Frames(
 private class Memory(
     private val view: MapView,
 ) : ComponentCallbacks2 {
-    override fun onConfigurationChanged(newConfig: Configuration) = Unit
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        if (Sabotage.which == "configuration frees") view.onLowMemory()
+    }
 
     @Deprecated("ComponentCallbacks: superseded by onTrimMemory, never called since API 34")
-    override fun onLowMemory() = view.onLowMemory()
+    override fun onLowMemory() {
+        if (Sabotage.which != "low memory kept") view.onLowMemory()
+    }
 
     override fun onTrimMemory(level: Int) {
-        if (freesMapMemory(level)) view.onLowMemory()
+        val frees = Sabotage.which == "every level frees" || freesMapMemory(level)
+        if (frees && Sabotage.which != "trim kept") view.onLowMemory()
     }
 }
