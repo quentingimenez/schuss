@@ -26,16 +26,25 @@ public struct Barometer: Equatable, Sendable {
         self.denied = denied
     }
 
-    /// Takes a measure in hectopascals. A measure that is not valid is ignored.
+    /// Takes a measure in hectopascals. A measure that is not valid is ignored. A valid one is
+    /// the last valid measure whatever the access when it comes.
     public mutating func measure(hectopascals: Double) {
-        // Skeleton: the tests of BarometerTests are red until this file is written.
+        // A measure that is not a number fails both comparisons.
+        if hectopascals >= 300 && hectopascals <= 1100 { pressure = hectopascals }
     }
 
     /// Takes a measure of `CMAltimeter`, in kilopascals: ten times as many hectopascals.
-    public mutating func measure(kilopascals: Double) {}
+    public mutating func measure(kilopascals: Double) {
+        measure(hectopascals: kilopascals * 10)
+    }
 
     /// The state, by the order of the spec: absent, then denied, then measured when a valid
     /// measure came, otherwise waiting. It depends on nothing else: an access denied then given
     /// back finds the last valid measure again.
-    public var state: BarometerState { .unavailable }
+    public var state: BarometerState {
+        guard available else { return .unavailable }
+        guard !denied else { return .denied }
+        guard let pressure else { return .waiting }
+        return .measured(hectopascals: Int((pressure + 0.5).rounded(.down)))
+    }
 }

@@ -84,6 +84,20 @@ struct BarometerTests {
         #expect(waiting.state == .waiting)
     }
 
+    // A valid measure always counts, whatever the access when it comes.
+    @Test("keeps a valid measure that comes while the access is denied, or without a barometer")
+    func measuredWithoutAccess() {
+        var found = Barometer(available: false, denied: true)
+        found.measure(hectopascals: 900)
+        found.measure(kilopascals: 95.0625)
+        #expect(found.pressure == 950.625)
+        #expect(found.state == .unavailable)
+        found.available = true
+        #expect(found.state == .denied)
+        found.denied = false
+        #expect(found.state == .measured(hectopascals: 951))
+    }
+
     // floor(p + 0,5): the half goes up, never to the even number.
     @Test(
         "shows whole hectopascals, rounded to the nearest, the half up",
