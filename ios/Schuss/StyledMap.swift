@@ -39,7 +39,7 @@ final class MapLibreMap: UIView {
         super.init(frame: frame)
         isAccessibilityElement = true
         accessibilityIdentifier = Self.identifier
-        accessibilityLabel = Texts.mapTitle
+        accessibilityLabel = "Map"
     }
 
     /// No storyboard holds it.
@@ -57,13 +57,15 @@ final class MapLibreMap: UIView {
     func show(_ style: Data?) {
         switch MapStep(for: style, after: shown) {
         case .fails:
+            _ = added()
             tell(.failed)
         case .keeps:
-            break
+            map?.styleJSON = shown ?? ""
         case .draws(let json):
             shown = json
-            let drawn = map ?? added()
-            drawn.styleJSON = json
+            if map == nil {
+                added().styleJSON = json
+            }
         }
     }
 
@@ -72,7 +74,7 @@ final class MapLibreMap: UIView {
     /// listens before its first style of the app loads, so a style that MapLibre refuses is told.
     /// `show` makes the map with it, and nothing else does: a test reads what it makes.
     func added() -> MLNMapView {
-        let map = MLNMapView(frame: bounds, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)
+        let map = MLNMapView(frame: bounds)
         map.showsLogoView = false
         map.showsAttributionButton = false
         map.showsCompassView = false
