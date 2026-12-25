@@ -23,7 +23,7 @@ struct ShellView<Map: View>: View {
         ZStack {
             palette.bg.ignoresSafeArea()
             if state.showsMap {
-                map.ignoresSafeArea().id(state)
+                map.ignoresSafeArea()
             }
             VStack(spacing: SchussTokens.spaceL) {
                 Text(Texts.appName)
