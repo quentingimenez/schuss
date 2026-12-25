@@ -31,14 +31,16 @@ public struct TrackSummary: Equatable, Sendable {
         rejected = nil
     }
 
-    /// Counts a point that the filter kept.
+    /// Counts a point that the filter kept. A time out of the bounds of the rule 1, which the
+    /// filter never keeps, counts as the nearest bound: no time makes the summary crash.
     public mutating func keep(_ point: TrackPoint) {
+        let time = min(max(point.time, TrackPoint.times.lowerBound), TrackPoint.times.upperBound)
         if points == 0 {
-            first = point.time
-        } else if point.time - last > longest {
-            longest = point.time - last
+            first = time
+        } else if time - last > longest {
+            longest = time - last
         }
-        last = point.time
+        last = time
         points += 1
     }
 

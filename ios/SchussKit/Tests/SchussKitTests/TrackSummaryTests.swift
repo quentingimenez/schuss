@@ -79,6 +79,19 @@ struct TrackSummaryTests {
         #expect(three(summary) == [2, 4_223_371_679, 253_402_300_800])
     }
 
+    // The filter keeps no such point. Its time counts as the nearest bound of the rule 1: a gap
+    // or a duration never overflows.
+    @Test("counts a time out of the bounds as the nearest bound, and does not crash")
+    func outOfBounds() {
+        let ends = [trackPoint(0), trackPoint(253_402_300_799_999)]
+        for times in [[.min, .max], [-1, 253_402_300_800_000], [.max, .min, .max]] as [[Int64]] {
+            var summary = TrackSummary()
+            for time in times { summary.keep(trackPoint(time)) }
+            let expected = TrackSummary(rereading: times.count == 2 ? ends : [ends[1]] + ends)
+            #expect(three(summary) == three(expected), "\(times)")
+        }
+    }
+
     /// Over random kept points, each after the one before: the summary kept up to date and the
     /// summary read again have the same first three values.
     @Test("is the same kept up to date and read again", arguments: Array(UInt64(0)..<8))
