@@ -29,6 +29,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -86,7 +87,7 @@ class MapTest {
     }
 
     @Test
-    fun creditsTheSourcesOfTheMapOnOneLineThatOpensTheirLicence() {
+    fun creditsTheSourcesOfTheMapByALineThatOpensTheirLicence() {
         ready()
         val credit = compose.onNodeWithText(text(R.string.map_attribution))
         credit.assertIsDisplayed().assertHasClickAction()
@@ -94,7 +95,8 @@ class MapTest {
         credit.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             assertTrue("the credit gives its layout", it(layouts))
         }
-        assertEquals(1, layouts.single().lineCount)
+        // Wider than the screen it would wrap: it is never cut.
+        assertFalse("the credit is cut", layouts.single().hasVisualOverflow)
         // The licence is not opened: the monitor holds the intent that asks for it.
         val licence = IntentFilter(Intent.ACTION_VIEW)
         licence.addDataScheme("https")
