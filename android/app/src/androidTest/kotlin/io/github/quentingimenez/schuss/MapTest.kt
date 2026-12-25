@@ -95,8 +95,19 @@ class MapTest {
         credit.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             assertTrue("the credit gives its layout", it(layouts))
         }
-        // Wider than the screen it would wrap: it is never cut.
-        assertFalse("the credit is cut", layouts.single().hasVisualOverflow)
+        // Wider than the screen it would wrap: it is never cut. Each of its characters is laid
+        // out, no line ends with an ellipsis, and its lines keep their height. Not
+        // hasVisualOverflow: to answer, Compose builds the layout again at the largest width its
+        // place allowed, so a credit that fits on a line narrower than its place is said to
+        // overflow its width (ParagraphLayoutCache.slowCreateTextLayoutResultOrNull and
+        // TextLayoutResult.didOverflowWidth, read in the bytecode of Compose 1.13.1).
+        val layout = layouts.single()
+        val last = layout.lineCount - 1
+        val whole = text(R.string.map_attribution).length
+        val lines = "${layout.lineCount} line(s) of ${layout.multiParagraph.height} px"
+        assertEquals("the characters of the credit laid out", whole, layout.getLineEnd(last, true))
+        assertFalse("a line of the credit ends with an ellipsis", layout.isLineEllipsized(last))
+        assertFalse("the credit is cut: $lines in ${layout.size}", layout.didOverflowHeight)
         // The licence is not opened: the monitor holds the intent that asks for it.
         val licence = IntentFilter(Intent.ACTION_VIEW)
         licence.addDataScheme("https")
