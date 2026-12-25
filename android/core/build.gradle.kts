@@ -27,7 +27,14 @@ kotlin {
     }
 }
 
+// The tests read the styles of the contract on their classpath, as givre-light.json.
+sourceSets.test {
+    resources.srcDir("../../style/dist")
+}
+
 dependencies {
+    // Reads and writes the style of the map (MapStyle.kt).
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotest.property)
