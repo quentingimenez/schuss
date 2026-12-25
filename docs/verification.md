@@ -113,14 +113,20 @@ Comme dans LiveChat :
   changées depuis la même base), `style-mutation` (`npm --prefix style run test:mutation`,
   Stryker sur tout le JavaScript de `style/`) et
   `web-mutation` (`npm --prefix web run test:mutation`, Stryker sur les lignes de `web/src` et
-  des scripts de `web/scripts` changées depuis la même base ; sa ligne donne le nombre de mutants
-  testés, `PASS web-mutation (35 mutants tested)`, ou `(nothing to mutate)` sans ligne
-  changée, et une fin qui ne dit ni l'un ni l'autre échoue), puis `android-mutation`
+  des scripts de `web/scripts` changées depuis la même base), puis `android-mutation`
   (`cargo xtask pitest`, Pitest sur les lignes Kotlin changées d'`android/core` et
   d'`android/strings` depuis la même base ; sa ligne donne le nombre de mutants testés,
   `PASS android-mutation (39 mutants tested)`, ou dit qu'aucune ligne n'a changé). Un
   fichier `.rs` non suivi par Git échappe à `git diff` : l'étape échoue alors en le nommant,
   d'où le `git add -N .` d'avant.
+- La ligne de `design-mutation` et celle de `web-mutation` donnent le nombre de mutants testés :
+  `PASS design-mutation (12 mutants tested)`, `PASS web-mutation (35 mutants tested)`. `verify`
+  le lit dans la sortie du `mutate-diff.mjs` du couloir, sur la dernière ligne qui le dit
+  (`mutate-diff: 12 mutants tested`), où qu'elle soit dans cette sortie. Des lignes changées qui
+  ne portent aucun mutant donnent `(0 mutants tested)` : Stryker a tourné, et un vert sans
+  mutant se voit. Sans ligne changée, elles disent `(nothing to mutate)`. Une sortie qui ne dit
+  rien de tout ça échoue, comme le ferait un `stryker run` complet : `FAIL design-mutation (it
+  did not say what it tested)`.
 - Une étape de mutation dont le workflow filtre les chemins de ses PR (`on.pull_request.paths`)
   ne tourne que si le changement touche l'un d'eux, comme en CI. Sinon, sa ligne dit pourquoi :
   `SKIP gate-mutation: nothing under scripts/ci/**, … changed since <base>`. Un saut n'est pas

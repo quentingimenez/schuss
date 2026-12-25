@@ -8,12 +8,13 @@
 //! gate scripts, as the `gate mutation` workflow runs it, on the changed lines of design/, on
 //! style/, on the changed lines of web/, and Pitest on the changed lines of the pure Kotlin of
 //! android/ ([`crate::pitest`]). The verdict line of the Rust step notes how many mutants
-//! cargo-mutants tested: a pass without mutants shows `0 mutants tested`. The one of
-//! `web-mutation` notes how many mutants Stryker tested, or `nothing to mutate`, from the last
-//! line of `web/scripts/mutate-diff.mjs`; the one of `android-mutation`, how many mutants Pitest
-//! tested, or `nothing to mutate`. A mutation stage whose workflow filters the paths of its PRs
-//! runs only when the change touches one of them, as on a PR; otherwise its line is
-//! `SKIP <name>: <why>`, which is not a failure ([`crate::path_filter`]).
+//! cargo-mutants tested: a pass without mutants shows `0 mutants tested`. The ones of
+//! `design-mutation` and of `web-mutation` note how many mutants Stryker tested, or
+//! `nothing to mutate`, from the last line that says so in the output of the `mutate-diff.mjs` of
+//! the lane; the one of `android-mutation`, how many mutants Pitest tested, or `nothing to
+//! mutate`. A mutation stage whose workflow filters the paths of its PRs runs only when the change
+//! touches one of them, as on a PR; otherwise its line is `SKIP <name>: <why>`, which is not a
+//! failure ([`crate::path_filter`]).
 //!
 //! Every stage runs a command line of a workflow verbatim. The mutation steps of Rust and Android
 //! are the exceptions: `rust.yml` runs the first through `cargo xtask mutants` ([`MUTANTS_CI`]),
@@ -493,7 +494,7 @@ pub const MUTATION_STAGES: &[Stage] = &[
     },
     // The changed lines of design/, from the merge base with the upstream of `run_mutants`.
     Stage {
-        name: "design-mutation",
+        name: DESIGN_MUTATION,
         workflow: Workflow::Design,
         command: &["npm", "--prefix", "design", "run", "test:mutation"],
         offline: None,
@@ -523,7 +524,9 @@ pub const MUTATION_STAGES: &[Stage] = &[
 /// Name of the Rust mutation step of `--mutants`.
 const MUTANTS_NAME: &str = "mutants";
 
-/// Name of the mutation stage of web/, whose pass notes what `web/scripts/mutate-diff.mjs` says.
+/// Names of the mutation stages of design/ and of web/, whose pass notes what the
+/// `mutate-diff.mjs` of the lane says (`design/mutate-diff.mjs`, `web/scripts/mutate-diff.mjs`).
+const DESIGN_MUTATION: &str = "design-mutation";
 const WEB_MUTATION: &str = "web-mutation";
 
 /// The command line of the CI job that runs the Rust mutation step: `cargo xtask mutants`, the
@@ -595,7 +598,7 @@ impl Step {
             return verdict;
         }
         match self {
-            Step::Stage(stage) if stage.name == WEB_MUTATION => {
+            Step::Stage(stage) if matches!(stage.name, DESIGN_MUTATION | WEB_MUTATION) => {
                 run_noted(root, &stage.argv(offline), mutate_diff_note)
             }
             Step::Stage(stage) if stage.name == crate::pitest::NAME => {
@@ -933,7 +936,7 @@ fn run_noted(dir: &Path, argv: &[&str], note: fn(&str) -> Option<String>) -> Ver
     }
 }
 
-/// The note of the last line of `web/scripts/mutate-diff.mjs`: `35 mutants tested` for
+/// The note of a line of the `mutate-diff.mjs` of design/ or of web/: `35 mutants tested` for
 /// `mutate-diff: 35 mutants tested`, `nothing to mutate` for `mutate-diff: nothing to mutate, no
 /// line changed since …`; `None` for any other line.
 fn mutate_diff_note(line: &str) -> Option<String> {
@@ -1454,10 +1457,15 @@ sudo udevadm trigger --name-match=kvm
     }
 
     #[test]
-    fn mutate_diff_note_reads_the_last_line_of_the_mutation_of_web() {
+    fn mutate_diff_note_reads_what_the_mutation_of_a_diff_tested() {
         assert_eq!(
             mutate_diff_note("mutate-diff: 35 mutants tested"),
             Some("35 mutants tested".to_owned())
+        );
+        // Changed lines that hold no mutant: Stryker ran, and tested nothing.
+        assert_eq!(
+            mutate_diff_note("mutate-diff: 0 mutants tested"),
+            Some("0 mutants tested".to_owned())
         );
         assert_eq!(
             mutate_diff_note("mutate-diff: nothing to mutate, no line changed since 0123abc"),

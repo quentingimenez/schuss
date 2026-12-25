@@ -3,8 +3,10 @@
 // (`path:start-end`), and the untracked files whole, of the modules that the full mutation mutates
 // (stryker.config.mjs, `npm run test:mutation:full`). The base is the merge base of HEAD with the
 // branch a PR merges into (`GITHUB_BASE_REF` in CI), origin/main elsewhere, as for the Rust
-// mutation of `cargo xtask verify`. Stryker fails on any mutant left undetected. The last line
-// says how many mutants Stryker tested, from its JSON report, or that there was nothing to mutate.
+// mutation of `cargo xtask verify`. Stryker fails on any mutant left undetected. The script ends
+// on a line that says how many mutants Stryker tested, from its JSON report, or that there was
+// nothing to mutate. `cargo xtask verify` notes the last line of the output that says one or the
+// other, wherever it stands, and fails a run that passes without one.
 // Exit code: 0 when Stryker passes, or when no line changed; Stryker's code when it fails, 1 when
 // a signal stops it; 2 when git fails, when Stryker cannot start or writes no report, or when a
 // changed module has a name that Stryker would not read as one file.

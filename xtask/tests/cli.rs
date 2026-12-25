@@ -168,13 +168,20 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
             format!("echo '{}/toolchain'", dir.display())
         } else if program == "npm" {
             // The mutation of web/ says what it tested on its last line: by default, that there
-            // was nothing to mutate.
+            // was nothing to mutate. The one of design/ does the same, from its own files
+            // (`design-mutate-diff.out` and `.code`).
             format!(
                 "echo 'output of npm'\n/bin/cat '{0}/npm.out' 2>/dev/null\n\
                  if [ \"$*\" = '--prefix web run test:mutation' ]; then\n\
                  /bin/cat '{0}/mutate-diff.out' 2>/dev/null || \
                  echo 'mutate-diff: nothing to mutate, no line changed since 0123abc'\n\
                  [ -f '{0}/mutate-diff.code' ] && exit \"$(/bin/cat '{0}/mutate-diff.code')\"\n\
+                 fi\n\
+                 if [ \"$*\" = '--prefix design run test:mutation' ]; then\n\
+                 /bin/cat '{0}/design-mutate-diff.out' 2>/dev/null || \
+                 echo 'mutate-diff: nothing to mutate, no line changed since 0123abc'\n\
+                 [ -f '{0}/design-mutate-diff.code' ] && \
+                 exit \"$(/bin/cat '{0}/design-mutate-diff.code')\"\n\
                  fi",
                 dir.display()
             )
@@ -484,7 +491,7 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
         stdout.ends_with(&format!(
             "PASS mutants (0 mutants tested)
 PASS gate-mutation
-PASS design-mutation
+PASS design-mutation (nothing to mutate)
 PASS style-mutation
 PASS web-mutation (nothing to mutate)
 PASS android-mutation ({NOTHING_CHANGED})
@@ -505,8 +512,8 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(&format!(
-            "FAIL mutants\nPASS gate-mutation\nPASS design-mutation\nPASS style-mutation\n\
-                 PASS web-mutation (nothing to mutate)\n\
+            "FAIL mutants\nPASS gate-mutation\nPASS design-mutation (nothing to mutate)\n\
+                 PASS style-mutation\nPASS web-mutation (nothing to mutate)\n\
                  PASS android-mutation ({NOTHING_CHANGED})\n\
                  verify: 31 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
                  audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
@@ -576,6 +583,84 @@ fn verify_mutants_fails_the_mutation_of_web_when_stryker_fails() {
         stdout.ends_with(&format!(
             "FAIL web-mutation\nPASS android-mutation ({NOTHING_CHANGED})\n\
              verify: 44 passed, 1 failed (web-mutation)\n"
+        )),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_notes_how_many_mutants_stryker_tested_in_design() {
+    let dir = stand_ins("stand-ins-design-mutation-count", 0);
+    // Each stage reads the last line of its own command: 12 mutants in design/, 35 in web/, and
+    // the full mutation of style/ still says nothing.
+    std::fs::write(
+        dir.join("design-mutate-diff.out"),
+        "mutate-diff: 12 mutants tested\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("mutate-diff.out"),
+        "mutate-diff: 35 mutants tested\n",
+    )
+    .unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with(&format!(
+            "PASS gate-mutation\nPASS design-mutation (12 mutants tested)\nPASS style-mutation\n\
+             PASS web-mutation (35 mutants tested)\nPASS android-mutation ({NOTHING_CHANGED})\n\
+             verify: 45 passed, 0 failed\n"
+        )),
+        "{stdout}"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("output of npm\nmutate-diff: 12 mutants tested\n"),
+        "{stderr}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_fails_the_mutation_of_design_when_it_does_not_say_what_it_tested() {
+    // As a full `stryker run` would end: a pass that tells neither a count nor that there was
+    // nothing to mutate.
+    let dir = stand_ins("stand-ins-design-mutation-silent", 0);
+    std::fs::write(dir.join("design-mutate-diff.out"), "Stryker done\n").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with(&format!(
+            "FAIL design-mutation (it did not say what it tested)\nPASS style-mutation\n\
+             PASS web-mutation (nothing to mutate)\nPASS android-mutation ({NOTHING_CHANGED})\n\
+             verify: 44 passed, 1 failed (design-mutation)\n"
+        )),
+        "{stdout}"
+    );
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_mutants_fails_the_mutation_of_design_when_stryker_fails() {
+    // A missed mutant: Stryker fails, and the script with it, whatever it said before.
+    let dir = stand_ins("stand-ins-design-mutation-failed", 0);
+    std::fs::write(
+        dir.join("design-mutate-diff.out"),
+        "mutate-diff: 12 mutants tested\nmutate-diff: stryker failed: exit code 1\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("design-mutate-diff.code"), "1").unwrap();
+    let output = verify_with(&dir, &["--mutants"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.ends_with(&format!(
+            "FAIL design-mutation\nPASS style-mutation\nPASS web-mutation (nothing to mutate)\n\
+             PASS android-mutation ({NOTHING_CHANGED})\n\
+             verify: 44 passed, 1 failed (design-mutation)\n"
         )),
         "{stdout}"
     );
@@ -795,8 +880,8 @@ fn verify_mutants_runs_every_mutation_stage_when_the_base_is_unknown() {
     assert!(
         stdout.ends_with(
             "FAIL mutants (git merge-base HEAD origin/main failed: no message)\n\
-             PASS gate-mutation\nPASS design-mutation\nPASS style-mutation\n\
-             PASS web-mutation (nothing to mutate)\n\
+             PASS gate-mutation\nPASS design-mutation (nothing to mutate)\n\
+             PASS style-mutation\nPASS web-mutation (nothing to mutate)\n\
              FAIL android-mutation (git merge-base HEAD origin/main failed: no message)\n\
              verify: 42 passed, 3 failed (commits, mutants, android-mutation)\n"
         ),

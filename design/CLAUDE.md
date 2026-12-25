@@ -77,6 +77,9 @@ les lignes que la branche change dans les modules de la racine de `design/` : qu
 - Chaque mutant relance toute la suite : 2,2 s par mutant sur le runner de la CI. Le job a 20
   minutes, soit environ 500 mutants. S'il les dépasse, coupe la PR, un module à la fois ; ne
   monte pas le délai.
+- Sa ligne donne le nombre de mutants testés, `PASS design-mutation (12 mutants tested)` ;
+  `(0 mutants tested)` quand les lignes changées ne portent aucun mutant ; `(nothing to
+  mutate)` sans ligne de module changée.
 - La mutation complète du couloir, `npm --prefix design run test:mutation:full`, prend 30 à 60
   minutes : ne la lance pas pour une PR.
 
@@ -87,7 +90,9 @@ les lignes que la branche change dans les modules de la racine de `design/` : qu
   donné en commentaire, jamais d'une sortie du code.
 - Stryker mute le JavaScript de la racine de `design/` et de `style/` (`stryker.config.mjs` de
   chacun) : les lignes changées pour `design/`, tout pour `style/`. `mutate-diff.mjs` choisit les
-  mêmes fichiers que `stryker.config.mjs`, et un test les compare.
+  mêmes fichiers que `stryker.config.mjs`, et un test les compare. Un autre lance le vrai
+  Stryker sur un module de six lignes (`tests/stryker-contract.test.mjs`) : il prouve qu'une
+  plage `fichier:début-fin` mute ses lignes, bornes comprises, et rien d'autre.
   Chaque mutant manqué est tué par un test, ou justifié à côté du code : `// Stryker disable
   next-line <mutateur>: <raison>`, avec la catégorie (équivalent…) et le risque résiduel. Jamais
   dans `docs/verification.md`, qui est à l'orchestrateur.

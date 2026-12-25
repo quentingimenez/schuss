@@ -7,13 +7,15 @@
 // process (--test-isolation=none), so that the marks are drawn once for all the test files. It
 // leaves out the test that compares the committed dist/ with the build: any change to what the
 // build writes fails it, so it would hide the mutants that no test of meaning kills. The CI runs
-// it in design-tests, and design-dist compares dist/ too.
+// it in design-tests, and design-dist compares dist/ too. It leaves out the tests that run the
+// real Stryker as well (tests/stryker-contract.test.mjs): they test Stryker, not the lane, and
+// each mutant would pay for two runs of it.
 import { REPORT } from './mutate-diff.mjs';
 
 export default {
   mutate: ['*.mjs', '!stryker.config.mjs'],
   testRunner: 'command',
-  commandRunner: { command: 'node --test --test-isolation=none --test-skip-pattern="committed dist" tests/*.test.mjs' },
+  commandRunner: { command: 'node --test --test-isolation=none --test-skip-pattern="committed dist" --test-skip-pattern="real Stryker" tests/*.test.mjs' },
   coverageAnalysis: 'off',
   // Four workers, as on the runner of the CI. A run of the suite takes a few seconds; a mutant
   // that has not finished it 30 s past one and a half times the first run is a timeout.
