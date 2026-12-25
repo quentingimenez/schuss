@@ -58,7 +58,8 @@ plus. Les captures, le bundle de résultats d'un échec et l'`.ipa` partent en a
 **Les filtres de chemins** : `ios/`, `ffi/`, `core/`, `contracts/`, `design/dist/`, `strings/`
 et le workflow, comme prévu, plus `fixtures/` (un changement de fixture relance tous les
 couloirs, [agents](../agents.md)), `Cargo.toml` (la version que donne `coreVersion()`),
-`Cargo.lock` et `rust-toolchain.toml` (ce que compile le crate ffi). Sur `main`, tout tourne.
+`Cargo.lock` et `rust-toolchain.toml` (ce que compile le crate ffi), et `style/dist/` (le style
+généré de la carte, que lisent les tests de SchussKit). Sur `main`, tout tourne.
 
 **Muter ne tourne que sur la CI macOS.** Il n'a ni binaire ni essai de bout en bout sous Linux,
 et nous n'avons pas trouvé d'autre outil de mutation de Swift qui en ait. Muter 17 mute, sur une

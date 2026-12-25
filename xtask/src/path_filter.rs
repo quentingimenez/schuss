@@ -323,7 +323,8 @@ mod tests {
         ] {
             assert!(skipped(STYLE_YML, &[path]), "{path}");
         }
-        // A change of style/ alone runs no other mutation stage.
+        // A change of the sources of style/ alone runs no other mutation stage: that of android
+        // follows style/dist alone (xtask/tests/cli.rs).
         for workflow in [GATE_MUTATION_YML, DESIGN_YML, WEB_YML] {
             assert!(skipped(workflow, &["style/style.mjs"]));
         }

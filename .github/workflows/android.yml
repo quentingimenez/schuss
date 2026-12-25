@@ -22,6 +22,7 @@ on:
       - "ffi/**"
       - "contracts/**"
       - "design/dist/**"
+      - "style/dist/**"
       - "strings/**"
       - "Cargo.toml"
       - "Cargo.lock"

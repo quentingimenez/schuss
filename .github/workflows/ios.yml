@@ -26,6 +26,7 @@ on:
       - "contracts/**"
       - "fixtures/**"
       - "design/dist/**"
+      - "style/dist/**"
       - "strings/**"
       # The version that coreVersion() gives, the dependencies and the toolchain of the ffi crate.
       - "Cargo.toml"
