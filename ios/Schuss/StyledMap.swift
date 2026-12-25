@@ -60,7 +60,7 @@ final class MapLibreMap: UIView {
             _ = added()
             tell(.failed)
         case .keeps:
-            map?.styleJSON = shown ?? ""
+            break
         case .draws(let json):
             shown = json
             if map == nil {
