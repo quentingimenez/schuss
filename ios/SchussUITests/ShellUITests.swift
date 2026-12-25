@@ -1,8 +1,11 @@
 import XCTest
 
-/// The app on the simulator: the map of MapLibre on the whole screen, in the style of the palette,
-/// with its credit, the texts of the contract and no other, the version of the core, and the
-/// accessibility audit of the screen. Each screenshot, status bar included, goes to the CI.
+/// The app on the simulator: the map on the whole screen, in the colour of the style of the
+/// palette, with one credit, a link that a tap reaches, the texts of the contract and no other
+/// label, the version of the core, and the accessibility audit of the screen. The map is one
+/// element of the screen: what is drawn in it has no label to read. So the screenshot is read
+/// where a logo would be drawn, and MapLibreTests reads the rest in the objects of the map.
+/// Each screenshot, status bar included, goes to the CI.
 final class ShellUITests: XCTestCase {
     private let root = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -11,7 +14,9 @@ final class ShellUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// With each stored scheme, while the system is in the other.
+    /// With each stored scheme. The test asks the device for the opposite scheme, and the
+    /// simulator of the CI does not obey: it stays in light. There, only the launch with dark
+    /// stored proves that the stored scheme wins over the one of the device.
     @MainActor
     func testShowsTheMapInLightAndDark() throws {
         let version = try workspaceVersion()
@@ -22,7 +27,8 @@ final class ShellUITests: XCTestCase {
         let texts = Set(contract.values).union([Texts.appVersion(version: version), ""])
         for scheme in ["light", "dark"] {
             let app = XCUIApplication()
-            // The system in the scheme opposite to the stored one, which the app must win over.
+            // Asks for the scheme opposite to the stored one, which the app must win over. The
+            // simulator of the CI stays in light.
             XCUIDevice.shared.appearance = scheme == "dark" ? .light : .dark
             // The argument domain of UserDefaults: the stored scheme, for this launch only.
             app.launchArguments = ["-schuss.scheme", scheme]
@@ -38,7 +44,7 @@ final class ShellUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts[Texts.appName].exists, scheme)
             XCTAssertEqual(
                 app.staticTexts["core-version"].label, Texts.appVersion(version: version), scheme)
-            // One credit, a link, and no text of MapLibre: neither its logo nor its own credit.
+            // One credit, a link that a tap reaches, and no label outside the contract.
             let everything = app.descendants(matching: .any)
             let credits = everything.matching(
                 NSPredicate(format: "label == %@", Texts.mapAttribution))
@@ -74,19 +80,22 @@ final class ShellUITests: XCTestCase {
         return String(line.dropFirst(prefix.count).dropLast())
     }
 
-    /// A screenshot of the screen once MapLibre has drawn the map in the style `name` of
-    /// style/dist: its pixel has the colour of the background of that style, which differs from
-    /// the background of the shell by 6 steps of 255 at least. It fails after 10 seconds.
+    /// A screenshot of the screen once the map is drawn in the style `name` of style/dist: its
+    /// bottom left corner has the colour of the background of that style, and no other. That
+    /// colour differs from the background of the shell by 6 steps of 255 at least, and nothing of
+    /// the app is drawn in that corner: a logo there would show. It fails after 10 seconds.
     @MainActor
     private func capture(showingTheMapOf name: String) throws -> XCUIScreenshot {
         let expected = try mapColour(ofStyle: name)
         let deadline = Date(timeIntervalSinceNow: 10)
         while true {
             let screenshot = XCUIScreen.main.screenshot()
-            let seen = try mapPixel(of: screenshot.image)
-            let near = zip(seen, expected).allSatisfy { abs($0 - $1) <= 3 }
-            if near || Date() > deadline {
-                XCTAssertTrue(near, "\(name): the map shows \(seen), not \(expected)")
+            let others = try mapColours(of: screenshot.image).filter { seen in
+                !zip(seen, expected).allSatisfy { abs($0 - $1) <= 3 }
+            }
+            if others.isEmpty || Date() > deadline {
+                XCTAssertTrue(
+                    others.isEmpty, "\(name): the map shows \(others.prefix(3)), not \(expected)")
                 return screenshot
             }
             Thread.sleep(forTimeInterval: 0.2)
@@ -107,27 +116,30 @@ final class ShellUITests: XCTestCase {
         return [16, 8, 0].map { (colour >> $0) & 0xFF }
     }
 
-    /// The red, green and blue, from 0 to 255, of a pixel of the map in `image`: near its bottom
-    /// left corner, away from the texts and the home indicator.
-    private func mapPixel(of image: UIImage) throws -> [Int] {
+    /// The red, green and blue, from 0 to 255, of each colour of the map in the bottom left corner
+    /// of `image`: a quarter of its width, left of the credit, and from 90 to 96 hundredths of its
+    /// height, under the texts and over the home indicator.
+    private func mapColours(of image: UIImage) throws -> [[Int]] {
         let cgImage = try XCTUnwrap(image.cgImage)
-        let x = cgImage.width / 20
-        let y = cgImage.height * 17 / 20
-        var pixel = [UInt8](repeating: 0, count: 4)
-        let drawn = pixel.withUnsafeMutableBytes { buffer in
+        let (x, y) = (cgImage.width / 50, cgImage.height * 9 / 10)
+        let (width, height) = (cgImage.width * 23 / 100, cgImage.height * 6 / 100)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer in
             let context = CGContext(
-                data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
-                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            // The pixel at (x, y) from the top left goes to the only pixel of the context.
+            // The corner at (x, y) from the top left fills the context.
             context?.draw(
                 cgImage,
                 in: CGRect(
-                    x: -x, y: y + 1 - cgImage.height, width: cgImage.width,
+                    x: -x, y: y + height - cgImage.height, width: cgImage.width,
                     height: cgImage.height))
             return context != nil
         }
         XCTAssertTrue(drawn)
-        return pixel.prefix(3).map { Int($0) }
+        let colours = Set(
+            stride(from: 0, to: pixels.count, by: 4).map { Array(pixels[$0..<$0 + 3]) })
+        return colours.map { $0.map { Int($0) } }
     }
 }
