@@ -16,7 +16,8 @@ scripts du dépôt, workflows, audit npm, design, web, SchussKit, android, `--mu
 Rust, l'étape du fuzz et la nuit (`fuzz-check` ; `nightly.yml` : le fuzz et la mutation
 complète de `design/`), le devcontainer, et les
 contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
-l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
+l'API 1 du cœur, les textes, les specs de la connexité et de l'enregistrement, et la station de
+référence
 ([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Tous les couloirs sont
 ouverts : core ([`core/CLAUDE.md`](core/CLAUDE.md)), pipeline
 ([`pipeline/CLAUDE.md`](pipeline/CLAUDE.md)), ffi ([`ffi/CLAUDE.md`](ffi/CLAUDE.md), avec
@@ -34,11 +35,33 @@ Vague 1, mergé :
 - l'identité est déclinée : typographie, logo, icônes, couleurs des niveaux et pictogrammes
   (#29) ;
 - le style de la carte existe dans les quatre palettes (#30) ;
-- la coquille web montre la carte (#31).
+- la coquille web montre la carte (#31) ;
+- les deux apps ont la logique de l'enregistrement d'une trace, sans l'app autour : convertir une
+  position, la filtrer, l'écrire dans les fichiers d'un enregistrement, les relire, les résumer,
+  et dire l'état du baromètre. Elle est dans `ios/SchussKit` (#90, #91, #93, #94, #96, #97, #117)
+  et dans `android/core` (#92, #95, #98, #101, #104, #120), testée sous Linux et sur la JVM,
+  jamais sur un téléphone ;
+- l'app iPhone dessine la carte de MapLibre dans sa coquille, dans le style de la palette ; un
+  test tient que MapLibre ne demande rien au réseau en dessinant les quatre styles (#68, #82,
+  #85, #105, #106, #107). Vu sur le simulateur de la CI seulement ;
+- l'app Android dessine la carte de MapLibre dans sa coquille, sans accès au réseau, avec les
+  états de la carte et son crédit ; il ne reste sur la carte que ce que l'app dessine (#71,
+  #75, #76, #89). `android/core` choisit le style et l'état, et décide quand redemander une
+  image à une carte restée couverte (#121). Vu sur les émulateurs de la CI seulement.
 
 Reste à faire dans le jalon 0, par ses tickets :
-- la carte, le GPS et le baromètre sur Android (#32) et sur iOS (#33) ;
-- durcir les jobs android (#40) ;
+- sur Android (#32) : la fin de la carte (#135 la mémoire, #139 le contrat de la vue), puis le
+  service d'enregistrement et le baromètre ;
+- sur iOS (#33) : brancher l'enregistreur dans l'app, les permissions, le suivi en arrière-plan,
+  la protection des fichiers (#138), le baromètre, et les licences des bibliothèques (#103) ;
+- les suites des relectures : #136 et #144 (iOS), #140 (Android), et la preuve du schéma de
+  l'appareil dans la CI (#137) ;
+- la CI : durcir les jobs android (#40), la porte qui peut passer avant un workflow en file
+  (#122), les filtres de chemins liés aux builds (#115), l'audit des paquets Swift (#102), le
+  rapport de Muter (#81), l'alerte de la nuit (#80) ;
+- les guides des couloirs et les épingles à mettre à jour (#141) ;
+- hors des apps : la mutation du design (#79), le diff de la mutation du web (#78), la note du
+  crédit dans le style (#72) ;
 - la vague 2, l'intégration ([feuille de route](docs/roadmap.md)).
 
 Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a pas lancé.
