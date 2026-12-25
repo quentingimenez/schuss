@@ -44,8 +44,9 @@ private func three(_ recorder: TrackRecorder) -> [Int] {
 private let stamp = "20261224T093000Z"
 
 /// How the first write of a new file fails: on a file open for reading only, the same with the
-/// bytes of a cut line in the file, or with the file gone, so that removing it fails too.
-enum TrackWriteFault: CaseIterable { case readOnly, cutLine, gone }
+/// bytes of a cut line in the file, or with the file gone, so that removing it fails too. Or
+/// the file does not open at all, and no write is tried.
+enum TrackWriteFault: CaseIterable { case readOnly, cutLine, gone, noOpening }
 
 /// An opening as the one of the app up to the file `number` of the recording, whose first write
 /// fails as `fault`.
@@ -54,6 +55,9 @@ private func opening(failing number: Int, as fault: TrackWriteFault) -> (URL) th
     return { url in
         opened += 1
         guard opened == number else { return try FileHandle(forWritingTo: url) }
+        // No file is under a file: this opening throws.
+        let under = url.appendingPathComponent("no")
+        if fault == .noOpening { return try FileHandle(forWritingTo: under) }
         if fault == .cutLine { try Data("1798104600000 45".utf8).write(to: url) }
         let file = try FileHandle(forReadingFrom: url)
         if fault == .gone { try FileManager.default.removeItem(at: url) }
