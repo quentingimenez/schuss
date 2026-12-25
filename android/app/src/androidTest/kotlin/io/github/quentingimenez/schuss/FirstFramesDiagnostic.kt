@@ -145,6 +145,10 @@ private fun report(
         val styled = alone.dropWhile { "its style has loaded" !in it }
         val threw = styled.takeWhile { "log: E" !in it }.count { "gl: onDrawFrame" in it } + 1
         val odd = start.log.count { "eglCodecCommon" in it }
+        val pending =
+            alone
+                .filter { "gl: pending errors" in it && "[]" !in it }
+                .map { it.substringAfter("read at ").substringBefore(" @") }
         // A frame that started and did not finish before the next one started, or at all.
         var unfinished = 0
         var open = false
@@ -161,7 +165,7 @@ private fun report(
         text.append("start ${start.index}: uncovered at ${start.uncovered}; ${frames.size} ")
         text.append("frames finished, $counted with the style loaded, $unfinished not ")
         text.append("finished; $draws draws; $retried retries; errors $errors, at draw $threw ")
-        text.append("after the style; $odd lines of eglCodecCommon. ")
+        text.append("after the style; $odd lines of eglCodecCommon; pending $pending. ")
         text.append("${start.asked}\n")
     }
     // The runner cuts a message at 64 KiB: two timelines of each kind, and their first events.
@@ -202,15 +206,15 @@ class FirstFramesDiagnostic {
         name: String,
         count: Int,
         style: String?,
-        retries: Boolean = false,
+        reads: Int = 0,
     ): String {
         FirstFrames.style = style
-        FirstFrames.retries = retries
+        FirstFrames.reads = reads
         try {
             return report(name, (1..count).map { start(it, true, onMain) {} })
         } finally {
             FirstFrames.style = null
-            FirstFrames.retries = false
+            FirstFrames.reads = 0
         }
     }
 
@@ -220,18 +224,20 @@ class FirstFramesDiagnostic {
     }
 
     @Test
-    fun startsOfTheAppWithAStyleWithoutLayers() {
-        fail(starts("the app, no layer", VARIANT, style { false }))
+    fun startsOfTheAppThatReadsThePendingErrorsAtEachDraw() {
+        val name = "the app, its style, pending errors read at each draw"
+        fail(starts(name, STARTS, null, reads = Int.MAX_VALUE))
     }
 
     @Test
-    fun startsOfTheAppWithAStyleOfNothing() {
-        val nothing = """{"version": 8, "sources": {}, "layers": []}"""
-        fail(starts("the app, a style of nothing", VARIANT, nothing))
+    fun startsOfTheAppThatReadsThePendingErrorsAtItsFirstDraw() {
+        val name = "the app, its style, pending errors read at the first draw"
+        fail(starts(name, STARTS, null, reads = 1))
     }
 
     @Test
-    fun startsOfTheAppThatAsksForFramesUntilUncovered() {
-        fail(starts("the app, asking again until uncovered", 2 * STARTS, null, retries = true))
+    fun startsOfTheAppWithoutLayersThatReadsThePendingErrorsAtEachDraw() {
+        val name = "the app, no layer, pending errors read at each draw"
+        fail(starts(name, VARIANT, style { false }, reads = Int.MAX_VALUE))
     }
 }

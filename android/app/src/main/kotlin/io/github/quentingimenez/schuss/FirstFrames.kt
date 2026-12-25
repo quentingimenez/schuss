@@ -1,5 +1,6 @@
 package io.github.quentingimenez.schuss
 
+import android.opengl.GLES20
 import android.os.Process
 import android.os.SystemClock
 import android.view.SurfaceHolder
@@ -17,6 +18,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A diagnostic of the first frames of the map (#32), never merged: what the view of MapLibre
@@ -42,6 +44,15 @@ object FirstFrames {
     /** Whether the app asks for a frame again and again until its view is uncovered. */
     @Volatile
     var retries = false
+
+    /**
+     * At how many draws of a start the thread that draws reads the errors that OpenGL keeps
+     * pending, which empties them: none, the first one, or all of them.
+     */
+    @Volatile
+    var reads = 0
+
+    private val drawn = AtomicInteger()
 
     val events = CopyOnWriteArrayList<String>()
 
@@ -121,6 +132,7 @@ object FirstFrames {
         map = null
         origin = SystemClock.uptimeMillis()
         on = traced
+        drawn.set(0)
         Logger.setLoggerDefinition(logger)
     }
 
@@ -198,7 +210,15 @@ object FirstFrames {
         try {
             val renderer = renderer(view)
             declared(MapRenderer::class.java, "timeElapsed").setLong(renderer, 1L)
-            renderer.setOnFpsChangedListener { mark("gl: onDrawFrame returned") }
+            renderer.setOnFpsChangedListener {
+                mark("gl: onDrawFrame returned")
+                if (drawn.incrementAndGet() <= reads) {
+                    // On the thread that draws, with its context: what no call has read yet.
+                    val pending = generateSequence { GLES20.glGetError() }
+                    val errors = pending.takeWhile { it != GLES20.GL_NO_ERROR }.take(8).toList()
+                    mark("gl: pending errors read at draw ${drawn.get()}: $errors")
+                }
+            }
         } catch (e: ReflectiveOperationException) {
             mark("gl: no hook, $e")
         }
