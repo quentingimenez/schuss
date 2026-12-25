@@ -104,6 +104,54 @@ struct TrackFilesTests {
         #expect(TrackFiles.last(among: foreign) == [])
     }
 
+    // A name has the form when the app could have written it: an instant of UTC in the bounds
+    // of the time, and a number from 1, on four digits at least and nine at most.
+    @Test(
+        "ignores a name that the app could not have written, and does not crash",
+        arguments: ["0000", "00001", "1000000000", "99999999999999999999", "+001", "-001", ""]
+            .map { "20261224T093000Z-\($0).track" }
+            + [
+                "20261340T250000Z", "20261224T235960Z", "20270229T000000Z", "19691231T000000Z",
+                "20261224t093000z", "2026-224T093000Z", "20261224T093000",
+            ].map { "\($0)-0001.track" }
+            + ["20261224T093000Z-0001.TRACK", "20261224T093000Z_0001.track", "", "-"])
+    func withoutTheForm(name: String) {
+        #expect(TrackFiles.last(among: [name]) == [])
+        #expect(TrackFiles.stamp(start: trackStart, names: [name]) == "20261224T093000Z")
+    }
+
+    // Each name is the last recording of its folder, and takes its own start.
+    @Test(
+        "takes a name on a bound of the form",
+        arguments: [
+            ("20261224T093000Z-999999999.track", trackStart, "20261224T093001Z"),
+            ("20280229T235959Z-0001.track", 1_835_481_599_000, "20280301T000000Z"),
+            ("19700101T000000Z-0001.track", 0, "19700101T000001Z"),
+            ("99991231T235959Z-0001.track", 253_402_300_799_000, nil),
+        ] as [(String, Int64, String?)])
+    func onABoundOfTheForm(name: String, start: Int64, next: String?) {
+        #expect(TrackFiles.last(among: ["notes.txt", name]) == [name])
+        #expect(TrackFiles.stamp(start: start, names: [name]) == next)
+    }
+
+    // The format of a line, and other writings of the same point, which the app never writes.
+    @Test("writes a point as its decimal fields, and reads no other writing of it")
+    func writing() {
+        let line = "1798104600000 45.2 6.7 1850.25 5.0"
+        #expect(TrackFiles.line(of: written[0]) == line)
+        #expect(TrackFiles.line(of: written[1]) == "0 90.0 180.0 - 0.0")
+        let others = [
+            "+1798104600000 45.2 6.7 1850.25 5.0", "1798104600000 45.20 6.7 1850.25 5.0",
+            "1798104600000 4.52e1 6.7 1850.25 5.0", "1798104600000 45.2 6.7 nan 5.0",
+            "1798104600000 45.2 6.7  5.0", "1798104600000 45.2 6.7 1850.25 0x1.4p2",
+            "1798104600000 45.2 6.7 1850.25 5.0 ", "1798104600000 45.2 6.7 1850.25 5.0 7",
+            "1798104600000 45.2 6.7 1850.25", "1798104600000 45.2 6.7 1850.25 5.0\u{0}",
+        ]
+        for other in others {
+            #expect(TrackFiles.points(in: bytes([other, line])) == [written[0]], "\(other)")
+        }
+    }
+
     @Test("reads again exactly the points it wrote")
     func roundTrip() {
         let lines = written.map(TrackFiles.line(of:))
