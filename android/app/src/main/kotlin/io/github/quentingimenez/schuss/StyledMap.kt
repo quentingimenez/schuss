@@ -1,5 +1,7 @@
 package io.github.quentingimenez.schuss
 
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.view.View
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -21,6 +23,7 @@ import io.github.quentingimenez.schuss.core.Appearance
 import io.github.quentingimenez.schuss.core.FramesEvent
 import io.github.quentingimenez.schuss.core.MapEvent
 import io.github.quentingimenez.schuss.core.MapFrames
+import io.github.quentingimenez.schuss.core.freesMapMemory
 import io.github.quentingimenez.schuss.core.styleFile
 import io.github.quentingimenez.schuss.core.styleToLoad
 import org.maplibre.android.MapLibre
@@ -93,7 +96,10 @@ fun StyledMap(
                 if (event == Lifecycle.Event.ON_STOP) frames.tell(FramesEvent.STOPPED)
             }
         lifecycle.addObserver(observer)
+        val memory = Memory(view)
+        context.applicationContext.registerComponentCallbacks(memory)
         onDispose {
+            context.applicationContext.unregisterComponentCallbacks(memory)
             lifecycle.removeObserver(observer)
             frames.tell(FramesEvent.RELEASED)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
@@ -126,4 +132,21 @@ private class Frames(
     override fun onViewAttachedToWindow(attached: View) = tell(FramesEvent.ATTACHED)
 
     override fun onViewDetachedFromWindow(detached: View) = tell(FramesEvent.DETACHED)
+}
+
+/**
+ * Tells MapLibre to free what it can of the memory of [view] when the system runs low, and when
+ * it asks the app to trim its memory at a level where core says that the map frees its own.
+ */
+private class Memory(
+    private val view: MapView,
+) : ComponentCallbacks2 {
+    override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+    @Deprecated("ComponentCallbacks: superseded by onTrimMemory, never called since API 34")
+    override fun onLowMemory() = view.onLowMemory()
+
+    override fun onTrimMemory(level: Int) {
+        if (freesMapMemory(level)) view.onLowMemory()
+    }
 }
