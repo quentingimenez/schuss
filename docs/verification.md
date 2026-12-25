@@ -49,6 +49,8 @@ Les vues ne contiennent aucune logique.
    - Le test nommé doit échouer avec un message exploitable.
    - On revient ensuite au fichier exact, octet pour octet (hash vérifié).
    - La preuve va dans le corps du commit.
+   - Un test qui ne tourne que sur un émulateur ou sur le simulateur se sabote dans la CI
+     ([les preuves sur appareil](#les-preuves-sur-appareil-par-sabotage-dans-la-ci)).
 6. **La revue adversariale** par un second agent indépendant, avant le merge. Il cherche :
    - les tests invincibles ou recopiés de l'implémentation ;
    - les sabotages qui cassent le harnais au lieu du produit ;
@@ -87,6 +89,45 @@ Ce sont les règles de l'`AGENTS.md` de LiveChat.
   des défauts.
 - Une suite se lance une seule fois, avec la sortie redirigée dans un log, et on lit le vrai
   code de sortie. Un run vert ne se relance pas « pour vérifier ».
+
+## Les preuves sur appareil, par sabotage dans la CI
+
+Coder n'a ni émulateur Android ni simulateur iOS. Un test qui ne tourne que là se sabote donc
+dans la CI, sur une branche qui ne sera jamais mergée :
+
+1. **Une branche de diagnostic** part de la branche de la tâche : `diag/android-<sujet>`. Sa PR
+   est un brouillon, et son corps dit qu'elle ne se merge pas.
+2. **Elle casse l'invariant du produit, jamais un test.** Sur Android, l'app lit dans une
+   variable (`Sabotage.which`) ce qu'elle doit mal faire. Une classe de test
+   (`SabotageDiagnostic`) lance les tests visés sous chaque sabotage, plusieurs fois, puis sans
+   sabotage, plusieurs fois aussi. Ni l'une ni l'autre n'existe sur `main`.
+3. **Ses tests échouent exprès**, avec le rapport pour message : `android-emulator.yml` ne garde
+   le rapport des tests que d'un run en échec. `android emulator` et `ci-gate` sont donc rouges
+   sur cette PR.
+4. **Le résultat va dans le corps du commit** qui porte le test, ou le changement que le test
+   tient, sur la branche de la tâche : la branche de diagnostic, le numéro du run, l'appareil et
+   le schéma, puis pour chaque sabotage le test nommé, « rouge N sur N » et son message, et
+   « 0 rouge sur M » sans sabotage. Ce qui n'a pas été lu se dit aussi : l'autre émulateur, le
+   schéma sombre.
+5. **La PR est fermée sans merge, et la branche reste** : avec le run, elle est la preuve.
+
+Un sabotage qui ne fait rougir aucun test se rapporte tel quel : il dit ce que les tests sur
+appareil ne tiennent pas.
+
+Faits ainsi, sur les émulateurs de l'API 26 et de l'API 37.0 :
+- `diag/android-map-cover-sabotage` (#142, run 51761676821), dans le corps de `aea4fbd` ;
+- `diag/android-map-ask-sabotage` (#133, run 51739699278), dans le corps de `86b2361` ;
+- `diag/android-map-sabotage` (#123, run 51739338447), dans le corps de `1303846`.
+
+Une mesure sans sabotage suit la même voie : `diag/android-first-frames` (#99) a mesuré l'image
+que la carte perd sur l'émulateur de l'API 26.
+
+Sur iOS, des branches `sabotage/ios-<sujet>` cassent l'app de la même façon, sur le simulateur
+de la CI, et leurs PR en brouillon sont fermées sans merge. Leurs résultats sont dans la PR de
+la carte (#85) et dans le commentaire de fermeture de chacune, pas dans le corps d'un commit.
+
+Ces preuves viennent des émulateurs et du simulateur de la CI. Rien n'y a tourné sur un
+téléphone.
 
 ## `cargo xtask verify`
 
@@ -225,7 +266,7 @@ Les étapes en place :
 | android-audit | `osv-scanner scan source --recursive android` : les alertes publiées contre les dépendances des lockfiles de Gradle | `android.yml` |
 | android-mutation (`--mutants`) | `cargo xtask pitest` : Pitest sur les lignes changées d'`android/core` et d'`android/strings` | `android.yml`, sur une PR |
 | ios-format | `swift format lint --strict --recursive ios` : le format du Swift du couloir ios | `ios.yml` |
-| ios-kit | `swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors` : l'apparence et la génération des textes ([décision 0014](decisions/0014-couloir-ios.md)) | `ios.yml` |
+| ios-kit | `swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors` : l'apparence, le style et l'état de la carte, l'enregistrement des positions, le baromètre et la génération des textes ([décision 0014](decisions/0014-couloir-ios.md)) | `ios.yml` |
 | ios-shellcheck | `shellcheck` sur chaque script de `ios/scripts/`, nommé un par un : ceux que seuls les jobs macOS lancent | `ios.yml` |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et
