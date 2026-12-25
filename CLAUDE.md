@@ -176,8 +176,9 @@ Le détail est dans [docs/verification.md](docs/verification.md).
 - Ne touche jamais une branche que tu n'as pas créée (celles de WardenPro en particulier).
 - Un ticket assigné à un humain n'est jamais confié à un agent.
 - N'active jamais Auto-fix sur une PR.
-- PR de 400 lignes de diff au plus, sans compter les fichiers générés (lockfiles, wrapper et
-  métadonnées de Gradle, `project.pbxproj`).
+- PR de 400 lignes de diff au plus hors tests, et de 800 au plus tests compris, sans compter les
+  fichiers générés (lockfiles, wrapper et métadonnées de Gradle, `project.pbxproj`). Ce qui
+  compte comme test : [décision 0022](docs/decisions/0022-taille-des-pr.md).
 
 ## Sécurité et vie privée
 
