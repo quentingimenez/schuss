@@ -292,9 +292,7 @@ class RecordingTest {
                 assertTrue(file.mkdir(), "the directory in place of the file")
                 File(file, "kept").writeText("kept\n")
                 object : OutputStream() {
-                    override fun write(byte: Int) {
-                        throw IOException("No space left on device")
-                    }
+                    override fun write(byte: Int): Unit = throw IOException("No space left")
                 }
             }!!
         recording.offer(point())
