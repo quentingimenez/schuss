@@ -19,3 +19,37 @@ fun asksForAFrame(
     attached: Boolean,
     asked: Int,
 ): Boolean = loaded && covered && attached && asked < FRAMES_AT_MOST
+
+/**
+ * What the view of the map tells of itself: the style of its map has loaded, it is attached to
+ * its window or detached from it, its activity has started or stopped, or the time that it was
+ * asked to wait has passed.
+ */
+enum class FramesEvent {
+    STYLE_LOADED,
+    ATTACHED,
+    DETACHED,
+    STARTED,
+    STOPPED,
+    WOKEN,
+}
+
+/** The frames that the app asks of a map whose view stays covered. */
+class MapFrames private constructor(
+    /**
+     * What the view does now. Null: nothing. Otherwise it asks its map for a frame, waits this
+     * many ms, then tells [FramesEvent.WOKEN].
+     */
+    val wakeInMs: Long?,
+) {
+    /** The frames once the view has told [event], while MapLibre covers it or not. */
+    fun after(
+        event: FramesEvent,
+        covered: Boolean,
+    ): MapFrames = if (covered || event == FramesEvent.WOKEN) this else this
+
+    companion object {
+        /** The frames of a map that has told nothing yet. */
+        fun initial(): MapFrames = MapFrames(null)
+    }
+}
