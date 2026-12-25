@@ -72,7 +72,7 @@ final class MapLibreMap: UIView {
     /// listens before its first style of the app loads, so a style that MapLibre refuses is told.
     private func added() -> MLNMapView {
         let map = MLNMapView(frame: bounds, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)
-        map.showsLogoView = false
+        map.showsLogoView = true
         map.showsAttributionButton = false
         map.showsCompassView = false
         map.accessibilityLabel = Texts.mapTitle
