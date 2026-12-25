@@ -1,6 +1,7 @@
 import Foundation
-import SchussKit
 import Testing
+
+@testable import SchussKit
 
 /// Runs `body` with an empty folder of its own, in the temporary folder, removed at the end.
 private func withFolder(_ body: (URL) throws -> Void) throws {
@@ -41,6 +42,24 @@ private func three(_ recorder: TrackRecorder) -> [Int] {
 }
 
 private let stamp = "20261224T093000Z"
+
+/// How the first write of a new file fails: on a file open for reading only, the same with the
+/// bytes of a cut line in the file, or with the file gone, so that removing it fails too.
+enum TrackWriteFault: CaseIterable { case readOnly, cutLine, gone }
+
+/// An opening as the one of the app up to the file `number` of the recording, whose first write
+/// fails as `fault`.
+private func opening(failing number: Int, as fault: TrackWriteFault) -> (URL) throws -> FileHandle {
+    var opened = 0
+    return { url in
+        opened += 1
+        guard opened == number else { return try FileHandle(forWritingTo: url) }
+        if fault == .cutLine { try Data("1798104600000 45".utf8).write(to: url) }
+        let file = try FileHandle(forReadingFrom: url)
+        if fault == .gone { try FileManager.default.removeItem(at: url) }
+        return file
+    }
+}
 
 @Suite("The recorder of the positions")
 struct TrackRecorderTests {
@@ -212,6 +231,91 @@ struct TrackRecorderTests {
                 #expect(files(folder)[next] == Data("older".utf8))
                 #expect(files(folder).count == (written == 0 ? 1 : 2))
             }
+        }
+    }
+
+    // The file opens, and its first write fails. Left there, a file without a point would hide
+    // the last recording at the next launch, and hold its second.
+    @Test(
+        "leaves no file when the first write of its first file fails, and touches no older one",
+        arguments: TrackWriteFault.allCases, [false, true])
+    func firstWriteFails(fault: TrackWriteFault, older: Bool) throws {
+        try withFolder { folder in
+            let past = [after(-120), after(-60)]
+            if older {
+                try lines(past).write(to: folder.appendingPathComponent(name("20261224T092800Z")))
+            }
+            let before = files(folder)
+            #expect(before.count == (older ? 1 : 0))
+            let recorder = try #require(TrackRecorder(directory: folder, start: trackStart))
+            recorder.open = opening(failing: 1, as: fault)
+            recorder.add(.failure(.invalidTime))
+            recorder.add(.success(after(0)))
+            #expect(recorder.failed)
+            recorder.add(.success(after(1)))
+            recorder.add(.failure(.invalidTime))
+            #expect(three(recorder) == [0, 0, 0])
+            #expect(recorder.summary.rejected == 1)
+            #expect(files(folder) == before)
+            #expect(TrackRecorder.lastRecording(in: folder) == (older ? past : []))
+            let last = TrackRecorder.lastSummary(in: folder)
+            #expect(last.map { [$0.points, $0.minutes, $0.gap] } == (older ? [2, 1, 60] : nil))
+            // The second is not taken: the next recording has its name.
+            let next = try #require(TrackRecorder(directory: folder, start: trackStart))
+            next.add(.success(after(0)))
+            #expect(files(folder)[name(stamp)] == lines([after(0)]))
+            #expect(files(folder).count == before.count + 1)
+        }
+    }
+
+    @Test(
+        "leaves no next file when its first write fails, and the file before keeps its points",
+        arguments: TrackWriteFault.allCases)
+    func nextFileFirstWriteFails(fault: TrackWriteFault) throws {
+        try withFolder { folder in
+            let recorder = try #require(TrackRecorder(directory: folder, start: trackStart))
+            recorder.open = opening(failing: 2, as: fault)
+            let points = (0..<600).map(after)
+            for point in points { recorder.add(.success(point)) }
+            #expect(!recorder.failed)
+            recorder.add(.success(after(600)))
+            #expect(recorder.failed)
+            recorder.add(.success(after(601)))
+            #expect(files(folder) == [name(stamp): lines(points)])
+            #expect(three(recorder) == [600, 9, 1])
+            #expect(recorder.summary.rejected == 0)
+            #expect(TrackRecorder.lastRecording(in: folder) == points)
+        }
+    }
+
+    // The file in progress is closed under the recorder, after the bytes of a cut line or not:
+    // its next write fails.
+    @Test(
+        "stops when a later write of a file fails, and the file keeps its lines",
+        arguments: [false, true])
+    func laterWriteFails(cut: Bool) throws {
+        try withFolder { folder in
+            var file: FileHandle?
+            let recorder = try #require(TrackRecorder(directory: folder, start: trackStart))
+            recorder.open = { url in
+                file = try FileHandle(forWritingTo: url)
+                return try #require(file)
+            }
+            let points = [after(0), after(60)]
+            for point in points { recorder.add(.success(point)) }
+            if cut { try file?.write(contentsOf: Data("17981".utf8)) }
+            try #require(file).close()
+            recorder.add(.failure(.invalidTime))
+            recorder.add(.success(after(61)))
+            #expect(recorder.failed)
+            recorder.add(.success(after(62)))
+            recorder.add(.failure(.invalidTime))
+            #expect(files(folder) == [name(stamp): lines(points) + Data((cut ? "17981" : "").utf8)])
+            #expect(three(recorder) == [2, 1, 60])
+            #expect(recorder.summary.rejected == 1)
+            #expect(TrackRecorder.lastRecording(in: folder) == points)
+            let last = TrackRecorder.lastSummary(in: folder)
+            #expect(last.map { [$0.points, $0.minutes, $0.gap] } == [2, 1, 60])
         }
     }
 
