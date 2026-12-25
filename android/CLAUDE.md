@@ -82,9 +82,9 @@ fichiers se demande dans le rapport de fin.
     justifient plusieurs mutants de la même ligne.
 - **Une seule ligne de crédit sur la carte**, dessinée par l'app : l'`attribution` du paquet
   ouvert, sinon `map.attribution`. Elle est visible sans geste tant que la carte l'est, et
-  ouvre la page de copyright d'OpenStreetMap. Le logo, le bouton d'attribution et la boussole
-  de MapLibre restent cachés ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md),
-  [ce que la carte montre](#ce-que-la-carte-montre)).
+  ouvre la page de copyright d'OpenStreetMap. Le logo et le bouton d'attribution de MapLibre
+  restent cachés ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)) ; sa boussole
+  l'est aussi ([ce que la carte montre](#ce-que-la-carte-montre)).
 - **Un build debug seulement**, sans clé de signature.
 - **Rien n'est écrit dans le home de l'espace**, sauf dans `~/.gradle`. JNA écrit dans
   `bindings/build/`.
@@ -191,7 +191,8 @@ Framework. Lis ses journaux avec `gh`. Sous Windows, l'utilisateur peut aussi la
 ([décision 0003](../docs/decisions/0003-essais-android-sur-emulateur.md)).
 
 L'API 26 démarre à froid. Chargée depuis son instantané, elle perdait son system_server juste
-après le démarrage, une fois sur deux environ, et le job restait bloqué jusqu'à son délai (#37).
+après le démarrage, dans deux runs sur trois le 18 décembre 2026, et le job restait bloqué
+jusqu'à son délai (#37).
 L'API 37.0 démarre depuis son instantané. L'étape des tests a un délai de 15 minutes, et sa
 dernière ligne arrête `crashpad_handler`, qui pouvait retenir l'émulateur après son arrêt.
 `xtask` fige ces options.

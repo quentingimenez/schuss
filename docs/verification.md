@@ -102,8 +102,8 @@ dans la CI, sur une branche qui ne sera jamais mergée :
    est un brouillon, et son corps dit qu'elle ne se merge pas.
 2. **Elle casse l'invariant du produit, jamais un test.** Sur Android, l'app lit dans une
    variable (`Sabotage.which`) ce qu'elle doit mal faire. Une classe de test
-   (`SabotageDiagnostic`) lance les tests visés sous chaque sabotage, plusieurs fois, puis sans
-   sabotage, plusieurs fois aussi. Ni l'une ni l'autre n'existe sur `main`.
+   (`SabotageDiagnostic`) lance les tests visés plusieurs fois sous chaque sabotage, et
+   plusieurs fois sans sabotage. Ni l'une ni l'autre n'existe sur `main`.
 3. **Ses tests échouent exprès**, avec le rapport pour message : `android-emulator.yml` ne garde
    le rapport des tests que d'un run en échec. `android emulator` et `ci-gate` sont donc rouges
    sur cette PR.
@@ -112,22 +112,26 @@ dans la CI, sur une branche qui ne sera jamais mergée :
    le schéma, puis pour chaque sabotage le test nommé, « rouge N sur N » et son message, et
    « 0 rouge sur M » sans sabotage. Ce qui n'a pas été lu se dit aussi : l'autre émulateur, le
    schéma sombre.
-5. **La PR est fermée sans merge, et la branche reste** : avec le run, elle est la preuve.
+5. **La PR est fermée sans merge, et la branche reste** : avec le run, elle est la preuve. Une
+   branche qu'un commit cite ne se repousse plus : une autre mesure prend une autre branche.
 
 Un sabotage qui ne fait rougir aucun test se rapporte tel quel : il dit ce que les tests sur
 appareil ne tiennent pas.
 
 Faits ainsi, sur les émulateurs de l'API 26 et de l'API 37.0 :
-- `diag/android-map-cover-sabotage` (#142, run 51761676821), dans le corps de `aea4fbd` ;
-- `diag/android-map-ask-sabotage` (#133, run 51739699278), dans le corps de `86b2361` ;
+- `diag/android-map-cover-sabotage` (#142, run 51761676821), dans le corps de `aea4fbd` pour
+  l'API 37.0 et dans celui de la PR #89 pour l'API 26 ;
+- `diag/android-map-ask-sabotage` (#133, run 51739699278, sur le commit `c50d480`, que la
+  branche, repoussée depuis, ne porte plus), dans le corps de `86b2361` ;
 - `diag/android-map-sabotage` (#123, run 51739338447), dans le corps de `1303846`.
 
 Une mesure sans sabotage suit la même voie : `diag/android-first-frames` (#99) a mesuré l'image
 que la carte perd sur l'émulateur de l'API 26.
 
 Sur iOS, des branches `sabotage/ios-<sujet>` cassent l'app de la même façon, sur le simulateur
-de la CI, et leurs PR en brouillon sont fermées sans merge. Leurs résultats sont dans la PR de
-la carte (#85) et dans le commentaire de fermeture de chacune, pas dans le corps d'un commit.
+de la CI, et leurs PR en brouillon sont fermées sans merge. Leurs résultats sont dans les
+PR de la carte (#82, #85, #107 ; #108 pour le schéma de l'appareil) et dans le commentaire de
+fermeture de chacune, pas dans le corps d'un commit.
 
 Ces preuves viennent des émulateurs et du simulateur de la CI. Rien n'y a tourné sur un
 téléphone.

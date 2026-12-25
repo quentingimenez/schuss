@@ -89,9 +89,9 @@ n'importe ni CoreLocation ni CoreMotion, et ne demande aucune permission (#33, #
 - **Une seule ligne de crédit sur la carte**, dessinée par l'app : l'`attribution` du paquet
   ouvert, sinon `map.attribution`. Elle est visible sans geste tant que la carte l'est, pendant
   le chargement aussi, et ouvre la page de copyright d'OpenStreetMap. Une fois la carte en
-  échec, la coquille ne montre ni carte ni crédit. Le logo, le bouton d'attribution et la
-  boussole de MapLibre restent cachés
-  ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)).
+  échec, la coquille ne montre ni carte ni crédit. Le logo et le bouton d'attribution de
+  MapLibre restent cachés ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)) ; sa
+  boussole l'est aussi.
 - Le couloir lit sans y toucher : les contrats, `docs/specs/`, `strings/`, `design/dist/`,
   `style/` et `ffi/bindings/swift/`.
 - Il te manque une étape de CI, un outil ou un changement de contrat : arrête-toi et
