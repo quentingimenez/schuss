@@ -100,14 +100,17 @@ public enum TrackFiles {
         // What follows the last line feed is a line that was cut, or nothing.
         let lines = data.split(separator: 0x0A, omittingEmptySubsequences: false).dropLast()
         return lines.compactMap { bytes -> TrackPoint? in
-            let fields = String(decoding: bytes, as: UTF8.self)
-                .split(separator: " ", omittingEmptySubsequences: false)
-            guard fields.count == 5, let time = Int64(fields[0]),
-                let latitude = Double(fields[1]), let longitude = Double(fields[2])
+            // Field by field, never by its index: a line that is cut short has fewer of them.
+            var fields = String(decoding: bytes, as: UTF8.self)
+                .split(separator: " ", omittingEmptySubsequences: false).makeIterator()
+            guard let time = fields.next().flatMap({ Int64($0) }),
+                let latitude = fields.next().flatMap({ Double($0) }),
+                let longitude = fields.next().flatMap({ Double($0) })
             else { return nil }
             let point = TrackPoint(
                 time: time, latitude: latitude, longitude: longitude,
-                altitude: Double(fields[3]), accuracy: Double(fields[4]))
+                altitude: fields.next().flatMap { Double($0) },
+                accuracy: fields.next().flatMap { Double($0) })
             // A line reads only as the app writes it: the very bytes of the line of its point.
             guard TrackFilter.rejection(alone: point) == nil,
                 line(of: point).utf8.elementsEqual(bytes)
