@@ -18,6 +18,7 @@ enum class FramesEvent {
     STARTED,
     STOPPED,
     WOKEN,
+    RELEASED,
 }
 
 /** What tells that the map becomes able to draw, or able again. */
