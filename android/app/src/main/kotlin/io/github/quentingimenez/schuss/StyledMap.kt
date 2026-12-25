@@ -1,6 +1,7 @@
 package io.github.quentingimenez.schuss
 
 import android.content.ComponentCallbacks2
+import android.content.Context
 import android.content.res.Configuration
 import android.view.View
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,13 +38,15 @@ import org.maplibre.android.maps.Style
  * that MapLibre cannot load. It shows [base], the colour of an empty map, until its first frames,
  * and tells [report] when its style has loaded or failed. The shell credits the map and every
  * text comes from strings/fr.json: the logo, the attribution button and the compass of MapLibre,
- * which has an English description, are off, and the map is described by `map.title`.
+ * which has an English description, are off, and the map is described by `map.title`. [make]
+ * builds the view of the map: MapLibre's own, and a test gives one that notes what it is told.
  */
 @Composable
 fun StyledMap(
     appearance: Appearance,
     base: Color,
     read: (String) -> String,
+    make: (Context, MapLibreMapOptions) -> MapView = ::MapView,
     report: (MapEvent) -> Unit,
 ) {
     val context = LocalContext.current
