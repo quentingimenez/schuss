@@ -56,7 +56,9 @@ fun StyledMap(
                     .logoEnabled(false)
                     .attributionEnabled(false)
                     .compassEnabled(false)
-                    .foregroundLoadColor(base.toArgb())
+            if (Sabotage.which != "cover colour not asked") {
+                options.foregroundLoadColor(base.toArgb())
+            }
             MapView(context, options).apply {
                 contentDescription = title
                 addOnDidFailLoadingMapListener { said(MapEvent.FAILED) }

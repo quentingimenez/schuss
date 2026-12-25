@@ -25,7 +25,8 @@ fun MapScreen(
     val palette = palettes.of(look)
     var state by remember { mutableStateOf(MapState.initial()) }
     Shell(palette = palette, version = version, state = state) {
-        StyledMap(appearance = look, base = palette.mapBase, read = read) {
+        val base = if (Sabotage.which == "another base") palette.text else palette.mapBase
+        StyledMap(appearance = look, base = base, read = read) {
             state = state.after(it)
         }
     }
