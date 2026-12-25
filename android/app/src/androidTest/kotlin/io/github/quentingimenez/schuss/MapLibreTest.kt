@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.quentingimenez.schuss.core.Appearance
 import io.github.quentingimenez.schuss.core.GLYPHS
@@ -139,9 +140,35 @@ class MapLibreTest {
         assertEquals("frames", 0, framesOnceTold { it.onConfigurationChanged(same) })
     }
 
+    @Test
+    fun aMapToldToTrimItsMemoryWhileItsActivityIsStoppedDrawsAgainOnceTheAppIsBack() {
+        // The system asks an app in the background from this level on: its activity is stopped.
+        val view = view()
+        val frames = AtomicInteger()
+        val counting =
+            MapView.OnDidFinishRenderingFrameWithStatsListener { _, _ -> frames.incrementAndGet() }
+        compose.runOnUiThread { view.addOnDidFinishRenderingFrameListener(counting) }
+        SystemClock.sleep(REST)
+        val scenario = compose.activityRule.scenario
+        scenario.moveToState(Lifecycle.State.CREATED)
+        val stopped = frames.get()
+        scenario.onActivity {
+            it.application.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+        }
+        SystemClock.sleep(WINDOW)
+        assertEquals("the frames of a map whose activity is stopped", stopped, frames.get())
+        scenario.moveToState(Lifecycle.State.RESUMED)
+        SystemClock.sleep(WINDOW)
+        val back = frames.get() - stopped
+        assertTrue("the map draws again once the app is back: it draws $back frames", back > 0)
+    }
+
     private companion object {
-        /** How long after its style a map is at rest, and how long frames are counted, in ms. */
-        const val REST = 1_500L
+        /**
+         * How long after its style a map is at rest, and how long frames are counted, in ms. A
+         * map whose view stays covered is asked for frames for 2 s (40 frames, 50 ms apart).
+         */
+        const val REST = 2_500L
         const val WINDOW = 500L
 
         /** How long the map may take to load its style, in ms. */
