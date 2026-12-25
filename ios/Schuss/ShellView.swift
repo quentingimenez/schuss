@@ -39,6 +39,7 @@ struct ShellView<Map: View>: View {
                         .font(.body)
                         .foregroundStyle(palette.text2)
                 }
+                Text("MapLibre")
                 Text(Texts.appVersion(version: version))
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(palette.text2)
