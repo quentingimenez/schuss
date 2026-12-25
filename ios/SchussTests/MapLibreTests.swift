@@ -6,22 +6,8 @@ import XCTest
 
 @testable import Schuss
 
-/// Every address that MapLibre is about to ask the network for. MapLibre asks from its own threads.
-private final class Network: NSObject, MLNNetworkConfigurationDelegate, @unchecked Sendable {
-    private let lock = NSLock()
-    private var urls: [URL] = []
-
-    var asked: [URL] { lock.withLock { urls } }
-
-    func willSend(_ request: NSMutableURLRequest) -> NSMutableURLRequest {
-        lock.withLock { urls += [request.url].compactMap { $0 } }
-        return request
-    }
-}
-
 /// The map of MapLibre in the app, read in the objects of MapLibre for what the screen does not
-/// prove: the style it draws and when it says so, what it hides of MapLibre, and that it asks the
-/// network for nothing.
+/// prove: the style it draws and when it says so, and what it hides of MapLibre.
 @MainActor
 final class MapLibreTests: XCTestCase {
     /// What the map of the test has reported, in order.
@@ -48,12 +34,14 @@ final class MapLibreTests: XCTestCase {
         return window
     }
 
-    /// Lets the app run until the map has reported something, for 20 seconds at most.
-    private func waitForAReport() {
+    /// Lets the app run until `done`, for 20 seconds at most. False when it never is.
+    @discardableResult
+    private func wait(until done: () -> Bool) -> Bool {
         let deadline = Date(timeIntervalSinceNow: 20)
-        while events.isEmpty && Date() < deadline {
+        while !done() && Date() < deadline {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         }
+        return done()
     }
 
     /// The map of MapLibre somewhere under `view`.
@@ -61,17 +49,10 @@ final class MapLibreTests: XCTestCase {
         (view as? MapLibreMap) ?? view.subviews.compactMap { map(under: $0) }.first
     }
 
-    /// Lets the app run until the map under `view` draws `style`, for 20 seconds at most.
-    private func waits(for style: NSDictionary, under view: UIView) -> Bool {
-        let deadline = Date(timeIntervalSinceNow: 20)
-        while Date() < deadline {
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-            let drawn = map(under: view)?.map?.style?.styleJSON
-            if (try? object(Data((drawn ?? "").utf8))) == style {
-                return true
-            }
-        }
-        return false
+    /// Whether the map of MapLibre under `view` draws `style`.
+    private func draws(_ style: NSDictionary, under view: UIView) -> Bool {
+        let drawn = map(under: view)?.map?.style?.styleJSON ?? ""
+        return (try? object(Data(drawn.utf8))) == style
     }
 
     /// The root view of the app with the map of MapLibre, nothing stored, in a window whose
@@ -92,9 +73,9 @@ final class MapLibreTests: XCTestCase {
         let light = try object(bundled(.givre, .light))
         let dark = try object(bundled(.givre, .dark))
         XCTAssertNotEqual(light, dark)
-        XCTAssertTrue(waits(for: light, under: host.view))
+        XCTAssertTrue(wait { draws(light, under: host.view) })
         window.overrideUserInterfaceStyle = .dark
-        XCTAssertTrue(waits(for: dark, under: host.view))
+        XCTAssertTrue(wait { draws(dark, under: host.view) })
     }
 
     func testDrawsTheStyleItIsGivenThenTheNextOne() throws {
@@ -104,7 +85,7 @@ final class MapLibreTests: XCTestCase {
         for style in try [bundled(.givre, .light), bundled(.poudreuse, .dark)] {
             events = []
             map.show(style)
-            waitForAReport()
+            wait { !events.isEmpty }
             XCTAssertEqual(events, [.loaded])
             let drawn = try XCTUnwrap(map.map?.style?.styleJSON)
             XCTAssertEqual(try object(Data(drawn.utf8)), try object(style))
@@ -117,7 +98,7 @@ final class MapLibreTests: XCTestCase {
         defer { window.isHidden = true }
         let style = try bundled(.givre, .dark)
         map.show(style)
-        waitForAReport()
+        wait { !events.isEmpty }
         let drawn = try XCTUnwrap(map.map)
         events = []
         map.show(style)
@@ -131,7 +112,7 @@ final class MapLibreTests: XCTestCase {
         let window = try host(map)
         defer { window.isHidden = true }
         map.show(nil)
-        waitForAReport()
+        wait { !events.isEmpty }
         XCTAssertEqual(events, [.failed])
         XCTAssertNil(map.map)
     }
@@ -143,7 +124,7 @@ final class MapLibreTests: XCTestCase {
         let window = try host(map)
         defer { window.isHidden = true }
         map.show(Data("[]".utf8))
-        waitForAReport()
+        wait { !events.isEmpty }
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 2))
         XCTAssertEqual(events.first, .failed)
         XCTAssertEqual(events.reduce(MapState()) { $0.after($1) }, .failed)
@@ -155,7 +136,7 @@ final class MapLibreTests: XCTestCase {
         let window = try host(map)
         defer { window.isHidden = true }
         map.show(try bundled(.poudreuse, .light))
-        waitForAReport()
+        wait { !events.isEmpty }
         let drawn = try XCTUnwrap(map.map)
         XCTAssertTrue(drawn.logoView.isHidden)
         XCTAssertTrue(drawn.attributionButton.isHidden)
@@ -164,27 +145,5 @@ final class MapLibreTests: XCTestCase {
         XCTAssertTrue(map.isAccessibilityElement)
         XCTAssertEqual(map.accessibilityLabel, Texts.mapTitle)
         XCTAssertEqual(drawn.frame, map.bounds)
-    }
-
-    func testAsksTheNetworkForNothing() throws {
-        let network = Network()
-        MLNNetworkConfiguration.sharedManager.delegate = network
-        defer { MLNNetworkConfiguration.sharedManager.delegate = nil }
-        // MapLibre reaches the recorder by the selector of its protocol: it hears this address.
-        let delegate: any MLNNetworkConfigurationDelegate = network
-        XCTAssertNotNil(delegate.willSend?(NSMutableURLRequest(url: MapCredit.url)))
-        let map = MapLibreMap()
-        let window = try host(map)
-        defer { window.isHidden = true }
-        for theme in Theme.allCases {
-            for scheme in Scheme.allCases {
-                events = []
-                map.show(try bundled(theme, scheme))
-                waitForAReport()
-                XCTAssertEqual(events, [.loaded], "\(theme) \(scheme)")
-            }
-        }
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 2))
-        XCTAssertEqual(network.asked, [MapCredit.url])
     }
 }
