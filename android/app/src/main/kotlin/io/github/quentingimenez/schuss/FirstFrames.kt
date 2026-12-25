@@ -1,5 +1,6 @@
 package io.github.quentingimenez.schuss
 
+import android.os.Process
 import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -12,6 +13,9 @@ import org.maplibre.android.maps.renderer.MapRenderer
 import org.maplibre.android.maps.renderer.surfaceview.MapLibreSurfaceView
 import org.maplibre.android.maps.renderer.surfaceview.SurfaceViewMapRenderer
 import java.lang.reflect.Field
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -142,9 +146,13 @@ object FirstFrames {
 
     fun mark(what: String) {
         if (on) {
-            events += "${now()} $what @${Thread.currentThread().name}"
+            // A line of MapLibre is set against the log of the system by its thread and its time.
+            val log = if (what.startsWith("log:")) ", tid ${Process.myTid()}, at ${wall()}" else ""
+            events += "${now()} $what$log @${Thread.currentThread().name}"
         }
     }
+
+    private fun wall(): String = SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT).format(Date())
 
     private fun declared(
         type: Class<*>,

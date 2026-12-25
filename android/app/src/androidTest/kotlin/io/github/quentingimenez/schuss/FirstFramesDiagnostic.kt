@@ -52,7 +52,7 @@ private fun log(): List<String> =
             .inputStream
             .bufferedReader()
             .readLines()
-            .filter { " E " in it || " W " in it || " F " in it || "Mbgl" in it }
+            .filter { " E " in it || " F " in it || "Mbgl" in it || "EGL" in it }
             .takeLast(40)
     } catch (e: java.io.IOException) {
         listOf("log not read: $e")
@@ -96,10 +96,9 @@ private fun start(
         }
         var atRest = ""
         var asked = ""
-        var lines = emptyList<String>()
+        val lines = log()
         val map = view
         if (uncovered == null && map != null) {
-            lines = log()
             onMain { atRest = FirstFrames.renderThread(map) }
             // What tells a map at rest from a map that cannot draw: what it does when asked.
             val frames = CopyOnWriteArrayList<Long>()
@@ -141,7 +140,11 @@ private fun report(
         val frames = alone.filter { "frame: did finish" in it }
         val counted = frames.count { "style loaded true" in it }
         val draws = alone.count { "gl: onDrawFrame" in it }
-        val errors = alone.filter { "log: E" in it }.map { it.substringBefore(" @") }
+        val errors = alone.filter { "log: E" in it }.map { it.substringBefore(", tid") }
+        // Which draw threw: the draws that returned between the style and the error, and one.
+        val styled = alone.dropWhile { "its style has loaded" !in it }
+        val threw = styled.takeWhile { "log: E" !in it }.count { "gl: onDrawFrame" in it } + 1
+        val odd = start.log.count { "eglCodecCommon" in it }
         // A frame that started and did not finish before the next one started, or at all.
         var unfinished = 0
         var open = false
@@ -157,7 +160,8 @@ private fun report(
         val retried = alone.count { "retry: asks" in it }
         text.append("start ${start.index}: uncovered at ${start.uncovered}; ${frames.size} ")
         text.append("frames finished, $counted with the style loaded, $unfinished not ")
-        text.append("finished; $draws draws; $retried retries; errors $errors. ")
+        text.append("finished; $draws draws; $retried retries; errors $errors, at draw $threw ")
+        text.append("after the style; $odd lines of eglCodecCommon. ")
         text.append("${start.asked}\n")
     }
     // The runner cuts a message at 64 KiB: two timelines of each kind, and their first events.
@@ -166,7 +170,7 @@ private fun report(
         text.append("\nSTART ${start.index}, uncovered at ${start.uncovered}. ")
         text.append("At rest: ${start.atRest}\n")
         text.append(start.events.take(90).joinToString("\n")).append("\n")
-        text.append(start.log.takeLast(15).joinToString("\n") { "log: $it" }).append("\n")
+        text.append(start.log.takeLast(25).joinToString("\n") { "log: $it" }).append("\n")
     }
     return text.toString()
 }
@@ -221,23 +225,13 @@ class FirstFramesDiagnostic {
     }
 
     @Test
-    fun startsOfTheAppWithItsBackgroundsAlone() {
-        fail(starts("the app, backgrounds alone", VARIANT, style { it == "background" }))
-    }
-
-    @Test
-    fun startsOfTheAppWithoutItsSymbols() {
-        fail(starts("the app, no symbol", VARIANT, style { it != "symbol" }))
-    }
-
-    @Test
-    fun startsOfTheAppWithItsBackgroundsAndSymbols() {
-        val kept = style { it == "background" || it == "symbol" }
-        fail(starts("the app, backgrounds and symbols", VARIANT, kept))
+    fun startsOfTheAppWithAStyleOfNothing() {
+        val nothing = """{"version": 8, "sources": {}, "layers": []}"""
+        fail(starts("the app, a style of nothing", VARIANT, nothing))
     }
 
     @Test
     fun startsOfTheAppThatAsksForFramesUntilUncovered() {
-        fail(starts("the app, asking again until uncovered", STARTS, null, retries = true))
+        fail(starts("the app, asking again until uncovered", 2 * STARTS, null, retries = true))
     }
 }
