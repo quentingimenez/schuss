@@ -15,17 +15,28 @@ private const val POINTS_PER_FILE = 600
  * of the device in milliseconds since 1970 UTC. Its files go to [directory], under the first free
  * name of [recordingStem]: null when there is none, and nothing starts. [start] stays as it is
  * when the name moves forward. It writes no file yet: the first one comes with the first kept
- * point, in [directory], made by then when it is missing. [open] makes a new file and opens it
- * for writing, or fails when its name is there already: no file that exists is ever opened for
- * writing. A test gives one that fails. One thread makes every call of a recording (see
- * [Recording]).
+ * point, in [directory], made by then when it is missing. Each file is made as it opens, or the
+ * opening fails when its name is there already: no file that exists is ever opened for writing.
+ * One thread makes every call of a recording (see [Recording]).
  */
 fun startRecording(
     start: Long,
     directory: File,
-    open: (File) -> OutputStream = {
+): Recording? =
+    startRecording(start, directory) {
         Files.newOutputStream(it.toPath(), StandardOpenOption.CREATE_NEW)
-    },
+    }
+
+/**
+ * The same with another [open], for the tests of this module alone: one that fails. [open] makes
+ * a new file and opens it for writing, or fails when its name is there already. One that opened
+ * a file that exists would write on it, then delete it with a first write that fails: the app
+ * cannot give one.
+ */
+internal fun startRecording(
+    start: Long,
+    directory: File,
+    open: (File) -> OutputStream,
 ): Recording? {
     val stem = recordingStem(start, directory.list().orEmpty().toSet()) ?: return null
     return Recording(TrackFilter(start), directory, stem, open)
@@ -68,10 +79,11 @@ class Recording internal constructor(
      * flushed to the system before the call returns, and it counts in the summary; a rejected
      * point only counts as rejected. When the write fails, or when the file to open exists
      * already, the recording stops and the point counts nowhere. A file made for this point then
-     * holds none, even with the start of its line: it is deleted, and it is a write that failed
-     * whether it deletes or not. No other file is. Once the recording is over, by [stop] or by a
-     * write that failed, a point changes nothing. No failure of the file system comes out of it,
-     * an [IOException] or a path that is none: only what an [open] of a test throws besides.
+     * holds none, whatever its bytes, as long as its whole line is not written and flushed: it
+     * is deleted, and it is a write that failed whether it deletes or not. No other file is, and
+     * the directory stays. Once the recording is over, by [stop] or by a write that failed, a
+     * point changes nothing. No failure of the file system comes out of it, neither an
+     * [IOException] nor a path that is none, and nothing else in it throws.
      */
     fun offer(point: TrackPoint) {
         if (over) return
