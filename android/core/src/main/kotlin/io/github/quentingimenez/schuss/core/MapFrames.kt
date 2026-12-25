@@ -1,24 +1,10 @@
 package io.github.quentingimenez.schuss.core
 
-/** The time between two frames that the app asks of a map whose view stays covered, in ms. */
-const val FRAME_PERIOD_MS = 50L
+/** The time that the view waits once it has asked its map for a frame, in ms. */
+private const val FRAME_PERIOD_MS = 50L
 
-/** The most frames that the app asks of a map once its style has loaded. */
-const val FRAMES_AT_MOST = 40
-
-/**
- * Whether the app asks the map for one more frame, when it has [asked] for that many since the
- * style loaded. MapLibre covers its view until it has finished three frames of a loaded style,
- * asks for no frame after one that failed, and draws none at rest: the app asks while the style
- * is [loaded] and the view still [covered] and [attached] to its window, [FRAMES_AT_MOST] times
- * at most.
- */
-fun asksForAFrame(
-    loaded: Boolean,
-    covered: Boolean,
-    attached: Boolean,
-    asked: Int,
-): Boolean = loaded && covered && attached && asked < FRAMES_AT_MOST
+/** The most frames that the view asks of its map each time the map becomes able to draw. */
+private const val FRAMES_AT_MOST = 40
 
 /**
  * What the view of the map tells of itself: the style of its map has loaded, it is attached to
@@ -34,8 +20,36 @@ enum class FramesEvent {
     WOKEN,
 }
 
-/** The frames that the app asks of a map whose view stays covered. */
+/** What tells that the map becomes able to draw, or able again. */
+private val ABLE_AGAIN = setOf(FramesEvent.STYLE_LOADED, FramesEvent.ATTACHED, FramesEvent.STARTED)
+
+/**
+ * The frames that the app asks of a map whose view stays covered. MapLibre covers its view until
+ * the third frame that it finishes with its style loaded, asks for no frame after one that
+ * failed, and draws none at rest: left alone, a map that lost a frame stays covered.
+ *
+ * A map is able to draw once its style has loaded, its view is attached and its activity has
+ * started. Each time one of the three comes, or comes again, the view asks for a frame every
+ * 50 ms while it is covered, 40 times at most. Once uncovered, or all its frames asked for, it
+ * asks for no more until one of the three comes again: nothing else starts the frames again, so
+ * they always end.
+ *
+ * The view says with each thing it tells whether MapLibre covers it, and no frame that
+ * finishes is told: MapLibre uncovers its view from a listener of the frames that finish, so
+ * the order of the listeners would decide what is read there, and the view that is woken reads
+ * what a frame that failed leaves. MapLibre 13.8.1 never covers its view again: MapView sets
+ * its foreground once, when it is made, and removes it once (MapView.java, lines 137 and 1671).
+ * A view covered again is asked for no more all the same.
+ *
+ * It keeps its own word of the style: MapState does not tell a style that loads again.
+ */
 class MapFrames private constructor(
+    private val loaded: Boolean,
+    private val attached: Boolean,
+    private val started: Boolean,
+    /** The frames asked for since the map became able to draw, 40 once no more is to ask. */
+    private val asked: Int,
+    private val waiting: Boolean,
     /**
      * What the view does now. Null: nothing. Otherwise it asks its map for a frame, waits this
      * many ms, then tells [FramesEvent.WOKEN].
@@ -46,10 +60,28 @@ class MapFrames private constructor(
     fun after(
         event: FramesEvent,
         covered: Boolean,
-    ): MapFrames = if (covered || event == FramesEvent.WOKEN) this else this
+    ): MapFrames {
+        val loaded = loaded || event == FramesEvent.STYLE_LOADED
+        val attached = event == FramesEvent.ATTACHED || (attached && event != FramesEvent.DETACHED)
+        val started = event == FramesEvent.STARTED || (started && event != FramesEvent.STOPPED)
+        val before = if (event in ABLE_AGAIN) 0 else asked
+        // One wait at a time: a view that waits already asks when it is woken.
+        val free = event == FramesEvent.WOKEN || !waiting
+        val able = loaded && attached && started
+        val asks = able && covered && free && before < FRAMES_AT_MOST
+        // A view that is uncovered has all it needs: covered again, it is asked for no more.
+        val now =
+            when {
+                !covered -> FRAMES_AT_MOST
+                asks -> before + 1
+                else -> before
+            }
+        val waits = asks || (waiting && event != FramesEvent.WOKEN)
+        return MapFrames(loaded, attached, started, now, waits, if (asks) FRAME_PERIOD_MS else null)
+    }
 
     companion object {
         /** The frames of a map that has told nothing yet. */
-        fun initial(): MapFrames = MapFrames(null)
+        fun initial(): MapFrames = MapFrames(false, false, false, 0, false, null)
     }
 }
