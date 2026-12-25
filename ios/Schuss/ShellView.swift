@@ -65,11 +65,12 @@ struct MapCreditLink: View {
     let palette: SchussPalette
 
     var body: some View {
-        Link(destination: MapCredit.url) {
+        Link(destination: MapCredit.url.deletingLastPathComponent()) {
             Text(Texts.mapAttribution)
                 .font(.caption)
                 .foregroundStyle(palette.text)
                 .multilineTextAlignment(.trailing)
+                .lineLimit(1)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, SchussTokens.spaceM)
                 .padding(.vertical, SchussTokens.spaceXs)
