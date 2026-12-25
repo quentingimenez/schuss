@@ -2,6 +2,7 @@ package io.github.quentingimenez.schuss.core
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -10,6 +11,7 @@ import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.util.Collections
+import java.util.concurrent.ExecutionException
 
 /**
  * « L'enregistrement » (docs/specs/enregistrement.md) as the service of the app runs it (#32):
@@ -64,6 +66,19 @@ class RecordingSessionTest {
     }
 
     private fun session() = RecordingSession(directory, ::disk, ::publish)
+
+    /** A session that records a point, and does [then] on its thread as it publishes its stop. */
+    private fun stopping(then: (RecordingSession) -> Unit): RecordingSession {
+        lateinit var session: RecordingSession
+        session =
+            RecordingSession(directory, ::disk) { status ->
+                publish(status)
+                if (told().last() == stopped) then(session)
+            }
+        session.start(START)
+        session.offer(point())
+        return session
+    }
 
     /** Runs [call] on a new thread, a caller of the session, and waits for its end. */
     private fun elsewhere(call: () -> Unit) {
@@ -151,6 +166,50 @@ class RecordingSessionTest {
         assertEquals(listOf(idle, started, one, stopped), told(), "after the close")
         assertEquals(listOf(first), names())
         assertEquals(lines(listOf(point())), text(first), "the file")
+    }
+
+    @Test
+    fun aStartAskedOnTheThreadOfTheSessionDuringItsCloseStartsNothing() {
+        // The screen asks for a new recording as it learns of the stop: the close is not over.
+        val session = stopping { it.start(START + 60_000) }
+        session.close()
+        done.first().second.join(10_000)
+        assertEquals(listOf(idle, started, one, stopped), told())
+    }
+
+    @Test
+    fun aStartAskedByAnotherThreadDuringTheCloseStartsNothing() {
+        // The other thread has asked, and ended, before the stop of the close is over.
+        val session = stopping { elsewhere { it.start(START + 60_000) } }
+        session.close()
+        done.first().second.join(10_000)
+        assertEquals(listOf(idle, started, one, stopped), told())
+    }
+
+    @Test
+    fun theThreadThatClosesASessionIsStillInItsCloseWhileTheSessionPublishesItsStop() {
+        val closing = Collections.synchronizedList(ArrayList<Boolean>())
+        lateinit var closer: Thread
+        val session =
+            stopping {
+                // A close that did not wait has returned, and its thread has ended, by then.
+                closer.join(300)
+                closing += closer.isAlive
+            }
+        closer = Thread { session.close() }
+        closer.start()
+        closer.join()
+        assertEquals(listOf(true), closing, "whether the thread that closes was still alive")
+    }
+
+    @Test
+    fun aPublishThatThrowsDuringTheCloseComesOutOfItAndTheThreadOfTheSessionStillEnds() {
+        val session = stopping { error("a bug of the app") }
+        val thrown = assertThrows(ExecutionException::class.java) { session.close() }
+        assertEquals("a bug of the app", thrown.cause?.message)
+        val thread = done.first().second
+        thread.join(10_000)
+        assertFalse(thread.isAlive, "the thread of the session, after the close")
     }
 
     @Test
