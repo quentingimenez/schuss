@@ -77,6 +77,9 @@ six règles, dans cet ordre ; sinon il est **rejeté**, pour la première règle
 - La distance est celle du grand cercle, par la formule de haversine, sur une sphère de rayon
   6 371 008,8 m :
   `d = 2R · asin(√(sin²(Δφ/2) + cos φ1 · cos φ2 · sin²(Δλ/2)))`, les angles en radians.
+  La formule est appliquée telle quelle, sans borner ce que reçoit `asin`. Entre deux points
+  presque aux antipodes, l'arrondi pourrait donner une distance qui n'est pas un nombre : le
+  point est alors rejeté `too_fast`, sur les deux apps.
 
 Les seuils : au-delà de 50 m, un point peut tomber sur une autre piste. 60 m/s font 216 km/h,
 plus qu'un skieur ou une remontée sur un domaine : au-dessus, c'est un saut du GPS. Après un
@@ -135,6 +138,15 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
   d'écriture.
 - Le premier fichier naît avec le premier point gardé : un enregistrement sans point gardé ne
   laisse aucun fichier. Le dossier, lui, peut exister ou non avant ce premier point.
+- Un fichier sans point ne reste pas. Le premier point d'un fichier est écrit quand sa ligne
+  entière, saut de ligne compris, est écrite et vidée sans erreur. Si l'ouverture, l'écriture
+  ou le vidage échoue avant, l'app supprime ce fichier qu'elle vient de créer, quels que
+  soient ses octets, le premier comme un suivant. L'enregistrement s'arrête comme pour toute
+  écriture qui échoue, que la suppression réussisse ou non. L'app ne supprime aucun autre
+  fichier : ni un fichier qui existait déjà, ni un fichier où un point est écrit. Le dossier
+  reste, même vide. Si le fichier reste malgré tout (suppression qui échoue, app tuée entre la
+  création et l'écriture), il se relit comme un autre : son `<début>` est pris, et il peut
+  être le dernier enregistrement, à 0 partout.
 - Un fichier contient 600 points au plus : 10 minutes à un point par seconde. Le 601e point
   gardé ouvre le fichier suivant. Un fichier fermé n'est plus jamais ouvert en écriture, et l'app
   n'ouvre jamais en écriture un fichier qui existe : un fichier abîmé coûte 10 minutes au plus.
@@ -313,7 +325,8 @@ Une trace est une donnée personnelle : elle ne quitte pas le téléphone.
   `Documents`, avec `isExcludedFromBackup`.
 - Aucune position dans un journal, dans les préférences, ni dans la notification.
 - Les tests n'utilisent que des points synthétiques.
-- Au jalon 0, rien ne supprime une trace, sauf désinstaller l'app.
+- Au jalon 0, rien ne supprime un point écrit, sauf désinstaller l'app. L'app ne supprime qu'un
+  fichier qu'elle vient de créer et qui ne tient aucun point (« Les fichiers »).
 
 ## Ce qui ne doit rien changer
 
@@ -345,6 +358,10 @@ Les mêmes sur Android et sur iOS :
   milieu, la dernière ligne sans saut de ligne ;
 - chaque frontière du résumé, et chaque état et frontière du baromètre ;
 - une écriture qui échoue arrête l'enregistrement, et un point donné ensuite ne change rien ;
+  l'écriture elle-même qui échoue, et pas seulement l'ouverture du fichier : la première du
+  premier fichier et celle du 601e point (le fichier ne reste pas, le précédent garde ses 600
+  points et le résumé en compte 600), et une suivante, dont le fichier garde ses points ; le
+  fichier suivant qui existe déjà reste octet pour octet ;
 - des propriétés : un point gardé est toujours après le précédent ; relire ce qu'on a écrit
   redonne les mêmes points ; les trois premières valeurs du résumé tenu à jour égalent celles
   du résumé relu ; aucune suite de points ne fait planter le filtre.
