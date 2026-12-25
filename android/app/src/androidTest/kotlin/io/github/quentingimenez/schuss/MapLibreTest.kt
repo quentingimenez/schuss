@@ -1,5 +1,8 @@
 package io.github.quentingimenez.schuss
 
+import android.app.Application
+import android.content.ComponentCallbacks2
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -14,12 +17,14 @@ import io.github.quentingimenez.schuss.core.styleFile
 import io.github.quentingimenez.schuss.core.withGlyphs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import java.io.FileNotFoundException
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * What the app asks of MapLibre, read on its own objects, on a device: the style it loads and
@@ -93,7 +98,52 @@ class MapLibreTest {
         assertNull("the view of MapLibre", compose.runOnUiThread<MapView?> { mapView(root) })
     }
 
+    /**
+     * The frames that the map, at rest, draws in the half second after the system has [told] the
+     * app. MapLibre draws one once it has freed what it can, and none at rest.
+     */
+    private fun framesOnceTold(told: (Application) -> Unit): Int {
+        val view = view()
+        val frames = AtomicInteger()
+        val counting =
+            MapView.OnDidFinishRenderingFrameWithStatsListener { _, _ -> frames.incrementAndGet() }
+        compose.runOnUiThread { view.addOnDidFinishRenderingFrameListener(counting) }
+        SystemClock.sleep(REST)
+        val first = frames.get()
+        SystemClock.sleep(WINDOW)
+        assertEquals("the frames of a map at rest", first, frames.get())
+        compose.runOnUiThread { told(compose.activity.application) }
+        SystemClock.sleep(WINDOW)
+        return frames.get() - first
+    }
+
+    @Test
+    fun freesTheMemoryOfTheMapWhenTheSystemRunsLow() {
+        @Suppress("DEPRECATION")
+        val frames = framesOnceTold { it.onLowMemory() }
+        assertTrue("MapLibre was told to free its memory: it draws $frames frames", frames > 0)
+    }
+
+    @Test
+    fun freesTheMemoryOfTheMapWhenTheSystemAsksTheAppInTheBackgroundToTrimIts() {
+        // What the system still asks since Android 14, where onLowMemory is never called.
+        val frames = framesOnceTold { it.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) }
+        assertTrue("MapLibre was told to free its memory: it draws $frames frames", frames > 0)
+    }
+
+    @Test
+    fun leavesTheMapAloneWhenTheAppOnlyLeavesTheScreenOrTheConfigurationChanges() {
+        val hidden = ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        assertEquals("frames once hidden", 0, framesOnceTold { it.onTrimMemory(hidden) })
+        val same = compose.activity.resources.configuration
+        assertEquals("frames", 0, framesOnceTold { it.onConfigurationChanged(same) })
+    }
+
     private companion object {
+        /** How long after its style a map is at rest, and how long frames are counted, in ms. */
+        const val REST = 1_500L
+        const val WINDOW = 500L
+
         /** How long the map may take to load its style, in ms. */
         const val TIMEOUT = 10_000L
     }
