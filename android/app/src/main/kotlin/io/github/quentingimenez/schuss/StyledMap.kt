@@ -22,6 +22,7 @@ import io.github.quentingimenez.schuss.core.FramesEvent
 import io.github.quentingimenez.schuss.core.MapEvent
 import io.github.quentingimenez.schuss.core.MapFrames
 import io.github.quentingimenez.schuss.core.styleFile
+import io.github.quentingimenez.schuss.core.styleToLoad
 import org.maplibre.android.MapLibre
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -29,10 +30,11 @@ import org.maplibre.android.maps.Style
 
 /**
  * The map of MapLibre in the style of style/dist of [appearance], whose text [read] gives by the
- * name of its file. It shows [base], the colour of an empty map, until its first frames, and tells [report] when
- * its style has loaded or failed. The shell credits the map and every text comes from
- * strings/fr.json: the logo, the attribution button and the compass of MapLibre, which has an
- * English description, are off, and the map is described by `map.title`.
+ * name of its file, with the glyphs of the app. A style that cannot be read fails the map, as one
+ * that MapLibre cannot load. It shows [base], the colour of an empty map, until its first frames,
+ * and tells [report] when its style has loaded or failed. The shell credits the map and every
+ * text comes from strings/fr.json: the logo, the attribution button and the compass of MapLibre,
+ * which has an English description, are off, and the map is described by `map.title`.
  */
 @Composable
 fun StyledMap(
@@ -63,11 +65,15 @@ fun StyledMap(
     val frames = remember(view) { Frames(view).also(view::addOnAttachStateChangeListener) }
     val file = styleFile(appearance)
     LaunchedEffect(view, file) {
-        val style = reading(file)
-        view.getMapAsync { map ->
-            map.setStyle(Style.Builder().fromJson(style)) {
-                said(MapEvent.LOADED)
-                frames.tell(FramesEvent.STYLE_LOADED)
+        val style = styleToLoad { reading(file) }
+        if (style == null) {
+            said(MapEvent.FAILED)
+        } else {
+            view.getMapAsync { map ->
+                map.setStyle(Style.Builder().fromJson(style)) {
+                    said(MapEvent.LOADED)
+                    frames.tell(FramesEvent.STYLE_LOADED)
+                }
             }
         }
     }
