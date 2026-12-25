@@ -17,6 +17,8 @@ export TEST_RUNNER_UI_SCREENSHOTS="$PWD/ios/build/ui-screenshots"
 devices="$(xcrun simctl list devices available)"
 udid="$(sed -n "/^-- iOS ${SIMULATOR_OS} --\$/,/^-- /p" <<<"$devices" \
   | sed -E -n "s/^    ${SIMULATOR} \(([0-9A-F-]{36})\) .*/\1/p" | sed -n 1p)"
+echo "$devices"
+echo "simulator: ${udid}"
 xcrun simctl bootstatus "$udid" -b
 # Whatever happens, the simulator is left in light, as a new one is.
 trap 'xcrun simctl ui "$udid" appearance light' EXIT
@@ -24,6 +26,12 @@ for scheme in light dark; do
   # Only the result bundle of a pass that failed stays.
   rm -rf ios/build/Schuss.xcresult
   xcrun simctl ui "$udid" appearance "$scheme"
+  # Diagnostic: what simctl says of the scheme, and the settings of the device on its screen.
+  xcrun simctl ui "$udid" appearance
+  xcrun simctl launch "$udid" com.apple.Preferences
+  sleep 8
+  xcrun simctl io "$udid" screenshot "ios/build/ui-screenshots/diag-settings-${scheme}.png"
+  xcrun simctl terminate "$udid" com.apple.Preferences
   TEST_RUNNER_DEVICE_SCHEME="$scheme" xcodebuild test \
     -project ios/Schuss.xcodeproj \
     -scheme Schuss \
