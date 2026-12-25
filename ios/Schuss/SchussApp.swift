@@ -1,14 +1,13 @@
 import SchussKit
 import SwiftUI
 
-/// The iPhone app of Schuss: for now, its shell.
+/// The iPhone app of Schuss: for now, its shell, with the map of MapLibre.
 @main
 struct SchussApp: App {
     var body: some Scene {
         WindowGroup {
-            RootView(version: coreVersion()) { appearance, _ in
-                // Until MapLibre draws the map: the colour of a map without a ski area.
-                SchussPalette.of(appearance).mapBase
+            RootView(version: coreVersion()) { appearance, report in
+                StyledMap(appearance: appearance, report: report)
             }
         }
     }
