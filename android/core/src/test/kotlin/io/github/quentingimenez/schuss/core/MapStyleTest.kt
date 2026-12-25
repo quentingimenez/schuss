@@ -10,9 +10,12 @@ import io.kotest.property.arbitrary.string
 import io.kotest.property.checkAll
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.fail
+import java.io.FileNotFoundException
+import java.io.IOException
 
 /**
  * The style of the map: the file of style/dist of each appearance, and its glyphs, the only field
@@ -184,6 +187,30 @@ class MapStyleTest {
             val style = json(contract(file))
             assertEquals(style, json(withGlyphs(contract(file), "${style["glyphs"]}")), file)
         }
+    }
+
+    @Test
+    fun theStyleToLoadIsTheOneReadWithTheGlyphsOfTheApp() {
+        for (file in files) {
+            val loaded = styleToLoad { contract(file) } ?: fail("$file gives no style to load")
+            assertEquals(GLYPHS, json(loaded)["glyphs"], file)
+            assertEquals(rest(json(contract(file))), rest(json(loaded)), file)
+        }
+    }
+
+    @Test
+    fun aFileThatCannotBeReadOrHoldsNoStyleGivesNoStyleToLoad() {
+        assertNull(styleToLoad { throw FileNotFoundException("givre-light.json") })
+        assertNull(styleToLoad { throw IOException("the assets of the app are closed") })
+        for (text in listOf("", "{", "[]", "8", """{"a":1,"a":2}""", """{"layers":oops}""")) {
+            assertNull(styleToLoad { text }, text)
+        }
+    }
+
+    @Test
+    fun whatElseGoesWrongWhileReadingAStyleIsNoFailureOfTheMap() {
+        // A fault of the app is not hidden behind the text of a map that failed.
+        assertThrows<IllegalStateException> { styleToLoad { error("a fault of the app") } }
     }
 
     @Test

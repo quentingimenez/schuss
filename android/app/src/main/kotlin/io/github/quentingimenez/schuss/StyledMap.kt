@@ -28,8 +28,8 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
 /**
- * The map of MapLibre in the style of style/dist of [appearance], read in the assets of the app.
- * It shows [base], the colour of an empty map, until its first frames, and tells [report] when
+ * The map of MapLibre in the style of style/dist of [appearance], whose text [read] gives by the
+ * name of its file. It shows [base], the colour of an empty map, until its first frames, and tells [report] when
  * its style has loaded or failed. The shell credits the map and every text comes from
  * strings/fr.json: the logo, the attribution button and the compass of MapLibre, which has an
  * English description, are off, and the map is described by `map.title`.
@@ -38,11 +38,13 @@ import org.maplibre.android.maps.Style
 fun StyledMap(
     appearance: Appearance,
     base: Color,
+    read: (String) -> String,
     report: (MapEvent) -> Unit,
 ) {
     val context = LocalContext.current
     val title = stringResource(R.string.map_title)
     val said by rememberUpdatedState(report)
+    val reading by rememberUpdatedState(read)
     val view =
         remember {
             MapLibre.getInstance(context)
@@ -61,7 +63,7 @@ fun StyledMap(
     val frames = remember(view) { Frames(view).also(view::addOnAttachStateChangeListener) }
     val file = styleFile(appearance)
     LaunchedEffect(view, file) {
-        val style = context.assets.open(file).use { it.reader().readText() }
+        val style = reading(file)
         view.getMapAsync { map ->
             map.setStyle(Style.Builder().fromJson(style)) {
                 said(MapEvent.LOADED)
