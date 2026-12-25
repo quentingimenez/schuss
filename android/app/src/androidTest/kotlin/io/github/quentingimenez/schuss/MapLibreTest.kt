@@ -173,6 +173,7 @@ class MapLibreTest {
      * tells it to free its memory, and gives what it notes from then on.
      */
     private fun freedOfTheMapAlone(): List<MapView> {
+        org.junit.Assume.assumeTrue(Sabotage.bounded)
         val freed = CopyOnWriteArrayList<MapView>()
         val loaded = AtomicInteger()
         val scheme = if (argument("scheme") == "dark") Scheme.DARK else Scheme.LIGHT

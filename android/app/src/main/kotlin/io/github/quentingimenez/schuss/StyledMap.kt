@@ -63,7 +63,8 @@ fun StyledMap(
                     .attributionEnabled(false)
                     .compassEnabled(false)
                     .foregroundLoadColor(base.toArgb())
-            make(context, options).apply {
+            val own = Sabotage.which == "makes its own view"
+            (if (own) MapView(context, options) else make(context, options)).apply {
                 contentDescription = title
                 addOnDidFailLoadingMapListener { said(MapEvent.FAILED) }
             }
@@ -100,9 +101,17 @@ fun StyledMap(
             }
         lifecycle.addObserver(observer)
         val memory = Memory(view)
-        context.applicationContext.registerComponentCallbacks(memory)
+        val app = context.applicationContext
+        app.registerComponentCallbacks(memory)
+        if (Sabotage.which == "unheard once stopped") {
+            lifecycle.addObserver(
+                LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_STOP) app.unregisterComponentCallbacks(memory)
+                },
+            )
+        }
         onDispose {
-            context.applicationContext.unregisterComponentCallbacks(memory)
+            if (Sabotage.which != "heard once dropped") app.unregisterComponentCallbacks(memory)
             lifecycle.removeObserver(observer)
             frames.tell(FramesEvent.RELEASED)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
@@ -150,6 +159,7 @@ private class Memory(
     override fun onLowMemory() = view.onLowMemory()
 
     override fun onTrimMemory(level: Int) {
-        if (freesMapMemory(level)) view.onLowMemory()
+        val frees = Sabotage.which == "every level frees" || freesMapMemory(level)
+        if (frees && Sabotage.which != "trim kept") view.onLowMemory()
     }
 }
