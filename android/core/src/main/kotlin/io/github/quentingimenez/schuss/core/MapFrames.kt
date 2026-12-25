@@ -51,13 +51,22 @@ class MapFrames private constructor(
     private val loaded: Boolean,
     private val attached: Boolean,
     private val started: Boolean,
-    /** The frames asked for since the map became able to draw, 40 once no more is to ask. */
+    /**
+     * The frames asked for since the map became able to draw, 40 once no more is to ask. A style
+     * that loads, a view that is attached and an activity that starts each put it back to 0, even
+     * while the map is not able to draw yet: the last of the three to come makes it able.
+     */
     private val asked: Int,
     private val waiting: Boolean,
     private val released: Boolean,
     /**
      * What the view does now. Null: nothing. Otherwise it asks its map for a frame, waits this
      * many ms, then tells [FramesEvent.WOKEN].
+     *
+     * What the view owes in return: each answer that is not null is followed by one
+     * [FramesEvent.WOKEN], and only one, and the view never cancels its wait, not even when its
+     * activity stops or when it is detached. The view that waits is asked for nothing until it
+     * is woken: a wait that is cancelled would leave the map covered for good.
      */
     val wakeInMs: Long?,
 ) {
