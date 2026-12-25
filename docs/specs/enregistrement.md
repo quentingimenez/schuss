@@ -265,9 +265,10 @@ Les nombres s'écrivent en chiffres seuls, sans séparateur ni unité : l'unité
 
 La position :
 - Android explique l'autorisation avant de la demander. Au premier appui sur `tracking.start`
-  sans autorisation, `permission.location.reason` et le bouton `permission.location.allow`
-  prennent la place du résumé. Ce bouton lance la demande du système. L'explication reste
-  jusqu'à l'appui sur ce bouton : d'ici là, un appui sur `tracking.start` ne change rien.
+  sans l'autorisation exacte, `permission.location.reason` et le bouton
+  `permission.location.allow` prennent la place du résumé. Ce bouton lance la demande du
+  système. L'explication reste jusqu'à la réponse du système : d'ici là, un appui sur
+  `tracking.start` sans l'autorisation exacte ne change rien.
 - Sur iOS, l'appui sur `tracking.start` lance la demande du système, qui porte
   `permission.location.reason`, seulement si l'autorisation n'a jamais été tranchée
   (`notDetermined`). Sinon le système ne répondrait pas : l'app lit l'état, et sans
@@ -295,8 +296,9 @@ La position :
 - Après un refus, tout appui sur `tracking.start` sans l'autorisation exacte fait comme le
   premier : l'app ne compte pas les refus. Sur Android, l'explication et son bouton
   reviennent, et le bouton relance la demande ; si le système ne montre plus sa fenêtre et
-  répond par un refus, le texte du refus revient. Sur iOS, rien ne se redemande : le
-  texte du refus reste. Avec l'autorisation exacte, l'appui démarre l'enregistrement.
+  répond par un refus, le texte du refus revient. Sur iOS, rien ne se redemande :
+  l'app relit l'état, et le texte du refus est celui de cet état. Avec l'autorisation exacte,
+  l'appui démarre l'enregistrement.
 - Dans tous ces cas, la carte reste et l'app ne plante pas.
 
 Chaque bouton fait 56 pt de côté au moins, 56 dp sur Android
