@@ -266,9 +266,12 @@ Les nombres s'écrivent en chiffres seuls, sans séparateur ni unité : l'unité
 La position :
 - Android explique l'autorisation avant de la demander. Au premier appui sur `tracking.start`
   sans autorisation, `permission.location.reason` et le bouton `permission.location.allow`
-  prennent la place du résumé. Ce bouton lance la demande du système.
+  prennent la place du résumé. Ce bouton lance la demande du système. L'explication reste
+  jusqu'à l'appui sur ce bouton : d'ici là, un appui sur `tracking.start` ne change rien.
 - Sur iOS, l'appui sur `tracking.start` lance la demande du système, qui porte
-  `permission.location.reason`.
+  `permission.location.reason`, seulement si l'autorisation n'a jamais été tranchée
+  (`notDetermined`). Sinon le système ne répondrait pas : l'app lit l'état, et sans
+  l'autorisation exacte c'est aussitôt une demande refusée, sans demande en cours.
 - Une fois l'autorisation exacte donnée, l'enregistrement démarre aussitôt. Son instant de
   début est alors celui où elle arrive, pas celui de l'appui.
 - Tant que le système n'a pas répondu, le panneau ne change pas, et un autre appui ne lance
@@ -278,15 +281,21 @@ La position :
   approximative vaut un refus.
 - Le texte du refus prend la place du résumé dans deux cas seulement : la demande lancée par
   un appui est refusée, ou l'autorisation exacte est retirée pendant un enregistrement
-  (« L'enregistrement »). Il y reste jusqu'au prochain appui sur `tracking.start`. Au
-  lancement, sans appui, le panneau montre le résumé du dernier enregistrement, quelle que
-  soit l'autorisation.
+  (« L'enregistrement »). Il y reste jusqu'au prochain appui sur `tracking.start`, tel qu'il
+  était à la réponse : il n'est pas recalculé sans appui. Au lancement, sans appui, le panneau
+  montre le résumé du dernier enregistrement, quelle que soit l'autorisation.
+- Sur Android, le système tue l'app quand l'autorisation est retirée dans les réglages : ce
+  cas y est celui de l'app tuée (« L'enregistrement »), et le retrait en cours de route ne
+  vaut que sur iOS.
+- `tracking.error.storage` et le texte du refus n'ont pas la même place : après une écriture
+  en échec, un appui refusé laisse `tracking.error.storage` et met le texte du refus à la
+  place du résumé.
 - Un refus clôt la demande : l'autorisation donnée plus tard, dans les réglages, ne démarre
   rien sans un nouvel appui.
 - Après un refus, tout appui sur `tracking.start` sans l'autorisation exacte fait comme le
   premier : l'app ne compte pas les refus. Sur Android, l'explication et son bouton
   reviennent, et le bouton relance la demande ; si le système ne montre plus sa fenêtre et
-  répond par un refus, le texte du refus revient. Sur iOS, le système ne redemande pas : le
+  répond par un refus, le texte du refus revient. Sur iOS, rien ne se redemande : le
   texte du refus reste. Avec l'autorisation exacte, l'appui démarre l'enregistrement.
 - Dans tous ces cas, la carte reste et l'app ne plante pas.
 
@@ -348,7 +357,9 @@ Une trace est une donnée personnelle : elle ne quitte pas le téléphone.
   L'exclusion est posée sur le dossier seul : elle vaut pour ce qu'il contient, un fichier ne
   la porte pas lui-même. Pour iOS, c'est une indication, pas une garantie. Si l'app ne peut
   pas créer le dossier ou le marquer, l'enregistrement ne démarre pas : c'est une écriture qui
-  échoue (`tracking.error.storage`).
+  échoue. `tracking.error.storage` s'affiche là où irait `tracking.recording`, jusqu'au
+  prochain enregistrement qui démarre. Un enregistrement qui ne démarre pas n'est pas le
+  dernier enregistrement : le résumé d'avant reste.
 - Aucune position dans un journal, dans les préférences, ni dans la notification.
 - Les tests n'utilisent que des points synthétiques.
 - Au jalon 0, rien ne supprime un point écrit, sauf désinstaller l'app. L'app ne supprime qu'un
@@ -389,9 +400,11 @@ Les mêmes sur Android et sur iOS :
   points et le résumé en compte 600), et une suivante, dont le fichier garde ses points ; le
   fichier suivant qui existe déjà reste octet pour octet ;
 - la position : chaque cas de « L'écran » (le premier appui, le refus, la position
-  approximative, l'appui pendant la demande, l'appui après un refus, l'autorisation donnée
-  entre-temps, le retrait en cours de route, le lancement sans appui), et l'instant de début
-  quand l'appui a dû demander ;
+  approximative, l'appui après un refus, l'autorisation donnée entre-temps, le lancement sans
+  appui, une écriture en échec puis un appui refusé ; sur Android, l'appui pendant
+  l'explication ; sur iOS, l'appui quand l'autorisation est déjà tranchée, et le retrait en
+  cours de route), et l'instant de début quand l'appui a dû demander. L'appui pendant la
+  demande se teste dans la logique seulement : la fenêtre du système couvre le bouton ;
 - des propriétés : un point gardé est toujours après le précédent ; relire ce qu'on a écrit
   redonne les mêmes points ; les trois premières valeurs du résumé tenu à jour égalent celles
   du résumé relu ; aucune suite de points ne fait planter le filtre.
@@ -400,8 +413,8 @@ Android : le test sur l'émulateur de la section « Android », qui retrouve les
 `recordings`, sous `filesDir`, et la garde du manifeste sans `INTERNET`. iOS : les réglages de
 la section « iOS » sont testés ; un test lit l'emplacement du dossier, son exclusion des
 sauvegardes, et la protection sur le dossier et sur des fichiers que l'enregistreur a vraiment
-écrits (« La vie privée ») ; il dit ce que le simulateur n'en montre pas. L'essai de 30 minutes
-reste manuel.
+écrits (« La vie privée ») ; il dit ce que le simulateur n'en montre pas. Avec un fichier à la
+place du dossier, rien ne démarre. L'essai de 30 minutes reste manuel.
 
 ## Ce que le jalon 2 reprend
 
