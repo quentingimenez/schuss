@@ -9,9 +9,16 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
 Un build Gradle en Kotlin DSL. Les versions exactes sont dans `gradle/libs.versions.toml`. Le
 wrapper est vérifié par sa somme, et chaque dépendance est verrouillée (`*.lockfile`) et vérifiée
 (`gradle/verification-metadata.xml`). Il a quatre modules :
-- `core/` : la logique, en Kotlin sans Android. `appearance()` choisit l'apparence (Givre ou
-  Poudreuse, clair ou sombre) depuis la préférence enregistrée et le mode du système, et
-  `Palettes.of()` la palette de cette apparence.
+- `core/` : la logique, en Kotlin sans Android :
+  - l'apparence : `appearance()` choisit Givre ou Poudreuse, clair ou sombre, depuis la
+    préférence enregistrée et le mode du système, et `Palettes.of()` la palette de cette
+    apparence ;
+  - la carte : `styleFile()` et `styleToLoad()` (le style de `style/dist/` de l'apparence, avec
+    les glyphes de l'app, ou rien quand il ne se lit pas), `MapState` (la carte charge, est
+    prête ou a échoué) et `MapFrames` ([l'image perdue](#limage-perdue-et-mapframes)) ;
+  - l'enregistrement ([spec](../docs/specs/enregistrement.md)) : convertir une position, la
+    filtrer, l'écrire, relire et résumer un enregistrement, et l'état du baromètre. Rien dans
+    `app/` ne l'appelle encore (#32).
 - `strings/` : le générateur des ressources, en Kotlin sans Android. À chaque build, il fait
   `values/strings.xml` depuis `strings/fr.json`, et la couleur de la fenêtre
   (`values/colors.xml` et `values-night/colors.xml`, le fond de Givre) depuis
@@ -19,15 +26,18 @@ wrapper est vérifié par sa somme, et chaque dépendance est verrouillée (`*.l
 - `bindings/` : les liaisons Kotlin du cœur Rust (`ffi/bindings/kotlin`, écrites par le couloir
   ffi), compilées telles quelles. Son test JVM appelle par JNA le cœur de l'hôte
   (`target/debug/libschuss_ffi.so`) : toute la chaîne, sans émulateur.
-- `app/` : les vues Compose, sans logique. `MainActivity` et la coquille (`Shell.kt`).
-  `design/dist/SchussTokens.kt` est compilé comme une source, jamais copié.
+- `app/` : les vues Compose, sans logique. `MainActivity`, son écran (`MapScreen.kt`), la
+  coquille (`Shell.kt`) et la carte (`StyledMap.kt`) : MapLibre Native Android 13.8.1, dans son
+  build pour OpenGL ES (`android-sdk-opengl`).
+  `design/dist/SchussTokens.kt` est compilé comme une source, jamais copié, et `style/dist/`
+  entre tel quel dans les assets.
   `libschuss_ffi.so` est construit par cargo-ndk à chaque build, pour arm64-v8a et x86_64.
 
 ## Ce qu'il lit sans y toucher
 
-`strings/fr.json`, `design/dist/SchussTokens.kt`, `ffi/bindings/kotlin/`, le Rust de `ffi/` et
-de `core/` qu'il compile, `contracts/`, et `docs/specs/`. Un changement de ces fichiers se demande
-dans le rapport de fin.
+`strings/fr.json`, `design/dist/SchussTokens.kt`, `style/dist/`, `ffi/bindings/kotlin/`, le Rust
+de `ffi/` et de `core/` qu'il compile, `contracts/`, et `docs/specs/`. Un changement de ces
+fichiers se demande dans le rapport de fin.
 
 ## Les règles du couloir
 
@@ -60,14 +70,90 @@ dans le rapport de fin.
   `cargo xtask pitest` refuse `excludedMethods`, `excludedClasses`, `avoidCallsTo`, un autre
   `targetClasses` ou d'autres mutateurs, et `@Generated`, `@DoNotMutate` ou `@CoverageIgnore`.
   Aucun mutant n'est justifié aujourd'hui.
+- **Un mutant équivalent s'évite d'abord, et se justifie dans le couloir.**
+  - `core` et `strings` se compilent sans les contrôles de nul que Kotlin ajoute pour les
+    appelants Java (`-Xno-param-assertions`, `-Xno-call-assertions`,
+    `-Xno-receiver-assertions`) : en retirer un donnait un mutant qu'aucun test Kotlin ne voit.
+  - Pitest ne mute pas `app/`. Une décision laissée dans une vue n'a aucun mutant : elle va
+    dans `core`, comme `MapFrames`.
+  - Celui qui reste se justifie au-dessus de sa ligne, par la directive, jamais dans
+    `docs/verification.md`. Le nom du mutateur se lit dans
+    `android/<module>/build/reports/pitest/mutations.csv`. Plusieurs directives de suite
+    justifient plusieurs mutants de la même ligne.
 - **Une seule ligne de crédit sur la carte**, dessinée par l'app : l'`attribution` du paquet
-  ouvert, sinon `map.attribution`. Elle est toujours visible, sans geste, et ouvre la page de
-  copyright d'OpenStreetMap. Le bouton d'attribution et le logo de MapLibre restent cachés
-  ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)).
+  ouvert, sinon `map.attribution`. Elle est visible sans geste tant que la carte l'est, et
+  ouvre la page de copyright d'OpenStreetMap. Le logo et le bouton d'attribution de MapLibre
+  restent cachés ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)) ; sa boussole
+  l'est aussi ([ce que la carte montre](#ce-que-la-carte-montre)).
 - **Un build debug seulement**, sans clé de signature.
 - **Rien n'est écrit dans le home de l'espace**, sauf dans `~/.gradle`. JNA écrit dans
   `bindings/build/`.
 - Il te manque une étape, un outil ou un changement de contrat : arrête-toi et demande-le.
+
+## Ce que la carte montre
+
+`StyledMap.kt` demande à MapLibre une carte sans son logo, sans son bouton d'attribution et
+sans sa boussole, dont la description est en anglais. Il reste à l'écran ce que l'app dessine :
+- la carte sur tout l'écran, dans le style de Givre de `style/dist/`, clair ou sombre selon le
+  système : aucune préférence n'est encore enregistrée. Les sources des styles sont vides : la
+  carte est son fond, la couleur `mapBase` de la palette ;
+- tant qu'elle charge, MapLibre couvre sa vue de cette même couleur (`foregroundLoadColor`), à
+  la place de son gris clair ;
+- sa vue est décrite par `map.title` ;
+- par-dessus, la coquille : le nom de l'app, `map.loading` tant que la carte charge, et la
+  version du cœur ;
+- le crédit, dans le coin du bas : toujours `map.attribution` aujourd'hui, car l'app n'ouvre
+  aucun paquet. Un toucher ouvre la licence ; sur un téléphone où aucune app ne l'ouvre, il
+  n'ouvre rien. Plus large que l'écran, le crédit passe à la ligne. Il ne prend à la carte que
+  la hauteur de la plus petite cible tactile ;
+- une fois la carte en échec, parce que son style ne se lit pas ou que MapLibre ne le charge
+  pas : ni carte ni crédit, et `map.failed` à leur place.
+
+L'app n'a pas la permission `INTERNET` : le manifeste retire celle que la bibliothèque de
+MapLibre apporte, et `NoNetworkTest` le lit dans le manifeste fusionné.
+
+Sur les émulateurs de la CI, `MapTest` tient que chaque texte et chaque description à l'écran
+vient de `strings/fr.json`, que le crédit y est une seule fois et qu'aucune image n'est posée
+sur la carte. `MapLibreTest` lit dans les objets de MapLibre que les trois ornements sont
+coupés. Le style que MapLibre refuse n'a pas de test (#140). Rien n'a tourné sur un téléphone.
+
+## L'image perdue et `MapFrames`
+
+MapLibre couvre sa vue jusqu'à la troisième image finie une fois le style chargé. Il ne
+redemande aucune image après une image ratée, et n'en dessine aucune au repos : une carte qui
+perd une image reste couverte. Sur l'émulateur de l'API 26, c'est arrivé dans 28 lancements sur
+210 (les mesures et la cause sont dans la PR #99, fermée sans merge).
+
+La parade est une décision de `core`, `MapFrames` :
+- une carte peut dessiner quand son style est chargé, sa vue attachée et son activité
+  démarrée ;
+- chaque fois que l'un des trois arrive ou revient, la vue demande une image toutes les 50 ms
+  tant que MapLibre la couvre, 40 fois au plus ;
+- une fois découverte, ou ses 40 images demandées, elle ne demande plus rien tant qu'aucun des
+  trois ne revient : les demandes finissent toujours ;
+- une carte relâchée ne reçoit plus rien : demander une image à une carte détruite arrête
+  l'app.
+
+La vue ne compte rien et ne décide rien. Voici ce qu'elle doit à `MapFrames`, et que `Frames`
+tient dans `StyledMap.kt` :
+- elle dit chaque chose qui lui arrive (`FramesEvent`), avec « couverte ou non », lu sur le
+  premier plan de la vue de MapLibre (`view.foreground`). Elle ne dit jamais « image finie » ;
+- quand la réponse `wakeInMs` n'est pas nulle, elle demande une image à sa carte, attend ce
+  temps, puis dit `WOKEN` : une fois, et une seule ;
+- elle n'annule jamais son attente, même activité arrêtée ou vue détachée. Pas de
+  `removeCallbacks` : une attente annulée laisserait la carte couverte pour de bon ;
+- elle dit `RELEASED` avant de détruire sa carte.
+
+Qui tient quoi :
+- les décisions : `MapFramesTest`, sur la JVM, et Pitest ;
+- la vue : `FirstFramesTest`, sur les émulateurs de la CI. Pour voir les demandes, il recouvre
+  la vue après chaque image, comme une image ratée la laisse, et compte les images qui
+  finissent ;
+- rien sur émulateur ne tient trois événements : retirer `DETACHED`, `STOPPED` ou `RELEASED`
+  de la vue n'y fait rougir aucun test (#140). Seuls les tests JVM de `MapFrames` les tiennent.
+
+Un changement de `Frames` se prouve par un sabotage sur les émulateurs
+([vérification](../docs/verification.md#les-preuves-sur-appareil-par-sabotage-dans-la-ci)).
 
 ## Commandes
 
@@ -105,7 +191,8 @@ Framework. Lis ses journaux avec `gh`. Sous Windows, l'utilisateur peut aussi la
 ([décision 0003](../docs/decisions/0003-essais-android-sur-emulateur.md)).
 
 L'API 26 démarre à froid. Chargée depuis son instantané, elle perdait son system_server juste
-après le démarrage, une fois sur deux environ, et le job restait bloqué jusqu'à son délai (#37).
+après le démarrage, dans deux runs sur trois le 18 décembre 2026, et le job restait bloqué
+jusqu'à son délai (#37).
 L'API 37.0 démarre depuis son instantané. L'étape des tests a un délai de 15 minutes, et sa
 dernière ligne arrête `crashpad_handler`, qui pouvait retenir l'émulateur après son arrêt.
 `xtask` fige ces options.
@@ -114,12 +201,18 @@ dernière ligne arrête `crashpad_handler`, qui pouvait retenir l'émulateur apr
 
 - `core/` et `strings/` : JUnit Jupiter et kotest-property. Une valeur frontière épinglée par
   façon de se tromper. Les tests de `strings/` lisent `strings/fr.json` sur leur classpath,
-  jamais recopié.
+  jamais recopié ; ceux de `core/` y lisent les styles de `style/dist/`, et ceux de
+  l'enregistrement écrivent dans un dossier temporaire (`@TempDir`).
 - `bindings/` : JUnit Jupiter, sur le cœur de l'hôte. La version attendue se lit dans le
   `Cargo.toml` de la racine.
 - `app/src/test` : JUnit 4, avec la palette de chaque apparence, le manifeste fusionné et les
-  règles de sauvegarde (rien ne quitte le téléphone), la couleur de la fenêtre, et les captures
-  de Paparazzi (`src/test/snapshots/`) des quatre palettes.
-- `app/src/androidTest` : sur l'émulateur, dans la CI seulement. `verify` les compile. La
-  version attendue à l'écran vient du `Cargo.toml` de la racine, par l'argument `coreVersion`
-  que le build donne au runner.
+  règles de sauvegarde (rien ne quitte le téléphone), le manifeste sans permission `INTERNET`,
+  la couleur de la fenêtre, les styles des assets (ceux de `style/dist/`, tels quels), le texte
+  de chaque état de la carte, et les captures de Paparazzi (`src/test/snapshots/`) : la
+  coquille dans les quatre palettes et les trois états de la carte, et avec un texte deux fois
+  plus grand. Paparazzi ne dessine pas la carte de MapLibre : la couleur `mapBase` tient sa
+  place.
+- `app/src/androidTest` : sur l'émulateur, dans la CI seulement. `verify` les compile. Ils
+  tiennent la coquille et ses états, la carte (`MapTest`, `MapLibreTest`, `FirstFramesTest`) et
+  l'absence de sauvegarde. La version attendue à l'écran vient du `Cargo.toml` de la racine,
+  par l'argument `coreVersion` que le build donne au runner.
