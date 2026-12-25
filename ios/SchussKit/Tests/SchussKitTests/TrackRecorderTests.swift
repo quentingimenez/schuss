@@ -257,6 +257,25 @@ struct TrackRecorderTests {
         }
     }
 
+    // A last recording none of whose lines reads is still the last one, with a summary of 0
+    // everywhere. Without a file of a recording there is none, and no summary to show.
+    @Test("tells a last recording that does not read from no last recording")
+    func lastSummary() throws {
+        try withFolder { folder in
+            #expect(TrackRecorder.lastSummary(in: folder.appendingPathComponent("no")) == nil)
+            #expect(TrackRecorder.lastSummary(in: folder) == nil)
+            try lines([after(9)]).write(to: folder.appendingPathComponent("notes.txt"))
+            #expect(TrackRecorder.lastSummary(in: folder) == nil)
+            let points = [after(0), after(60)]
+            try lines(points).write(to: folder.appendingPathComponent(name(stamp)))
+            #expect(TrackRecorder.lastSummary(in: folder) == TrackSummary(rereading: points))
+            let damaged = folder.appendingPathComponent(name("20261224T093001Z"))
+            try Data("damaged\n".utf8).write(to: damaged)
+            #expect(TrackRecorder.lastRecording(in: folder) == [])
+            #expect(TrackRecorder.lastSummary(in: folder) == TrackSummary(rereading: []))
+        }
+    }
+
     /// Over random points on the boundaries of the rules: reading the files again gives the kept
     /// points, the summary read again has the first three values of the summary kept up to date,
     /// and every other point is counted as rejected.
