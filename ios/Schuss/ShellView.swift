@@ -61,7 +61,7 @@ struct ShellView<Map: View>: View {
 /// The credit of the map: one line, the only one, which opens the page that SchussKit names. A
 /// credit wider than the screen takes more lines and is never cut. Its text is small, on a ground
 /// as high as a touch target: the whole ground answers a tap, in one colour behind the text.
-private struct MapCreditLink: View {
+struct MapCreditLink: View {
     let palette: SchussPalette
 
     var body: some View {
