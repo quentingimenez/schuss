@@ -149,8 +149,9 @@ De la tâche jusqu'à `main` :
 Un ensemble de règles GitHub, sans exception pour personne, même pas pour le propriétaire.
 - Les changements passent uniquement par PR. Aucune approbation humaine n'est exigée, mais
   toutes les conversations de revue doivent être résolues.
-- Le contrôle `ci-gate` doit être vert, sur une branche à jour avec `main` (mode strict, comme
-  LiveChat).
+- Le contrôle `ci-gate` doit être vert. GitHub n'exige plus une branche à jour avec `main` :
+  l'orchestrateur rebase quand il le faut
+  ([décision 0023](decisions/0023-merge-sans-mode-strict.md)).
 - Pas de push forcé ni de suppression de `main`.
 - La sécurité du dépôt :
   - les secrets sont détectés et bloqués au push ;
@@ -235,17 +236,21 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
 
 ## Merger sans file d'attente
 
-La file d'attente de merge de GitHub n'existe que pour les dépôts d'une organisation.
-- La règle « branche à jour » oblige à merger une PR à la fois. Pour une vague, l'orchestrateur
-  suit l'ordre contrats → core → ffi → apps, les couloirs rapides d'abord et iOS en dernier.
-  Pour chaque PR, il rebase la branche sur `main`, attend `ci-gate`, puis merge par commit de
-  merge.
+La file d'attente de merge de GitHub n'existe que pour les dépôts d'une organisation. Le mode
+strict, une branche à jour avec `main`, obligeait à rebaser toutes les PR après chaque merge : il
+est retiré ([décision 0023](decisions/0023-merge-sans-mode-strict.md)).
+- L'orchestrateur merge une PR à la fois, par commit de merge. Pour une vague, il suit l'ordre
+  contrats → core → ffi → apps, les couloirs rapides d'abord et iOS en dernier.
+- Avant chaque merge, il regarde ce que `main` a reçu depuis la base de la branche. Il rebase,
+  revérifie et attend de nouveau `ci-gate` dans les quatre cas de la décision 0023, qui valent
+  dans les deux sens. Sinon il merge la branche telle quelle.
+- Après chaque merge, il lit les workflows lancés sur `main`. Un workflow rouge bloque le merge
+  suivant : on répare `main` d'abord.
+- WardenPro suit la même règle quand il merge ses PR.
 - Les couloirs ne partagent qu'un fichier, `Cargo.lock`, dont le conflit se règle comme le dit
-  la [décision 0006](decisions/0006-ouverture-des-couloirs.md) ; le reste se met à jour sans
-  conflit. Avec les caches et le filtrage par couloir, chaque relance ne prend que quelques
-  minutes.
-- Si cette file manuelle devient le goulot, on pourra déplacer le dépôt dans une organisation
-  gratuite pour avoir la file d'attente de merge.
+  la [décision 0006](decisions/0006-ouverture-des-couloirs.md).
+- Si cette règle laisse passer trop de casses, on remettra le mode strict, ou on déplacera le
+  dépôt dans une organisation gratuite pour avoir la file d'attente de merge.
 
 ## Les accords donnés par l'utilisateur (pour Schuss seulement)
 
