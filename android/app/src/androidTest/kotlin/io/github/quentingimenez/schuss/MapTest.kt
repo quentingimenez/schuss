@@ -17,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.maplibre.android.maps.MapView
 
 /**
  * The map of the app on a device, run once with the system light and once dark (the argument
@@ -55,6 +56,12 @@ class MapTest {
         ready()
         val map = compose.onNodeWithTag(MAP).assertIsDisplayed().fetchSemanticsNode()
         assertEquals(compose.onRoot().fetchSemanticsNode().boundsInRoot, map.boundsInRoot)
+        // MapLibre covers its view until it has drawn: a view still covered shows no map.
+        compose.waitUntil("the view of the map is uncovered", TIMEOUT) {
+            val root = compose.activity.window.decorView
+            val view = compose.runOnUiThread<MapView?> { mapView(root) }
+            view != null && view.foreground == null
+        }
         // With its sources empty, the map is its background, the map base of the palette, on
         // most of the screen: the texts of the shell and the bars of the system cover the rest.
         val deadline = SystemClock.uptimeMillis() + TIMEOUT
