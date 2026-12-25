@@ -244,7 +244,9 @@ struct TrackRecorderTests {
         "leaves no file when the first write of its first file fails, and touches no older one",
         arguments: TrackWriteFault.allCases, [false, true])
     func firstWriteFails(fault: TrackWriteFault, older: Bool) throws {
-        try withFolder { folder in
+        try withFolder { parent in
+            // Without an older recording the folder is missing: it comes with the file.
+            let folder = older ? parent : parent.appendingPathComponent("tracks")
             let past = [after(-120), after(-60)]
             if older {
                 try lines(past).write(to: folder.appendingPathComponent(name("20261224T092800Z")))
@@ -261,6 +263,9 @@ struct TrackRecorderTests {
             #expect(three(recorder) == [0, 0, 0])
             #expect(recorder.summary.rejected == 1)
             #expect(files(folder) == before)
+            // The folder stays, even empty: one that is gone has no names to give.
+            let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+            #expect(names == Array(before.keys))
             #expect(TrackRecorder.lastRecording(in: folder) == (older ? past : []))
             let last = TrackRecorder.lastSummary(in: folder)
             #expect(last.map { [$0.points, $0.minutes, $0.gap] } == (older ? [2, 1, 60] : nil))
