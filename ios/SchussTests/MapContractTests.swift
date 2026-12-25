@@ -16,7 +16,9 @@ final class MapContractTests: XCTestCase {
 
     /// The rest of a style, the sources and the layers among it, is the contract as it is, and
     /// SchussKit tests that it names nothing on the network. The glyphs are those of the app: an
-    /// absolute URL with the two variables that MapLibre fills, and not one of the network.
+    /// address with the two variables that MapLibre fills, in the only scheme that the app uses,
+    /// the one of the files of its bundle. Any other scheme is refused: MapLibre has its own
+    /// that lead to the network.
     func testEachBundledStyleIsTheOneOfStyleDistWithTheGlyphsOfTheApp() throws {
         for theme in Theme.allCases {
             for scheme in Scheme.allCases {
@@ -28,7 +30,7 @@ final class MapContractTests: XCTestCase {
                 let glyphs = try XCTUnwrap(bundled["glyphs"] as? String, name)
                 XCTAssertNotNil(
                     glyphs.range(
-                        of: #"^(?!https?:)[a-z]+://.*\{fontstack\}.*\{range\}"#,
+                        of: #"^asset://.*\{fontstack\}.*\{range\}"#,
                         options: .regularExpression), "\(name): \(glyphs)")
                 bundled["glyphs"] = nil
                 contract["glyphs"] = nil
