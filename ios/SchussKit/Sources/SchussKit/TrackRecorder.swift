@@ -15,6 +15,9 @@ public final class TrackRecorder {
     /// The file in progress, from the first kept point until the recording is over.
     private var file: FileHandle?
     private var stopped = false
+    /// Opens for writing a file that the recorder just created. A test gives an opening whose
+    /// file fails at a write.
+    var open: (URL) throws -> FileHandle = { try FileHandle(forWritingTo: $0) }
 
     /// Starts a recording at `start`, in milliseconds since 1970, whose files go to `directory`.
     /// It writes nothing before its first kept point, whose file comes with the folder when it is
@@ -31,19 +34,24 @@ public final class TrackRecorder {
     /// Takes what the conversion gave for a position of the system. A kept point is written as a
     /// line of the file in progress, and flushed before the next one. A rejected point only
     /// counts in the rejected points. When the write fails, the folder cannot be made or the
-    /// file to open is there already, the recording stops and the point counts nowhere. A
-    /// recording that is over takes no point: nothing changes, the rejected points included.
+    /// file to open is there already, the recording stops and the point counts nowhere. A file
+    /// whose first write fails does not stay. A recording that is over takes no point: nothing
+    /// changes, the rejected points included.
     public func add(_ converted: Result<TrackPoint, TrackRejection>) {
         guard !stopped, !failed else { return }
         guard case .success(let point) = converted, filter.take(point) == nil else {
             summary.reject()
             return
         }
+        let line = Data((TrackFiles.line(of: point) + "\n").utf8)
         do {
             // The first point of each 600 opens a file, and lets go of the one before, closed.
-            if summary.points % 600 == 0 { file = try created(number: summary.points / 600 + 1) }
             // No buffer: the line is with the system when the call returns.
-            try file?.write(contentsOf: Data((TrackFiles.line(of: point) + "\n").utf8))
+            if summary.points % 600 == 0 {
+                file = try created(number: summary.points / 600 + 1, first: line)
+            } else {
+                try file?.write(contentsOf: line)
+            }
             summary.keep(point)
         } catch {
             failed = true
@@ -80,11 +88,22 @@ public final class TrackRecorder {
     }
 
     /// The file `number` of the recording, new and open for writing, with the folder when it is
-    /// missing. It throws when the file is there already: nothing is written over it.
-    private func created(number: Int) throws -> FileHandle {
+    /// missing and `line` as its first line. It throws when the file is there already: nothing
+    /// is written over it, and it stays. When the new file does not open or its first write
+    /// fails, it is removed, whatever bytes it has: left there without a point, it would hide
+    /// the last recording and hold its second. The write failed, whether the file is removed or
+    /// not. No other file is ever removed.
+    private func created(number: Int, first line: Data) throws -> FileHandle {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let file = directory.appendingPathComponent(TrackFiles.name(stamp: stamp, number: number))
-        try Data().write(to: file, options: .withoutOverwriting)
-        return try FileHandle(forWritingTo: file)
+        let url = directory.appendingPathComponent(TrackFiles.name(stamp: stamp, number: number))
+        try Data().write(to: url, options: .withoutOverwriting)
+        do {
+            let file = try open(url)
+            try file.write(contentsOf: line)
+            return file
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
     }
 }
