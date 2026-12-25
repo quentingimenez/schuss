@@ -1,5 +1,6 @@
 package io.github.quentingimenez.schuss.core
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 /** « Du système au point », the column of Android (docs/specs/enregistrement.md). */
@@ -8,6 +9,11 @@ class TrackPointTest {
     fun aFixWithEveryValueGivesAPointWithThemAll() {
         val actual = pointFromLocation(START, 45.2, 6.7, true, 1850.5, true, 12.5f)
         assertSamePoint(TrackPoint(START, 45.2, 6.7, 1850.5, 12.5), actual)
+    }
+
+    @Test
+    fun thePointHoldsTheAltitudeOfTheFixWhateverAnotherPointWouldGive() {
+        assertEquals(1850.5, pointFromLocation(0, 45.2, 6.7, true, 1850.5, true, 12.5f).altitude)
     }
 
     @Test

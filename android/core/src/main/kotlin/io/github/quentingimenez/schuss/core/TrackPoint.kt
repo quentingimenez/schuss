@@ -28,4 +28,8 @@ fun pointFromLocation(
     altitude: Double,
     hasAccuracy: Boolean,
     accuracy: Float,
-): TrackPoint = TrackPoint(-1, Double.NaN, Double.NaN, Double.NaN, Double.NaN) // Skeleton.
+): TrackPoint {
+    val height = altitude.takeIf { hasAltitude && it.isFinite() }
+    val radius = accuracy.takeIf { hasAccuracy && it.isFinite() }?.toDouble()
+    return TrackPoint(time, latitude, longitude, height, radius)
+}

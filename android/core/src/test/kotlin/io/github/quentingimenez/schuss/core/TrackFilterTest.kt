@@ -100,6 +100,12 @@ class TrackFilterTest {
     }
 
     @Test
+    fun rule6KeepsAPointAtExactly60MetresPerSecond() {
+        assertTrue(60.0.isWithinSpeed(1_000), "60 m in 1 s")
+        assertEquals(false, 60.0.nextUp().isWithinSpeed(1_000), "the double just over 60 m in 1 s")
+    }
+
+    @Test
     fun theFirstRuleAPointBreaksGivesItsRejection() {
         // Each point breaks its rule and every rule after it: 46° is 111 km from the kept point.
         val kept = point(time = START + 10_000)
