@@ -3,8 +3,11 @@
 # of a cloud session, it installs the tools that `cargo xtask verify --mutants` runs, at the
 # versions of .devcontainer/Dockerfile and with its checksums (checked by xtask/tests/ci_pins.rs).
 #
-# Run it as root. Safe to run again: a step whose pins have not changed is skipped.
-# Exits 0 when every step ends well, and 1 with the name of the step that failed otherwise.
+#   setup.sh          installs, as root. Safe to run again: a step whose pins have not changed is
+#                     skipped. Ends with the check below.
+#   setup.sh --check  installs nothing: says whether each tool answers with its version.
+#
+# Exits 0 when everything is in place, and 1 with the name of what failed otherwise.
 set -euo pipefail
 
 # The pins. Those of the Dockerfile keep its names. Swift is its release, built for Ubuntu 24.04:
@@ -54,7 +57,7 @@ SWIFT_SHA256=d43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6
 # What Rust, Swift (the list of the swift.org image for Ubuntu 24.04), the scripts of the
 # repository (jq) and this script need of the system. Playwright installs the libraries of its
 # browser itself.
-APT_PACKAGES=(ca-certificates curl git jq unzip xz-utils gcc g++ make pkg-config binutils
+APT_PACKAGES=(ca-certificates curl git jq unzip xz-utils python3 gcc g++ make pkg-config binutils
     libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev libpython3-dev libsqlite3-0
     libstdc++-13-dev libxml2-dev libncurses-dev libz3-dev tzdata zlib1g-dev)
 LOGS=/var/log/schuss-cloud-setup
@@ -160,7 +163,7 @@ install_android() {
     unzip -q "$archive" -d "$ANDROID_HOME/cmdline-tools"
     mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
     rm "$archive"
-    "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}" \
+    schuss-jvm "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}" \
         < <(yes) > /dev/null
     chmod -R a+rX "$JAVA_HOME" "$ANDROID_HOME"
 }
@@ -207,6 +210,154 @@ install_tools() {
         "$CARGO_NDK_SHA256" cargo-ndk cargo-ndk-env cargo-ndk-runner cargo-ndk-test
 }
 
+# schuss-jvm COMMAND...: a JVM does not read https_proxy, and cannot give the proxy of a cloud
+# session the credentials it wants. Gradle and the sdkmanager reach the network through this.
+install_jvm_relay() {
+    cat > /usr/local/bin/schuss-jvm << 'PYTHON'
+#!/usr/bin/env python3
+"""Runs a command whose JVMs reach the network through the proxy of the session.
+
+Starts a relay on 127.0.0.1 that adds the credentials of https_proxy to each request, points the
+JVMs at it with JAVA_TOOL_OPTIONS, runs the command and exits with its code. A Gradle daemon would
+outlive the relay: Gradle runs without one. Without a proxy in the environment, it only runs the
+command. The credentials stay in memory.
+"""
+import base64
+import os
+import socket
+import subprocess
+import sys
+import threading
+from urllib.parse import unquote, urlsplit
+
+
+def pump(source, target):
+    try:
+        while data := source.recv(65536):
+            target.sendall(data)
+    except OSError:
+        pass
+    for end in (source, target):
+        try:
+            end.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
+def relay(client, proxy, credentials):
+    try:
+        head = b""
+        while b"\r\n\r\n" not in head:
+            data = client.recv(65536)
+            if not data:
+                return
+            head += data
+        top, _, body = head.partition(b"\r\n\r\n")
+        request, *headers = top.split(b"\r\n")
+        tunnel = request.startswith(b"CONNECT ")
+        dropped = (b"proxy-authorization:",) if tunnel else (b"proxy-", b"connection:")
+        headers = [header for header in headers if not header.lower().startswith(dropped)]
+        if credentials:
+            headers.append(b"Proxy-Authorization: Basic " + credentials)
+        if not tunnel:
+            headers.append(b"Connection: close")
+        upstream = socket.create_connection(proxy)
+        upstream.sendall(b"\r\n".join([request, *headers]) + b"\r\n\r\n" + body)
+        threading.Thread(target=pump, args=(upstream, client), daemon=True).start()
+        pump(client, upstream)
+    except OSError:
+        client.close()
+
+
+def main():
+    command = sys.argv[1:]
+    if not command:
+        sys.exit("usage: schuss-jvm COMMAND [ARGUMENT]...")
+    names = ("https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY")
+    url = next((os.environ[name] for name in names if os.environ.get(name)), None)
+    if not url:
+        os.execvp(command[0], command)
+    proxy = urlsplit(url)
+    if proxy.scheme != "http" or not proxy.hostname:
+        sys.exit("schuss-jvm: the proxy of the environment is not an http:// address")
+    credentials = None
+    if proxy.username:
+        pair = unquote(proxy.username) + ":" + unquote(proxy.password or "")
+        credentials = base64.b64encode(pair.encode())
+    server = socket.create_server(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+
+    def serve():
+        while True:
+            client, _ = server.accept()
+            arguments = (client, (proxy.hostname, proxy.port or 80), credentials)
+            threading.Thread(target=relay, args=arguments, daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    if os.path.basename(command[0]) == "sdkmanager":
+        # It takes the host and the port of https_proxy, without the credentials, unless told.
+        command[1:1] = ["--proxy=http", "--proxy_host=127.0.0.1", f"--proxy_port={port}"]
+    options = (
+        f"-Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort={port} -Dhttps.proxyHost=127.0.0.1"
+        f" -Dhttps.proxyPort={port} -Dhttp.nonProxyHosts=localhost|127.*|[::1]"
+    )
+    env = dict(os.environ)
+    env["JAVA_TOOL_OPTIONS"] = (env.get("JAVA_TOOL_OPTIONS", "") + " " + options).strip()
+    env["GRADLE_OPTS"] = (env.get("GRADLE_OPTS", "") + " -Dorg.gradle.daemon=false").strip()
+    code = subprocess.call(command, env=env)
+    sys.exit(code if code >= 0 else 128 - code)
+
+
+main()
+PYTHON
+    chmod 755 /usr/local/bin/schuss-jvm
+}
+
+# check: says whether each tool answers with its version. Fails when one does not.
+check() {
+    local failed=0 word answer
+    expect() { # expect VERSION COMMAND...: the answer of the command has the version.
+        answer=$("${@:2}" 2>&1) || true
+        if [[ "$answer" == *"$1"* ]]; then
+            echo "ok    ${*:2}: $1"
+        else
+            echo "FAIL  ${*:2}: expected $1, got: ${answer%%$'\n'*}"
+            failed=1
+        fi
+    }
+    expect "$RUSTUP_VERSION" rustup --version
+    expect "$RUST_VERSION" rustc --version
+    expect "$RUST_VERSION" cargo --version
+    expect "$RUST_NIGHTLY" rustup toolchain list
+    for word in rustfmt clippy; do
+        expect "$word" rustup component list --installed --toolchain "$RUST_VERSION"
+    done
+    for word in $RUST_TARGETS; do
+        expect "$word" rustup target list --installed --toolchain "$RUST_VERSION"
+    done
+    expect "$CARGO_NEXTEST_VERSION" cargo nextest --version
+    expect "$CARGO_DENY_VERSION" cargo deny --version
+    expect "$CARGO_AUDIT_VERSION" cargo audit --version
+    expect "$CARGO_MUTANTS_VERSION" cargo mutants --version
+    expect "$CARGO_FUZZ_VERSION" cargo fuzz --version
+    expect "$CARGO_NDK_VERSION" cargo ndk --version
+    expect "$WASM_BINDGEN_CLI_VERSION" wasm-bindgen --version
+    expect "v$NODE_VERSION" node --version
+    expect chromium_headless_shell ls "$PLAYWRIGHT_BROWSERS_PATH"
+    expect "$JDK_VERSION" java -version
+    for word in $ANDROID_PACKAGES; do
+        expect "${word#*;}" ls -d "$ANDROID_HOME/${word//;//}"
+    done
+    expect "$OSV_SCANNER_VERSION" osv-scanner --version
+    expect "$ACTIONLINT_VERSION" actionlint -version
+    expect "$SHELLCHECK_VERSION" shellcheck --version
+    expect "$SWIFT_VERSION" swift --version
+    expect schuss-jvm command -v schuss-jvm
+    expect "git version" git --version
+    expect jq- jq --version
+    return "$failed"
+}
+
 # start NAME KEY: runs install_NAME in the background, unless it ended well with the same pins.
 # A step that starts loses its stamp: one that fails half-way is never taken for installed.
 start() {
@@ -225,6 +376,10 @@ start() {
 }
 
 [[ "$(uname -sm)" == "Linux x86_64" ]] || die "this installs the tools of Linux x86_64 only"
+if [[ "${1:-}" == --check ]]; then
+    check || die "this machine lacks what the lines marked FAIL name"
+    exit
+fi
 [[ $EUID -eq 0 ]] || die "run it as root"
 [[ ":$PATH:" == *:/usr/local/bin:* ]] || die "/usr/local/bin is not on the PATH"
 export DEBIAN_FRONTEND=noninteractive RUSTUP_HOME CARGO_HOME JAVA_HOME ANDROID_HOME PLAYWRIGHT_BROWSERS_PATH
@@ -243,6 +398,7 @@ if ((${#missing[@]})); then
     apt-get install -y --no-install-recommends "${missing[@]}" >> "$LOGS/apt.log" 2>&1 \
         || die "apt-get install failed, see $LOGS/apt.log"
 fi
+install_jvm_relay
 
 declare -A pids=()
 start rust "$RUSTUP_SHA256 $RUST_VERSION $RUST_NIGHTLY $RUST_TARGETS"
@@ -261,4 +417,8 @@ for step in "${!pids[@]}"; do
     fi
 done
 ((${#failed[@]} == 0)) || die "these steps failed: ${failed[*]}"
+if ! check; then
+    rm -f "${STAMPS:?}"/*
+    die "a tool does not answer with its version (the lines marked FAIL): run again to install anew"
+fi
 echo "setup: done in ${SECONDS}s"
