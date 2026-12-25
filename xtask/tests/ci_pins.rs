@@ -35,6 +35,7 @@ const CATALOG: &str = include_str!("../../android/gradle/libs.versions.toml");
 const WRAPPER: &str = include_str!("../../android/gradle/wrapper/gradle-wrapper.properties");
 const APP_BUILD: &str = include_str!("../../android/app/build.gradle.kts");
 const CLOUD_SETUP: &str = include_str!("../../scripts/cloud/setup.sh");
+const CLOUD_DOC: &str = include_str!("../../docs/cloud.md");
 
 /// The text of the nightly workflow.
 fn nightly_yml() -> String {
@@ -1505,6 +1506,42 @@ fn the_cloud_setup_script_installs_the_tools_of_the_workspace_image() {
     );
     for (name, checksum) in checksums {
         assert!(sha256(checksum), "{name}: {checksum}");
+    }
+}
+
+/// The session finds the tools where the script puts them: docs/cloud.md gives the environment the
+/// variables of the image. It names every host the script downloads from: the default list of a
+/// cloud environment allows some, and the user allows the others, from that document.
+#[test]
+fn the_cloud_document_gives_the_variables_and_the_hosts_of_the_setup_script() {
+    for name in [
+        "JAVA_HOME",
+        "ANDROID_HOME",
+        "ANDROID_NDK_HOME",
+        "ANDROID_NDK_ROOT",
+        "PLAYWRIGHT_BROWSERS_PATH",
+    ] {
+        assert_eq!(
+            value(CLOUD_DOC, &format!("{name}=")),
+            image_env(name),
+            "{name}"
+        );
+    }
+    for name in ["RUSTUP_HOME", "CARGO_HOME"] {
+        let line = format!("{name}=");
+        assert_eq!(value(CLOUD_DOC, &line), value(CLOUD_SETUP, &line), "{name}");
+    }
+    let hosts: std::collections::BTreeSet<&str> = CLOUD_SETUP
+        .split("https://")
+        .skip(1)
+        .filter_map(|rest| rest.split('/').next())
+        .collect();
+    assert!(hosts.len() >= 5, "{hosts:?}");
+    for host in hosts {
+        assert!(
+            CLOUD_DOC.contains(&format!("`{host}`")),
+            "docs/cloud.md does not name {host}, a host of scripts/cloud/setup.sh"
+        );
     }
 }
 
