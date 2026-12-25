@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterOutputStream
@@ -100,6 +101,33 @@ class RecordingTest {
         recording.stop()
         assertEquals("not of this recording\n", text(first), "the file that was there")
         assertEquals(listOf(first), names())
+    }
+
+    @Test
+    fun eachLineIsFlushedAndEachFileIsClosedWhenTheNextOneOpensOrAtTheStop() {
+        val closed = ArrayList<String>()
+        val recording =
+            startRecording(START, directory) { file ->
+                object : BufferedOutputStream(FileOutputStream(file)) {
+                    override fun close() = super.close().also { closed += file.name }
+                }
+            }!!
+        recording.offer(point())
+        assertEquals(lines(listOf(point())), text(first), "the first line, before the next point")
+        walk(601).drop(1).forEach(recording::offer)
+        assertEquals(listOf(first), closed, "the files closed once the second one is open")
+        recording.stop()
+        assertEquals(listOf(first, second), closed, "the files closed after the stop")
+    }
+
+    @Test
+    fun aDirectoryThatCannotBeMadeIsAWriteThatFails() {
+        val taken = File(directory, "tracks").apply { writeText("a file\n") }
+        val recording = startRecording(START, taken)!!
+        recording.offer(point())
+        assertTrue(recording.failed, "once the directory could not be made")
+        assertSummary(none, 0, recording.summary)
+        assertEquals("a file\n", taken.readText(), "the file that has the name of the directory")
     }
 
     @Test

@@ -15,7 +15,8 @@ class TrackSummary(
 
 /** The times of the points of a recording, one after the other, for its summary. */
 internal class SummaryTally {
-    private var points = 0
+    var points = 0
+        private set
     private var first = 0L
     private var last = 0L
     private var gap = 0L
