@@ -12,7 +12,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val version = coreVersion()
-        setContent { MapScreen(version = version, read = ::asset) }
+        setContent { MapScreen(version = version) { FirstFrames.style ?: asset(it) } }
     }
 
     /** The text of [file], one of the assets of the app. */

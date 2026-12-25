@@ -4,21 +4,20 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.fail
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.maplibre.android.maps.MapView
 import java.util.concurrent.CopyOnWriteArrayList
 
 private const val STARTS = 30
+private const val VARIANT = 20
 private const val WAIT = 3_000L
-private const val TIMEOUT = 10_000L
 
 /** One start of the app: when its map was uncovered, if ever, and what was seen. */
 private class Start(
@@ -53,7 +52,7 @@ private fun log(): List<String> =
             .inputStream
             .bufferedReader()
             .readLines()
-            .filter { "Mbgl" in it || "MapLibre" in it || "RenderThread" in it || "EGL" in it }
+            .filter { " E " in it || " W " in it || " F " in it || "Mbgl" in it }
             .takeLast(40)
     } catch (e: java.io.IOException) {
         listOf("log not read: $e")
@@ -137,16 +136,32 @@ private fun report(
     text.append("${starts.size} starts left the map covered for $WAIT ms: ")
     text.append("${covered.map { it.index }}.\n")
     for (start in starts) {
-        val frames = start.events.filter { "frame: did finish" in it }
+        // Before the test asks for a frame: what the app did alone.
+        val alone = start.events.takeWhile { "test: asks for one frame" !in it }
+        val frames = alone.filter { "frame: did finish" in it }
         val counted = frames.count { "style loaded true" in it }
-        val idle = start.events.filter { "did become idle" in it }.map { it.substringBefore(' ') }
-        val draws = start.events.count { "gl: onDrawFrame" in it }
+        val draws = alone.count { "gl: onDrawFrame" in it }
+        val errors = alone.filter { "log: E" in it }.map { it.substringBefore(" @") }
+        // A frame that started and did not finish before the next one started, or at all.
+        var unfinished = 0
+        var open = false
+        for (event in alone) {
+            if ("frame: will start" in event) {
+                unfinished += if (open) 1 else 0
+                open = true
+            } else if ("frame: did finish" in event) {
+                open = false
+            }
+        }
+        unfinished += if (open) 1 else 0
+        val retried = alone.count { "retry: asks" in it }
         text.append("start ${start.index}: uncovered at ${start.uncovered}; ${frames.size} ")
-        text.append("frames, $counted with the style loaded; $draws draws; idle at $idle. ")
+        text.append("frames finished, $counted with the style loaded, $unfinished not ")
+        text.append("finished; $draws draws; $retried retries; errors $errors. ")
         text.append("${start.asked}\n")
     }
     // The runner cuts a message at 64 KiB: two timelines of each kind, and their first events.
-    val shown = starts.filter { it.asked.isEmpty() }.take(2) + covered.take(2)
+    val shown = starts.filter { it.asked.isEmpty() }.take(1) + covered.take(2)
     for (start in shown) {
         text.append("\nSTART ${start.index}, uncovered at ${start.uncovered}. ")
         text.append("At rest: ${start.atRest}\n")
@@ -158,49 +173,71 @@ private fun report(
 
 /** The app as a phone starts it: no rule of Compose drives its frames. */
 @RunWith(AndroidJUnit4::class)
-class FirstFramesInTheAppDiagnostic {
+class FirstFramesDiagnostic {
     private val onMain: (() -> Unit) -> Unit = { block ->
         InstrumentationRegistry.getInstrumentation().runOnMainSync { block() }
     }
 
-    @Test
-    fun startsOfTheAppWithoutTrace() {
-        fail(report("in the app, no trace", (1..STARTS).map { start(it, false, onMain) {} }))
-    }
-
-    @Test
-    fun startsOfTheAppWithTrace() {
-        fail(report("in the app, traced", (1..STARTS).map { start(it, true, onMain) {} }))
-    }
-}
-
-/** The app as MapLibreTest sees it: under the rule of Compose, waiting as that test waits. */
-@RunWith(AndroidJUnit4::class)
-class FirstFramesUnderTheRuleDiagnostic {
-    @get:Rule
-    val compose = createEmptyComposeRule()
-
-    private val loaded = {
-        val loading =
-            InstrumentationRegistry
-                .getInstrumentation()
-                .targetContext
-                .getString(R.string.map_loading)
-        compose.waitUntil("the map has loaded", TIMEOUT) {
-            compose.onAllNodesWithText(loading).fetchSemanticsNodes().isEmpty()
+    /** The style of Givre light, with the layers that [keep] keeps. */
+    private fun style(keep: (String) -> Boolean): String {
+        val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+        val style = JSONObject(assets.open("givre-light.json").use { it.reader().readText() })
+        val layers = style.getJSONArray("layers")
+        val kept = JSONArray()
+        for (index in 0 until layers.length()) {
+            val layer = layers.getJSONObject(index)
+            if (keep(layer.getString("type"))) {
+                kept.put(layer)
+            }
         }
-        FirstFrames.mark("test: sees that the map has loaded")
+        return style.put("layers", kept).toString()
+    }
+
+    /** [count] traced starts of the app with [style] in place of its asset. */
+    private fun starts(
+        name: String,
+        count: Int,
+        style: String?,
+        retries: Boolean = false,
+    ): String {
+        FirstFrames.style = style
+        FirstFrames.retries = retries
+        try {
+            return report(name, (1..count).map { start(it, true, onMain) {} })
+        } finally {
+            FirstFrames.style = null
+            FirstFrames.retries = false
+        }
     }
 
     @Test
-    fun startsUnderTheRuleWithoutTrace() {
-        val starts = (1..STARTS).map { start(it, false, compose::runOnUiThread, loaded) }
-        fail(report("under the rule of Compose, no trace", starts))
+    fun startsOfTheAppWithItsStyle() {
+        fail(starts("the app, its style", STARTS, null))
     }
 
     @Test
-    fun startsUnderTheRuleWithTrace() {
-        val starts = (1..STARTS).map { start(it, true, compose::runOnUiThread, loaded) }
-        fail(report("under the rule of Compose, traced", starts))
+    fun startsOfTheAppWithAStyleWithoutLayers() {
+        fail(starts("the app, no layer", VARIANT, style { false }))
+    }
+
+    @Test
+    fun startsOfTheAppWithItsBackgroundsAlone() {
+        fail(starts("the app, backgrounds alone", VARIANT, style { it == "background" }))
+    }
+
+    @Test
+    fun startsOfTheAppWithoutItsSymbols() {
+        fail(starts("the app, no symbol", VARIANT, style { it != "symbol" }))
+    }
+
+    @Test
+    fun startsOfTheAppWithItsBackgroundsAndSymbols() {
+        val kept = style { it == "background" || it == "symbol" }
+        fail(starts("the app, backgrounds and symbols", VARIANT, kept))
+    }
+
+    @Test
+    fun startsOfTheAppThatAsksForFramesUntilUncovered() {
+        fail(starts("the app, asking again until uncovered", STARTS, null, retries = true))
     }
 }

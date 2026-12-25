@@ -4,6 +4,8 @@ import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
+import org.maplibre.android.log.Logger
+import org.maplibre.android.log.LoggerDefinition
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.renderer.MapRenderer
@@ -29,13 +31,111 @@ object FirstFrames {
     @Volatile
     var map: MapLibreMap? = null
 
+    /** The style that the app loads in place of its asset, when a test gives one. */
+    @Volatile
+    var style: String? = null
+
+    /** Whether the app asks for a frame again and again until its view is uncovered. */
+    @Volatile
+    var retries = false
+
     val events = CopyOnWriteArrayList<String>()
+
+    /** What MapLibre logs from "info" up, marked in place of the log of the system. */
+    private val logger =
+        object : LoggerDefinition {
+            override fun v(
+                tag: String?,
+                msg: String?,
+            ) = Unit
+
+            override fun v(
+                tag: String?,
+                msg: String?,
+                tr: Throwable?,
+            ) = Unit
+
+            override fun d(
+                tag: String?,
+                msg: String?,
+            ) = Unit
+
+            override fun d(
+                tag: String?,
+                msg: String?,
+                tr: Throwable?,
+            ) = Unit
+
+            override fun i(
+                tag: String?,
+                msg: String?,
+            ) {
+                mark("log: I $tag: $msg")
+            }
+
+            override fun i(
+                tag: String?,
+                msg: String?,
+                tr: Throwable?,
+            ) {
+                mark("log: I $tag: $msg, $tr")
+            }
+
+            override fun w(
+                tag: String?,
+                msg: String?,
+            ) {
+                mark("log: W $tag: $msg")
+            }
+
+            override fun w(
+                tag: String?,
+                msg: String?,
+                tr: Throwable?,
+            ) {
+                mark("log: W $tag: $msg, $tr")
+            }
+
+            override fun e(
+                tag: String?,
+                msg: String?,
+            ) {
+                mark("log: E $tag: $msg")
+            }
+
+            override fun e(
+                tag: String?,
+                msg: String?,
+                tr: Throwable?,
+            ) {
+                mark("log: E $tag: $msg, $tr")
+            }
+        }
 
     fun start(traced: Boolean) {
         events.clear()
         map = null
         origin = SystemClock.uptimeMillis()
         on = traced
+        Logger.setLoggerDefinition(logger)
+    }
+
+    /**
+     * A candidate, measured here only: asks [map] for a frame every 50 ms until MapLibre has
+     * uncovered [view], [left] times at most.
+     */
+    fun retry(
+        view: MapView,
+        map: MapLibreMap,
+        left: Int = 40,
+    ) {
+        if (view.foreground == null || left == 0 || !view.isAttachedToWindow) {
+            mark("retry: stops, covered ${view.foreground != null}, $left left")
+            return
+        }
+        mark("retry: asks for a frame")
+        map.triggerRepaint()
+        view.postDelayed({ retry(view, map, left - 1) }, 50)
     }
 
     fun now(): Long = SystemClock.uptimeMillis() - origin

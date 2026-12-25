@@ -77,6 +77,9 @@ fun StyledMap(
                 }
                 map.setStyle(Style.Builder().fromJson(style)) {
                     FirstFrames.mark("map: tells the app its style has loaded")
+                    if (FirstFrames.retries) {
+                        FirstFrames.retry(view, map)
+                    }
                     said(MapEvent.LOADED)
                 }
                 FirstFrames.mark("map: setStyle returned")
