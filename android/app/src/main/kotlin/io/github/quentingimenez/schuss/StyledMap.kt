@@ -86,7 +86,8 @@ fun StyledMap(
         val observer =
             LifecycleEventObserver { _, event ->
                 when (event) {
-                    Lifecycle.Event.ON_START -> view.onStart()
+                    Lifecycle.Event.ON_START ->
+                        if (Sabotage.which != "map not started again") view.onStart()
                     Lifecycle.Event.ON_RESUME -> view.onResume()
                     Lifecycle.Event.ON_PAUSE -> view.onPause()
                     Lifecycle.Event.ON_STOP -> view.onStop()
@@ -147,6 +148,7 @@ private class Memory(
     override fun onLowMemory() = view.onLowMemory()
 
     override fun onTrimMemory(level: Int) {
-        if (freesMapMemory(level)) view.onLowMemory()
+        if (Sabotage.which == "trim hides the map") view.visibility = android.view.View.GONE
+        if (freesMapMemory(level) && Sabotage.which != "trim kept") view.onLowMemory()
     }
 }
