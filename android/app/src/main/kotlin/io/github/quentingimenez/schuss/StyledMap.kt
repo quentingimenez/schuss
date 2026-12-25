@@ -1,5 +1,6 @@
 package io.github.quentingimenez.schuss
 
+import android.view.View
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -14,7 +15,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.quentingimenez.schuss.core.Appearance
+import io.github.quentingimenez.schuss.core.FramesEvent
 import io.github.quentingimenez.schuss.core.MapEvent
+import io.github.quentingimenez.schuss.core.MapFrames
 import io.github.quentingimenez.schuss.core.styleFile
 import org.maplibre.android.MapLibre
 import org.maplibre.android.maps.MapView
@@ -36,11 +39,15 @@ fun StyledMap(
             MapLibre.getInstance(context)
             MapView(context).apply { addOnDidFailLoadingMapListener { said(MapEvent.FAILED) } }
         }
+    val frames = remember(view) { Frames(view).also(view::addOnAttachStateChangeListener) }
     val file = styleFile(appearance)
     LaunchedEffect(view, file) {
         val style = context.assets.open(file).use { it.reader().readText() }
         view.getMapAsync { map ->
-            map.setStyle(Style.Builder().fromJson(style)) { said(MapEvent.LOADED) }
+            map.setStyle(Style.Builder().fromJson(style)) {
+                said(MapEvent.LOADED)
+                frames.tell(FramesEvent.STYLE_LOADED)
+            }
         }
     }
     // The view of MapLibre follows the activity, and stops with it or when the shell drops it.
@@ -55,18 +62,41 @@ fun StyledMap(
                     Lifecycle.Event.ON_STOP -> view.onStop()
                     else -> Unit
                 }
+                if (event == Lifecycle.Event.ON_START) frames.tell(FramesEvent.STARTED)
+                if (event == Lifecycle.Event.ON_STOP) frames.tell(FramesEvent.STOPPED)
             }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                view.onPause()
-            }
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                view.onStop()
-            }
+            view.removeCallbacks(frames)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) view.onStop()
             view.onDestroy()
         }
     }
     AndroidView(factory = { view }, modifier = Modifier.fillMaxSize())
+}
+
+/**
+ * Tells core what [view] tells of itself, with the foreground that MapLibre covers it with until
+ * it has drawn, and does what core answers: it asks the map for a frame, then comes back.
+ */
+private class Frames(
+    private val view: MapView,
+) : Runnable,
+    View.OnAttachStateChangeListener {
+    private var frames = MapFrames.initial()
+
+    fun tell(event: FramesEvent) {
+        frames = frames.after(event, covered = view.foreground != null)
+        val wait = frames.wakeInMs ?: return
+        view.getMapAsync { it.triggerRepaint() }
+        view.postDelayed(this, wait)
+    }
+
+    override fun run() = tell(FramesEvent.WOKEN)
+
+    override fun onViewAttachedToWindow(attached: View) = tell(FramesEvent.ATTACHED)
+
+    override fun onViewDetachedFromWindow(detached: View) = tell(FramesEvent.DETACHED)
 }
