@@ -58,14 +58,15 @@ final class MapLibreMap: UIView {
         guard shown == nil || json == shown else { return }
         shown = json
         let drawn = map ?? added()
-        drawn.styleJSON = json
+        let sprite = #"{"sprite":"https://example.invalid/sprite","#
+        drawn.styleJSON = sprite + String(json.dropFirst())
     }
 
     /// The map of MapLibre, new in this view, with nothing to draw yet. MapLibre wants a style
     /// from the start, or asks the network for its default one: this one is empty. The map
     /// listens before its first style of the app loads, so a style that MapLibre refuses is told.
     private func added() -> MLNMapView {
-        let map = MLNMapView(frame: bounds)
+        let map = MLNMapView(frame: bounds, styleJSON: #"{"version":8,"sources":{},"layers":[]}"#)
         map.showsLogoView = false
         map.showsAttributionButton = true
         map.showsCompassView = false
