@@ -18,7 +18,7 @@ public enum MapStyle {
             else { return nil }
             // A call, not a subscript: Muter can remove it, and has no other mutant in this file.
             object.updateValue(glyphs, forKey: "glyphs")
-            return try JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
+            return try JSONSerialization.data(withJSONObject: object)
         } catch {
             return nil
         }
