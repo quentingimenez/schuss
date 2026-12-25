@@ -1,0 +1,162 @@
+package io.github.quentingimenez.schuss
+
+import android.os.SystemClock
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.renderer.MapRenderer
+import org.maplibre.android.maps.renderer.surfaceview.MapLibreSurfaceView
+import org.maplibre.android.maps.renderer.surfaceview.SurfaceViewMapRenderer
+import java.lang.reflect.Field
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * A diagnostic of the first frames of the map (#32), never merged: what the view of MapLibre
+ * does from its creation, when, in ms since [start], and on which thread. Off, it records
+ * nothing and the view gets no listener.
+ */
+object FirstFrames {
+    @Volatile
+    var on = false
+        private set
+
+    @Volatile
+    private var origin = 0L
+
+    /** The map of the view, once it is ready: a frame says whether its style has loaded. */
+    @Volatile
+    var map: MapLibreMap? = null
+
+    val events = CopyOnWriteArrayList<String>()
+
+    fun start(traced: Boolean) {
+        events.clear()
+        map = null
+        origin = SystemClock.uptimeMillis()
+        on = traced
+    }
+
+    fun now(): Long = SystemClock.uptimeMillis() - origin
+
+    fun mark(what: String) {
+        if (on) {
+            events += "${now()} $what @${Thread.currentThread().name}"
+        }
+    }
+
+    private fun declared(
+        type: Class<*>,
+        name: String,
+    ): Field = type.getDeclaredField(name).apply { isAccessible = true }
+
+    private fun renderer(view: MapView): MapRenderer {
+        val field = declared(MapView::class.java, "mapRenderer")
+        return field.get(view) as MapRenderer
+    }
+
+    /** The state of the thread that draws [view], read in its fields. */
+    fun renderThread(view: MapView): String =
+        try {
+            val surfaceView = declared(SurfaceViewMapRenderer::class.java, "surfaceView")
+            val renderThread = declared(MapLibreSurfaceView::class.java, "renderThread")
+            val thread = renderThread.get(surfaceView.get(renderer(view))) as Thread
+            val type = Class.forName(MapLibreSurfaceView::class.java.name + "\$RenderThread")
+            val names =
+                listOf(
+                    "requestRender",
+                    "paused",
+                    "requestPaused",
+                    "hasSurface",
+                    "waitingForSurface",
+                    "width",
+                    "height",
+                    "renderComplete",
+                    "sizeChanged",
+                    "exited",
+                )
+            val fields = names.joinToString { "$it=${declared(type, it).get(thread)}" }
+            "render thread ${thread.name}, ${thread.state}: $fields"
+        } catch (e: ReflectiveOperationException) {
+            "render thread not read: $e"
+        }
+
+    /** Tells each call of onDrawFrame on the thread that draws [view], the first one included. */
+    fun listenToDraws(view: MapView) {
+        if (!on) {
+            return
+        }
+        try {
+            val renderer = renderer(view)
+            declared(MapRenderer::class.java, "timeElapsed").setLong(renderer, 1L)
+            renderer.setOnFpsChangedListener { mark("gl: onDrawFrame returned") }
+        } catch (e: ReflectiveOperationException) {
+            mark("gl: no hook, $e")
+        }
+    }
+
+    /** Adds to [view] a listener for each thing it can tell. */
+    fun listen(view: MapView) {
+        if (!on) {
+            return
+        }
+        mark("view: created, ${renderThread(view)}")
+        view.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = mark("view: attached to its window")
+
+                override fun onViewDetachedFromWindow(v: View) = mark("view: detached")
+            },
+        )
+        view.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) {
+                mark("view: laid out, ${r - l} x ${b - t}")
+            }
+        }
+        for (index in 0 until view.childCount) {
+            (view.getChildAt(index) as? SurfaceView)?.holder?.addCallback(
+                object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) = mark("surface: created")
+
+                    override fun surfaceChanged(
+                        holder: SurfaceHolder,
+                        format: Int,
+                        width: Int,
+                        height: Int,
+                    ) = mark("surface: changed, $width x $height")
+
+                    override fun surfaceDestroyed(holder: SurfaceHolder) = mark("surface: gone")
+                },
+            )
+        }
+        listenToDraws(view)
+        view.addOnWillStartLoadingMapListener { mark("map: will start loading") }
+        view.addOnDidFinishLoadingStyleListener { mark("map: did finish loading its style") }
+        view.addOnDidFinishLoadingMapListener { mark("map: did finish loading") }
+        view.addOnDidFailLoadingMapListener { mark("map: did fail loading, $it") }
+        view.addOnWillStartRenderingFrameListener { mark("frame: will start") }
+        view.addOnDidFinishRenderingFrameListener(
+            MapView.OnDidFinishRenderingFrameListener { fully, _, _ ->
+                val style = map?.style?.isFullyLoaded
+                val covered = view.foreground != null
+                mark("frame: did finish, fully $fully, style loaded $style, covered $covered")
+            },
+        )
+        view.addOnWillStartRenderingMapListener { mark("map: will start rendering") }
+        view.addOnDidFinishRenderingMapListener { mark("map: did finish rendering, fully $it") }
+        view.addOnDidBecomeIdleListener { mark("map: did become idle, ${renderThread(view)}") }
+        view.addOnSourceChangedListener { mark("source: changed, $it") }
+        view.addOnSpriteRequestedListener { id, url -> mark("sprite: requested, $id $url") }
+        view.addOnSpriteLoadedListener { id, url -> mark("sprite: loaded, $id $url") }
+        view.addOnSpriteErrorListener { id, url -> mark("sprite: error, $id $url") }
+        view.addOnCameraDidChangeListener { mark("camera: did change, animated $it") }
+        view.addOnRenderErrorListener(
+            object : MapView.OnRenderErrorListener {
+                override fun onRenderError() = mark("render: error")
+
+                override fun onRenderError(message: String) = mark("render: error, $message")
+            },
+        )
+    }
+}

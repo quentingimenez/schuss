@@ -46,6 +46,7 @@ fun StyledMap(
     val reading by rememberUpdatedState(read)
     val view =
         remember {
+            FirstFrames.mark("view: about to be created")
             MapLibre.getInstance(context)
             val options =
                 MapLibreMapOptions
@@ -57,16 +58,28 @@ fun StyledMap(
             MapView(context, options).apply {
                 contentDescription = title
                 addOnDidFailLoadingMapListener { said(MapEvent.FAILED) }
+                FirstFrames.listen(this)
             }
         }
     val file = styleFile(appearance)
     LaunchedEffect(view, file) {
+        FirstFrames.mark("effect: reads the style")
         val style = styleToLoad { reading(file) }
         if (style == null) {
             said(MapEvent.FAILED)
         } else {
+            FirstFrames.mark("effect: asks for the map")
             view.getMapAsync { map ->
-                map.setStyle(Style.Builder().fromJson(style)) { said(MapEvent.LOADED) }
+                FirstFrames.map = map
+                FirstFrames.listenToDraws(view)
+                if (FirstFrames.on) {
+                    FirstFrames.mark("map: ready, ${FirstFrames.renderThread(view)}")
+                }
+                map.setStyle(Style.Builder().fromJson(style)) {
+                    FirstFrames.mark("map: tells the app its style has loaded")
+                    said(MapEvent.LOADED)
+                }
+                FirstFrames.mark("map: setStyle returned")
             }
         }
     }
@@ -75,6 +88,7 @@ fun StyledMap(
     DisposableEffect(view, lifecycle) {
         val observer =
             LifecycleEventObserver { _, event ->
+                FirstFrames.mark("lifecycle: $event")
                 when (event) {
                     Lifecycle.Event.ON_START -> view.onStart()
                     Lifecycle.Event.ON_RESUME -> view.onResume()
@@ -82,9 +96,11 @@ fun StyledMap(
                     Lifecycle.Event.ON_STOP -> view.onStop()
                     else -> Unit
                 }
+                FirstFrames.mark("lifecycle: $event given to the view")
             }
         lifecycle.addObserver(observer)
         onDispose {
+            FirstFrames.mark("shell: drops the view")
             lifecycle.removeObserver(observer)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                 view.onPause()
