@@ -5,10 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -43,13 +46,15 @@ const val MAP = "map"
  * The shell of the app, in [palette]: [map], the map on the whole screen, and over it the name of
  * the app, the status of the map and [version], the version of its Rust core, each in its text of
  * strings/fr.json. core says what [state] shows: the map with its credit while it loads and once
- * it is ready, and no map once it failed, when the status says so in its place.
+ * it is ready, and no map once it failed, when the status says so in its place. Its texts stay
+ * clear of [insets], what the bars of the system and the cutout of the display cover.
  */
 @Composable
 fun Shell(
     palette: SchussPalette,
     version: String,
     state: MapState,
+    insets: WindowInsets = WindowInsets.safeDrawing,
     map: @Composable () -> Unit,
 ) {
     Box(
@@ -66,7 +71,7 @@ fun Shell(
         Column(
             modifier =
                 Modifier
-                    .safeDrawingPadding()
+                    .windowInsetsPadding(insets)
                     .padding(SchussTokens.spaceXxl)
                     .background(palette.card, RoundedCornerShape(SchussTokens.radiusS))
                     .padding(horizontal = SchussTokens.spaceXxl, vertical = SchussTokens.spaceL),

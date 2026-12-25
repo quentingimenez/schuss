@@ -7,7 +7,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -34,9 +36,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.quentingimenez.schuss.core.LICENCE
 import io.github.quentingimenez.schuss.core.MapState
@@ -60,6 +61,12 @@ class ShellStatesTest {
 
     private val stand = "stand-in for the map"
 
+    /**
+     * Bars of the system that a test gives the shell: the emulators of the CI have none at the
+     * bottom of the screen nor on its sides, where the credit is.
+     */
+    private val bars = WindowInsets(left = 0.dp, top = 24.dp, right = 16.dp, bottom = 48.dp)
+
     /** Where the stand-in for the map was tapped. */
     private val tapsOnTheMap = mutableListOf<Offset>()
 
@@ -68,12 +75,14 @@ class ShellStatesTest {
     /**
      * Shows the shell in [state] in place of the one of the activity; returns its palette. Its
      * credit opens the licence with [links], those of the system when null. Its texts are
-     * [fontScale] times their size, the setting of a reader who asks for larger text.
+     * [fontScale] times their size, the setting of a reader who asks for larger text. It keeps
+     * clear of [insets], those of the window when null.
      */
     private fun show(
         state: MapState,
         links: UriHandler? = null,
         fontScale: Float = 1f,
+        insets: WindowInsets? = null,
     ): SchussPalette {
         val palette = givre(compose.activity)
         compose.enableAccessibilityChecks()
@@ -85,7 +94,12 @@ class ShellStatesTest {
                     LocalUriHandler provides opening,
                     LocalDensity provides density,
                 ) {
-                    Shell(palette = palette, version = "0.0.0", state = state) {
+                    Shell(
+                        palette = palette,
+                        version = "0.0.0",
+                        state = state,
+                        insets = insets ?: WindowInsets.safeDrawing,
+                    ) {
                         Box(
                             Modifier
                                 .fillMaxSize()
@@ -119,19 +133,15 @@ class ShellStatesTest {
     private fun credit(): Rect =
         compose.onNodeWithText(text(R.string.map_attribution)).fetchSemanticsNode().boundsInRoot
 
-    /** The screen without what the bars of the system and the cutout of the display cover. */
-    private fun clearOfTheSystem(): Rect {
+    /** The screen without what [bars] cover. */
+    private fun clearOfTheBars(): Rect {
         val screen = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        val window = ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
-        val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-        val bars = checkNotNull(window) { "the window has no insets" }.getInsets(types)
-        // A test that could not fail otherwise: the app draws under the bar of navigation.
-        assertTrue("the navigation bar covers the bottom of the screen", bars.bottom > 0)
+        val density = Density(compose.activity)
         return Rect(
-            screen.left + bars.left,
-            screen.top + bars.top,
-            screen.right - bars.right,
-            screen.bottom - bars.bottom,
+            screen.left + bars.getLeft(density, LayoutDirection.Ltr),
+            screen.top + bars.getTop(density),
+            screen.right - bars.getRight(density, LayoutDirection.Ltr),
+            screen.bottom - bars.getBottom(density),
         )
     }
 
@@ -171,8 +181,8 @@ class ShellStatesTest {
 
     @Test
     fun theCreditStaysClearOfTheBarsOfTheSystemInTheCornerOfTheMap() {
-        show(MapState.READY)
-        val clear = clearOfTheSystem()
+        show(MapState.READY, insets = bars)
+        val clear = clearOfTheBars()
         val credit = credit()
         assertEquals("the bottom of the credit", clear.bottom, credit.bottom, 0f)
         assertEquals("the right of the credit", clear.right, credit.right, 0f)
@@ -181,7 +191,7 @@ class ShellStatesTest {
 
     @Test
     fun withLargeTextTheCreditGoesOnMoreThanOneLineAndIsNeverCut() {
-        show(MapState.READY, fontScale = 2f)
+        show(MapState.READY, fontScale = 2f, insets = bars)
         val layouts = mutableListOf<TextLayoutResult>()
         compose
             .onNodeWithText(text(R.string.map_attribution))
@@ -195,7 +205,7 @@ class ShellStatesTest {
         assertFalse("the credit is cut", layout.hasVisualOverflow)
         assertFalse("a line of the credit is cut", layout.isLineEllipsized(layout.lineCount - 1))
         // Whole on the screen, clear of the bars of the system.
-        val clear = clearOfTheSystem()
+        val clear = clearOfTheBars()
         val credit = credit()
         assertEquals("the bottom of the credit", clear.bottom, credit.bottom, 0f)
         assertTrue("the credit $credit is in $clear", credit.left >= clear.left)
