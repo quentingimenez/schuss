@@ -111,6 +111,24 @@ class TrackFilesTest {
     }
 
     @Test
+    fun aFileWhoseNameOnlyHoldsANameOfTheAppIsIgnored() {
+        // Each would be the last recording: a character before the name, an ending after it.
+        val later = "20261224T093005Z"
+        val foreign = lines(listOf(point(time = START + 9_000)))
+        for (name in listOf("x$later-0001.track", "$later-0001.track.bak")) {
+            File(directory, name).writeText(foreign)
+        }
+        assertNull(readLastRecording(directory), "with these files alone")
+        // Such a name is not a file of a recording that has other files either.
+        val written = listOf(point(time = START))
+        file(stem, 1).writeText(lines(written))
+        for (name in listOf("x$stem-0002.track", "$stem-0002.track.bak")) {
+            File(directory, name).writeText(foreign)
+        }
+        assertSamePoints(written, readLastRecording(directory))
+    }
+
+    @Test
     fun aLineThatGivesNoPointThatPassesRules1To3IsIgnoredWhereverItIs() {
         val kept = List(3) { point(time = START + it * 1_000L) }
         val (first, second, third) = kept.map(::encodePoint)

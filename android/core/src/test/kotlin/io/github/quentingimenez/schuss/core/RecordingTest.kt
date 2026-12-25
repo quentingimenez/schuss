@@ -26,6 +26,7 @@ class RecordingTest {
     private val second = "20261224T093000Z-0002.track"
     private val none = SummaryRow(listOf(), 0, 0, 0)
     private var full = false
+    private var room = 0
 
     private fun names() = directory.list()!!.sorted()
 
@@ -44,6 +45,16 @@ class RecordingTest {
             }
         }
     }
+
+    /** A disk that makes any new file and writes [room] more bytes, then nothing more. */
+    private fun tight(file: File): OutputStream =
+        object : FilterOutputStream(FileOutputStream(file)) {
+            override fun write(byte: Int) {
+                if (room == 0) throw IOException("No space left on device")
+                room--
+                out.write(byte)
+            }
+        }
 
     @Test
     fun eachKeptPointIsOneLineThatASecondReaderSeesBeforeTheNextPoint() {
@@ -209,6 +220,117 @@ class RecordingTest {
         recording.offer(point())
         assertTrue(recording.failed, "once the file has not opened")
         assertSummary(none, 1, recording.summary)
+        assertEquals(emptyList<String>(), names())
+    }
+
+    @Test
+    fun aFirstFileWhoseFirstWriteFailsDoesNotStay() {
+        // No room at all, then room for the start of the line, without its line feed.
+        for (bytes in listOf(0, 9)) {
+            val run = File(directory, "$bytes")
+            room = bytes
+            val recording = startRecording(START, run, ::tight)!!
+            recording.offer(point(time = START - 1))
+            recording.offer(point())
+            assertTrue(recording.failed, "with room for $bytes bytes")
+            assertSummary(none, 1, recording.summary)
+            assertEquals(emptyList<String>(), run.list().orEmpty().toList(), "with $bytes bytes")
+            // Room comes back, but the recording is over: a point changes nothing.
+            room = 1_000
+            recording.offer(point(time = START + 1_000))
+            recording.offer(point(time = START - 1))
+            recording.stop()
+            assertSummary(none, 1, recording.summary)
+            assertEquals(emptyList<String>(), run.list().orEmpty().toList(), "after the stop")
+            assertNull(readLastRecording(run), "the last recording of the files")
+        }
+    }
+
+    @Test
+    fun aNextFileWhoseFirstWriteFailsDoesNotStayAndTheFileBeforeKeepsItsPoints() {
+        val points = walk(601)
+        // Room for the 600 lines of the first file and for the start of the 601st line.
+        room = lines(points.take(600)).length + 9
+        val recording = startRecording(START, directory, ::tight)!!
+        points.forEach(recording::offer)
+        assertTrue(recording.failed, "once the 601st point is not written")
+        val before = SummaryRow(listOf(), 600, 9, 1)
+        assertSummary(before, 0, recording.summary)
+        assertEquals(listOf(first), names(), "the files")
+        room = 1_000
+        recording.offer(point(time = START + 700_000))
+        recording.stop()
+        assertSummary(before, 0, recording.summary)
+        assertEquals(listOf(first), names(), "the files after the stop")
+        assertEquals(lines(points.take(600)), text(first), "the first file")
+        assertSamePoints(points.take(600), readLastRecording(directory))
+    }
+
+    @Test
+    fun aWriteThatFailsInAFileThatHoldsAPointDeletesNothing() {
+        File(directory, "notes.txt").writeText("not a recording\n")
+        val points = walk(2)
+        // Room for the line of the first point and for the start of the second line.
+        room = lines(points.take(1)).length + 9
+        val recording = startRecording(START, directory, ::tight)!!
+        points.forEach(recording::offer)
+        assertTrue(recording.failed, "once the second point is not written")
+        assertSummary(SummaryRow(listOf(0L), 1, 0, 0), 0, recording.summary)
+        recording.stop()
+        assertEquals(listOf(first, "notes.txt"), names(), "the files")
+        val cut = encodePoint(points[1]).take(9)
+        assertEquals(lines(points.take(1)) + cut, text(first), "the line, then the cut one")
+        assertEquals("not a recording\n", text("notes.txt"), "the other file")
+        assertSamePoints(points.take(1), readLastRecording(directory))
+    }
+
+    @Test
+    fun aFileWithoutAPointThatDoesNotDeleteIsStillOnlyAWriteThatFails() {
+        val recording =
+            startRecording(START, directory) { file ->
+                // In place of the new file, a directory that is not empty: it does not delete.
+                assertTrue(file.mkdir(), "the directory in place of the file")
+                File(file, "kept").writeText("kept\n")
+                object : OutputStream() {
+                    override fun write(byte: Int) {
+                        throw IOException("No space left on device")
+                    }
+                }
+            }!!
+        recording.offer(point())
+        assertTrue(recording.failed, "once the write has failed")
+        assertSummary(none, 0, recording.summary)
+        recording.offer(point(time = START + 1_000))
+        recording.stop()
+        assertSummary(none, 0, recording.summary)
+        assertEquals("kept\n", File(File(directory, first), "kept").readText(), "what was there")
+    }
+
+    @Test
+    fun aNameThatIsALinkToNoFileExistsAlreadyAndNothingIsWrittenThroughIt() {
+        val tracks = File(directory, "tracks").apply { mkdir() }
+        val elsewhere = File(directory, "elsewhere")
+        val recording = startRecording(START, tracks)!!
+        // A file that exists by its name alone: asking whether it exists says no.
+        Files.createSymbolicLink(File(tracks, first).toPath(), elsewhere.toPath())
+        recording.offer(point())
+        assertTrue(recording.failed, "once the name was there")
+        assertSummary(none, 0, recording.summary)
+        recording.stop()
+        assertFalse(elsewhere.exists(), "the file that the link names")
+        assertTrue(Files.isSymbolicLink(File(tracks, first).toPath()), "the link stays")
+        assertEquals(listOf("tracks"), names(), "the files beside the directory")
+    }
+
+    @Test
+    fun aDirectoryWhosePathIsNoPathIsAWriteThatFails() {
+        // A null character: no file system takes it, and no path holds it.
+        val recording = startRecording(START, File(directory, "tra\u0000cks"))!!
+        recording.offer(point(time = START - 1))
+        recording.offer(point())
+        assertTrue(recording.failed, "once no file could be made")
+        assertSummary(none, 1, recording.summary)
+        recording.stop()
         assertEquals(emptyList<String>(), names())
     }
 
