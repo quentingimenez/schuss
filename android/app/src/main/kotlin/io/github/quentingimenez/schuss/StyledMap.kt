@@ -63,7 +63,7 @@ fun StyledMap(
                     .attributionEnabled(false)
                     .compassEnabled(false)
                     .foregroundLoadColor(base.toArgb())
-            MapView(context, options).apply {
+            make(context, options).apply {
                 contentDescription = title
                 addOnDidFailLoadingMapListener { said(MapEvent.FAILED) }
             }
