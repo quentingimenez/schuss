@@ -6,8 +6,22 @@ import XCTest
 
 @testable import Schuss
 
+/// Every address that MapLibre is about to ask the network for. MapLibre asks from its own threads.
+private final class Network: NSObject, MLNNetworkConfigurationDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [URL] = []
+
+    var asked: [URL] { lock.withLock { urls } }
+
+    func willSend(_ request: NSMutableURLRequest) -> NSMutableURLRequest {
+        lock.withLock { urls += [request.url].compactMap { $0 } }
+        return request
+    }
+}
+
 /// The map of MapLibre in the app, read in the objects of MapLibre for what the screen does not
-/// prove: the style it draws and when it says so, and what it hides of MapLibre.
+/// prove: the style it draws and when it says so, what it hides of MapLibre, and that it asks the
+/// network for nothing.
 @MainActor
 final class MapLibreTests: XCTestCase {
     /// What the map of the test has reported, in order.
@@ -144,5 +158,50 @@ final class MapLibreTests: XCTestCase {
         XCTAssertTrue(map.isAccessibilityElement)
         XCTAssertEqual(map.accessibilityLabel, Texts.mapTitle)
         XCTAssertEqual(drawn.frame, map.bounds)
+    }
+
+    /// A map that MapLibre makes without a style takes the address of the default style of
+    /// MapLibre, on the network. MapLibre asks for it unless a style comes first, a matter of
+    /// moment that no list of requests pins. So the map that the view makes is read as it is
+    /// made, before any style of the app: MapLibre names a style that it was given, not an
+    /// address. And the view draws its first style in a map made that way, the only one it has.
+    func testMakesItsMapWithoutTheDefaultStyleOfMapLibre() throws {
+        XCTAssertEqual(
+            MapLibreMap.blank(in: .zero).styleURL?.absoluteString, "local://style.json")
+        let made = NSMutableArray()
+        let map = MapLibreMap { frame in
+            let new = MapLibreMap.blank(in: frame)
+            made.add(new)
+            return new
+        }
+        map.show(try bundled(.givre, .light))
+        XCTAssertEqual(made.count, 1)
+        XCTAssertTrue(made.isEqual(to: map.subviews))
+        XCTAssertTrue(map.map === map.subviews.first)
+    }
+
+    /// A recorder hears every request that MapLibre is about to send while the map draws each
+    /// style of the app. It holds what was sent in that time, no more: the test above waits for
+    /// nothing.
+    func testAsksTheNetworkForNothing() throws {
+        let network = Network()
+        MLNNetworkConfiguration.sharedManager.delegate = network
+        defer { MLNNetworkConfiguration.sharedManager.delegate = nil }
+        // MapLibre reaches the recorder by the selector of its protocol: it hears this address.
+        let delegate: any MLNNetworkConfigurationDelegate = network
+        XCTAssertNotNil(delegate.willSend?(NSMutableURLRequest(url: MapCredit.url)))
+        let map = MapLibreMap()
+        let window = try host(map)
+        defer { window.isHidden = true }
+        for theme in Theme.allCases {
+            for scheme in Scheme.allCases {
+                events = []
+                map.show(try bundled(theme, scheme))
+                wait { !events.isEmpty }
+                XCTAssertEqual(events, [.loaded], "\(theme) \(scheme)")
+            }
+        }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 2))
+        XCTAssertEqual(network.asked, [MapCredit.url])
     }
 }
