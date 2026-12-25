@@ -34,6 +34,7 @@ const ANDROID_EMULATOR_YML: &str = include_str!("../../.github/workflows/android
 const CATALOG: &str = include_str!("../../android/gradle/libs.versions.toml");
 const WRAPPER: &str = include_str!("../../android/gradle/wrapper/gradle-wrapper.properties");
 const APP_BUILD: &str = include_str!("../../android/app/build.gradle.kts");
+const CLOUD_SETUP: &str = include_str!("../../scripts/cloud/setup.sh");
 
 /// The text of the nightly workflow.
 fn nightly_yml() -> String {
@@ -1358,4 +1359,136 @@ fn no_test_of_the_app_reads_an_image_that_metal_may_not_give() {
         }
     }
     assert_eq!(captures, 1, "the captures of RootViewTests.swift");
+}
+
+/// The build arguments of the Dockerfile, each a pin of the image, as `(name, value)`.
+fn image_args() -> Vec<(&'static str, &'static str)> {
+    DOCKERFILE
+        .lines()
+        .filter_map(|line| line.strip_prefix("ARG "))
+        .map(|arg| {
+            let name = arg.split('=').next().unwrap();
+            (name, value(DOCKERFILE, &format!("ARG {name}=")))
+        })
+        .collect()
+}
+
+/// The tools the Dockerfile builds with `cargo install`, as `(name, version)`.
+fn image_cargo_tools() -> Vec<(&'static str, &'static str)> {
+    DOCKERFILE
+        .split("cargo install --locked")
+        .skip(1)
+        .flat_map(|rest| {
+            rest.split_whitespace()
+                .filter(|word| *word != "\\")
+                .take_while(|word| *word != "&&")
+        })
+        .map(|tool| {
+            tool.split_once('@')
+                .unwrap_or_else(|| panic!("the Dockerfile installs {tool} without a version"))
+        })
+        .collect()
+}
+
+/// The value an `ENV` instruction of the Dockerfile gives the variable `name`.
+fn image_env(name: &str) -> &'static str {
+    let values: Vec<&str> = DOCKERFILE
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .flat_map(str::split_whitespace)
+        .filter_map(|word| word.strip_prefix(name)?.strip_prefix('='))
+        .collect();
+    let [value] = values.as_slice() else {
+        panic!("the Dockerfile sets {name} {} times", values.len());
+    };
+    value
+}
+
+/// A cloud session of Claude Code does not use the devcontainer: it runs `verify` with the tools
+/// of scripts/cloud/setup.sh, which installs the versions of the Dockerfile and checks its
+/// checksums. Each cargo tool is the binary of its release, which the script checks too. Swift is
+/// the release of the Dockerfile, built for the Ubuntu 24.04 of the cloud: the tarball and the
+/// checksum of the Linux job of ios.yml.
+#[test]
+fn the_cloud_setup_script_installs_the_tools_of_the_workspace_image() {
+    let pin = |name: &str| value(CLOUD_SETUP, &format!("{name}="));
+    let args = image_args();
+    assert!(args.len() >= 13, "{args:?}");
+    for (name, image) in args {
+        let expected = if name == "SWIFT_SHA256" {
+            ios_env(name)
+        } else {
+            image
+        };
+        assert_eq!(pin(name), expected, "{name}");
+    }
+    let tarball = "/ubuntu2404/swift-${SWIFT_VERSION}-RELEASE/swift-${SWIFT_VERSION}-RELEASE-ubuntu24.04.tar.gz";
+    assert_eq!(CLOUD_SETUP.matches(tarball).count(), 1, "{tarball}");
+
+    let tools = image_cargo_tools();
+    assert!(tools.len() >= 7, "{tools:?}");
+    for (tool, version) in tools {
+        let name = tool.to_ascii_uppercase().replace('-', "_");
+        assert_eq!(pin(&format!("{name}_VERSION")), version, "{tool}");
+        assert!(sha256(pin(&format!("{name}_SHA256"))), "{tool}");
+    }
+
+    assert_eq!(pin("RUST_VERSION"), after(TOOLCHAIN, "channel = \""));
+    assert_eq!(pin("RUST_NIGHTLY"), xtask::fuzz::NIGHTLY);
+    let targets: Vec<&str> = pin("RUST_TARGETS").split(' ').collect();
+    assert_eq!(targets, xtask::no_std::TARGETS);
+    let node = after(DOCKERFILE, "FROM node:");
+    assert_eq!(
+        Some(pin("NODE_VERSION")),
+        node.strip_suffix("-bookworm-slim")
+    );
+    assert_eq!(pin("PLAYWRIGHT_VERSION"), after(DOCKERFILE, "playwright@"));
+    let install = xtask::verify::PLAYWRIGHT_INSTALL;
+    let browser = format!(
+        "\"playwright@$PLAYWRIGHT_VERSION\" {}",
+        install[install.len() - 4..].join(" ")
+    );
+    assert_eq!(CLOUD_SETUP.matches(&browser).count(), 1, "{browser}");
+    for name in ["JAVA_HOME", "ANDROID_HOME", "PLAYWRIGHT_BROWSERS_PATH"] {
+        assert_eq!(pin(name), image_env(name), "{name}");
+    }
+    // rustup and cargo keep the homes of the base image of the Dockerfile.
+    let homes = format!(
+        "chmod -R a+rwX {} {}\n",
+        pin("CARGO_HOME"),
+        pin("RUSTUP_HOME")
+    );
+    assert!(DOCKERFILE.ends_with(&homes), "{homes}");
+    // Every checksum of the script is a SHA-256: those of the Dockerfile, and one for each tool
+    // the Dockerfile builds (the cargo tools) or has from its base images (rustup and Node).
+    let checksums: Vec<(&str, &str)> = CLOUD_SETUP
+        .lines()
+        .filter_map(|line| line.split_once("_SHA256="))
+        .collect();
+    let of_the_image = image_args()
+        .iter()
+        .filter(|(name, _)| name.ends_with("_SHA256"))
+        .count();
+    assert_eq!(
+        checksums.len(),
+        of_the_image + image_cargo_tools().len() + 2,
+        "{checksums:?}"
+    );
+    for (name, checksum) in checksums {
+        assert!(sha256(checksum), "{name}: {checksum}");
+    }
+}
+
+#[test]
+fn the_helpers_of_the_cloud_tests_read_the_dockerfile() {
+    assert!(image_args().contains(&("JDK_VERSION", "21.0.13.1+2")));
+    assert!(image_args().contains(&("ANDROID_PACKAGES", value(ANDROID_YML, "ANDROID_PACKAGES: "))));
+    let tools = image_cargo_tools();
+    assert_eq!(tools.first(), Some(&("cargo-nextest", "0.9.154")));
+    assert_eq!(tools.last().map(|(tool, _)| *tool), Some("cargo-ndk"));
+    assert_eq!(image_env("ANDROID_HOME"), "/opt/android-sdk");
+    assert_eq!(
+        image_env("ANDROID_NDK_ROOT"),
+        format!("/opt/android-sdk/ndk/{}", catalog("ndk"))
+    );
 }
