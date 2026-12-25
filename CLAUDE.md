@@ -13,7 +13,8 @@ l'utilisateur dans la demande en cours l'emporte.
 
 **Jalon 0, vague 1 en cours.** En place : `ci-gate`, commitlint, `cargo xtask verify` (Rust,
 scripts du dépôt, workflows, audit npm, design, web, SchussKit, android, `--mutants`), la CI
-Rust, l'étape et la nightly du fuzz (`fuzz-check`, `nightly.yml`), le devcontainer, et les
+Rust, l'étape du fuzz et la nuit (`fuzz-check` ; `nightly.yml` : le fuzz et la mutation
+complète de `design/`), le devcontainer, et les
 contrats ([`contracts/README.md`](contracts/README.md)) : le format 1 du paquet et son corpus,
 l'API 1 du cœur, les textes, la spec de la connexité et la station de référence
 ([`fixtures/pralouvet-1850`](fixtures/pralouvet-1850/README.md)). Tous les couloirs sont
@@ -37,7 +38,7 @@ Vague 1, mergé :
 
 Reste à faire dans le jalon 0, par ses tickets :
 - la carte, le GPS et le baromètre sur Android (#32) et sur iOS (#33) ;
-- durcir les jobs android (#40), muter seulement les lignes changées du design (#58) ;
+- durcir les jobs android (#40) ;
 - la vague 2, l'intégration ([feuille de route](docs/roadmap.md)).
 
 Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'a pas lancé.

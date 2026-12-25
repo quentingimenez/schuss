@@ -223,6 +223,7 @@ Un ensemble de règles GitHub, sans exception pour personne, même pas pour le p
   groupées.
 - **La nuit** (jamais un contrôle de merge, comme dans LiveChat) :
   - le fuzz, 45 s par cible (`nightly.yml`) ;
+  - la mutation complète de `design/`, dans son propre job (`nightly.yml`) ;
   - la mutation par zone, mesurée contre la baseline ;
   - les tests ignorés inventoriés ;
   - les budgets chiffrés ;
