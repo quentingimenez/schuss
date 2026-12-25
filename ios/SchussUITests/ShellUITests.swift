@@ -14,9 +14,8 @@ final class ShellUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// With each stored scheme. The test asks the device for the opposite scheme, and the
-    /// simulator of the CI does not obey: it stays in light. There, only the launch with dark
-    /// stored proves that the stored scheme wins over the one of the device.
+    /// With each stored scheme, on a device in light then in dark, one pass of test.sh each: the
+    /// app takes the stored scheme over the one of the device, the opposite one in one pass of two.
     @MainActor
     func testShowsTheMapInLightAndDark() throws {
         let version = try workspaceVersion()
@@ -25,11 +24,9 @@ final class ShellUITests: XCTestCase {
             from: Data(contentsOf: root.appendingPathComponent("strings/fr.json")))
         // What an element of the screen may say: a text of the contract, or nothing.
         let texts = Set(contract.values).union([Texts.appVersion(version: version), ""])
+        let device = try deviceScheme()
         for scheme in ["light", "dark"] {
             let app = XCUIApplication()
-            // Asks for the scheme opposite to the stored one, which the app must win over. The
-            // simulator of the CI stays in light.
-            XCUIDevice.shared.appearance = scheme == "dark" ? .light : .dark
             // The argument domain of UserDefaults: the stored scheme, for this launch only.
             app.launchArguments = ["-schuss.scheme", scheme]
             app.launch()
@@ -54,10 +51,31 @@ final class ShellUITests: XCTestCase {
             let said = Set(everything.allElementsBoundByIndex.map(\.label))
             XCTAssertEqual(said.subtracting(texts), [], scheme)
             let screenshot = try capture(showingTheMapOf: "givre-\(scheme)")
-            try keep(screenshot, as: "shell-\(scheme).png")
+            try keep(screenshot, as: "shell-\(scheme)-on-a-\(device)-device.png")
             try app.performAccessibilityAudit()
             app.terminate()
         }
+    }
+
+    /// With nothing stored, the map takes the scheme of the device, in light and in dark: one
+    /// pass of test.sh each. That it changes with the device while the app runs is proven inside
+    /// the app, by MapLibreTests.testTheMapOfTheRootViewDrawsTheStyleOfTheNewSchemeOfTheSystem.
+    @MainActor
+    func testTheMapTakesTheSchemeOfTheDevice() throws {
+        let device = try deviceScheme()
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["map"].waitForExistence(timeout: 20))
+        let screenshot = try capture(showingTheMapOf: "givre-\(device)")
+        try keep(screenshot, as: "shell-on-a-\(device)-device.png")
+        XCTAssertFalse(app.staticTexts[Texts.mapFailed].exists)
+        app.terminate()
+    }
+
+    /// The scheme of the device, light or dark, which test.sh sets with simctl and names in
+    /// DEVICE_SCHEME: on the simulator of the CI, XCUIDevice.shared.appearance changes nothing.
+    private func deviceScheme() throws -> String {
+        try XCTUnwrap(ProcessInfo.processInfo.environment["DEVICE_SCHEME"])
     }
 
     /// Writes `screenshot` as `name` in the directory of UI_SCREENSHOTS, which test.sh gives,
