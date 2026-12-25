@@ -65,7 +65,7 @@ struct MapCreditLink: View {
     let palette: SchussPalette
 
     var body: some View {
-        Link(destination: MapCredit.url) {
+        VStack {
             Text(Texts.mapAttribution)
                 .font(.caption)
                 .foregroundStyle(palette.text)
