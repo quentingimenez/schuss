@@ -135,13 +135,14 @@ final class RecordingSessionTests {
     }
 
     // The system answers 10 s after the press: the recording starts then, and a position
-    // measured a millisecond before is too old.
+    // measured a millisecond before is too old. A press before the answer asks nothing more.
     @Test("asks the system at the first press, and starts as soon as the exact position is given")
     func asks() {
         let clock = Clock()
         let session = launched(.undetermined, clock)
         #expect(session.press() == .ask)
         #expect(session.change(access: .undetermined) == nil)
+        #expect(session.press() == nil)
         #expect(session.state == rest(.undetermined))
         clock.seconds += 10
         #expect(session.change(access: .exact) == .start)
