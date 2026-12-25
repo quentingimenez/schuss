@@ -38,6 +38,12 @@ fun withGlyphs(
     return JsonObject(root + ("glyphs" to JsonPrimitive(glyphs))).toString()
 }
 
+/**
+ * The style that the map loads: what [read] gives, the text of a file of style/dist, with the
+ * glyphs of the app. Null when the file cannot be read or holds no style: the map has failed.
+ */
+fun styleToLoad(read: () -> String): String? = read()
+
 /** A number of JSON, or one of its three words. */
 private val LITERAL = Regex("""-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?|true|false|null""")
 

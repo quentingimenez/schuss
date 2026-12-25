@@ -4,8 +4,11 @@ import android.os.SystemClock
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.quentingimenez.schuss.core.Appearance
 import io.github.quentingimenez.schuss.core.GLYPHS
@@ -20,6 +23,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import java.io.FileNotFoundException
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -165,6 +169,22 @@ class MapLibreTest {
                     "them: ${covered(view)}. The view: $shown. Errors of the renderer: $errors",
             )
         }
+    }
+
+    @Test
+    fun aStyleThatCannotBeReadFailsTheMapAndTheAppStays() {
+        // The screen of the app, on a phone whose assets have lost the style.
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                MapScreen(version = "0.0.0") { file -> throw FileNotFoundException(file) }
+            }
+        }
+        compose.waitForIdle()
+        val text = { id: Int -> compose.activity.getString(id) }
+        compose.onNodeWithText(text(R.string.map_failed)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.map_loading)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.map_attribution)).assertDoesNotExist()
+        assertEquals("the views of MapLibre", emptyList<MapView>(), mapViews())
     }
 
     private companion object {
