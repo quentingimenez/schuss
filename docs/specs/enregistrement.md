@@ -46,8 +46,9 @@ l'essai : le nombre de points, la durée, le plus long trou et le nombre de poin
 
 ## Le filtre
 
-Un enregistrement a un **instant de début** : l'horloge de l'appareil quand l'utilisateur le
-démarre, en millisecondes, dans les mêmes bornes que `time`. La logique le reçoit en paramètre.
+Un enregistrement a un **instant de début** : l'horloge de l'appareil quand il démarre
+(à l'appui, ou quand l'autorisation arrive si l'appui a dû la demander : « L'écran »), en
+millisecondes, dans les mêmes bornes que `time`. La logique le reçoit en paramètre.
 Hors de ces bornes, l'enregistrement ne démarre pas : il n'a pas de nom de fichier
 (« Les fichiers »), et l'app reste à l'arrêt. L'instant de début ne change jamais ensuite,
 même quand le nom du fichier avance d'une seconde.
@@ -118,7 +119,8 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
 
 - Un **enregistrement** commence quand l'utilisateur le démarre et finit quand il l'arrête.
 - Il ne démarre qu'avec l'autorisation de la position exacte. Si elle est retirée en cours de
-  route, il s'arrête.
+  route, il s'arrête comme si l'utilisateur l'arrêtait, et ne reprend pas seul si elle revient
+  (« L'écran »).
 - Si l'app est tuée ou plante, l'enregistrement est fini. Au lancement suivant, l'app est à
   l'arrêt et montre le résumé relu du dernier enregistrement.
 - Si une écriture échoue (disque plein), l'enregistrement s'arrête. Le point ne compte ni dans
@@ -167,8 +169,9 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
   nombre. Le dernier enregistrement est celui dont le `<début>` est le plus grand.
 - Démarrer un nouvel enregistrement ne touche à aucun fichier d'un enregistrement passé.
 - Les fichiers sont seuls dans leur dossier, dans le stockage privé de l'app. Le dossier est
-  créé avec le premier fichier s'il manque ; s'il ne peut pas l'être, c'est une écriture qui
-  échoue. Absent, il se relit comme un dossier vide, sans dernier enregistrement.
+  créé avec le premier fichier s'il manque (sur iOS, l'app l'a créé avant : « La vie
+  privée ») ; s'il ne peut pas l'être, c'est une écriture qui échoue. Absent, il se relit
+  comme un dossier vide, sans dernier enregistrement.
 - Un nom a cette forme quand l'app aurait pu l'écrire : un `<début>` qui est un instant réel,
   dans les bornes de `time` et sans seconde 60, et un `<numéro>` d'au moins 1, sans zéro de
   trop, de neuf chiffres au plus. Un fichier du dossier dont le nom n'a pas cette forme est
@@ -262,15 +265,41 @@ Les nombres s'écrivent en chiffres seuls, sans séparateur ni unité : l'unité
 
 La position :
 - Android explique l'autorisation avant de la demander. Au premier appui sur `tracking.start`
-  sans autorisation, `permission.location.reason` et le bouton `permission.location.allow`
-  prennent la place du résumé. Ce bouton lance la demande du système.
+  sans l'autorisation exacte, `permission.location.reason` et le bouton
+  `permission.location.allow` prennent la place du résumé. Ce bouton lance la demande du
+  système. L'explication reste jusqu'à la réponse du système : d'ici là, un appui sur
+  `tracking.start` sans l'autorisation exacte ne change rien.
 - Sur iOS, l'appui sur `tracking.start` lance la demande du système, qui porte
-  `permission.location.reason`.
-- Une fois l'autorisation exacte donnée, l'enregistrement démarre aussitôt.
-- Sans autorisation, `permission.location.denied` prend la place du résumé.
-- Avec la position approximative seule, c'est `permission.location.approximate` : pour
-  l'enregistrement, elle vaut un refus.
-- Dans les deux cas, la carte reste et l'app ne plante pas.
+  `permission.location.reason`, seulement si l'autorisation n'a jamais été tranchée
+  (`notDetermined`). Sinon le système ne répondrait pas : l'app lit l'état, et sans
+  l'autorisation exacte c'est aussitôt une demande refusée, sans demande en cours.
+- Une fois l'autorisation exacte donnée, l'enregistrement démarre aussitôt. Son instant de
+  début est alors celui où elle arrive, pas celui de l'appui.
+- Tant que le système n'a pas répondu, le panneau ne change pas, et un autre appui ne lance
+  pas de seconde demande.
+- Le **texte du refus** est `permission.location.approximate` quand l'app a la position
+  approximative seule, `permission.location.denied` sinon. Pour l'enregistrement, la position
+  approximative vaut un refus.
+- Le texte du refus prend la place du résumé dans deux cas seulement : la demande lancée par
+  un appui est refusée, ou l'autorisation exacte est retirée pendant un enregistrement
+  (« L'enregistrement »). Il y reste jusqu'au prochain appui sur `tracking.start`, tel qu'il
+  était à la réponse : il n'est pas recalculé sans appui. Au lancement, sans appui, le panneau
+  montre le résumé du dernier enregistrement, quelle que soit l'autorisation.
+- Sur Android, le système tue l'app quand l'autorisation est retirée dans les réglages : ce
+  cas y est celui de l'app tuée (« L'enregistrement »), et le retrait en cours de route ne
+  vaut que sur iOS.
+- `tracking.error.storage` et le texte du refus n'ont pas la même place : après une écriture
+  en échec, un appui refusé laisse `tracking.error.storage` et met le texte du refus à la
+  place du résumé.
+- Un refus clôt la demande : l'autorisation donnée plus tard, dans les réglages, ne démarre
+  rien sans un nouvel appui.
+- Après un refus, tout appui sur `tracking.start` sans l'autorisation exacte fait comme le
+  premier : l'app ne compte pas les refus. Sur Android, l'explication et son bouton
+  reviennent, et le bouton relance la demande ; si le système ne montre plus sa fenêtre et
+  répond par un refus, le texte du refus revient. Sur iOS, rien ne se redemande :
+  l'app relit l'état, et le texte du refus est celui de cet état. Avec l'autorisation exacte,
+  l'appui démarre l'enregistrement.
+- Dans tous ces cas, la carte reste et l'app ne plante pas.
 
 Chaque bouton fait 56 pt de côté au moins, 56 dp sur Android
 ([vérification](../verification.md)). Les textes viennent de `strings/fr.json`, les couleurs des
@@ -320,9 +349,19 @@ jetons.
 ## La vie privée
 
 Une trace est une donnée personnelle : elle ne quitte pas le téléphone.
-- Les fichiers restent dans le stockage privé de l'app, hors de toute sauvegarde. Sur Android,
-  les règles de sauvegarde du manifeste le font déjà. Sur iOS, le dossier est hors de
-  `Documents`, avec `isExcludedFromBackup`.
+- Les fichiers restent dans le stockage privé de l'app, et l'app les tient hors des
+  sauvegardes. Sur Android, le dossier est `recordings`, dans le dossier des fichiers de l'app
+  (`Context.filesDir`), jamais sur le stockage externe ; les règles de sauvegarde du manifeste
+  l'excluent. Sur iOS, le dossier est `recordings`, dans `Library/Application Support` : hors
+  de `Documents`, et hors de `Caches` et de `tmp`, que le système peut vider.
+- Sur iOS, avant chaque démarrage, l'app crée ce dossier s'il manque, puis y pose
+  `isExcludedFromBackup` et la protection de la section « iOS », qu'il ait existé ou non.
+  L'exclusion est posée sur le dossier seul : elle vaut pour ce qu'il contient, un fichier ne
+  la porte pas lui-même. Pour iOS, c'est une indication, pas une garantie. Si l'app ne peut
+  pas créer le dossier ou le marquer, l'enregistrement ne démarre pas : c'est une écriture qui
+  échoue. `tracking.error.storage` s'affiche là où irait `tracking.recording`, jusqu'au
+  prochain enregistrement qui démarre. Un enregistrement qui ne démarre pas n'est pas le
+  dernier enregistrement : le résumé d'avant reste.
 - Aucune position dans un journal, dans les préférences, ni dans la notification.
 - Les tests n'utilisent que des points synthétiques.
 - Au jalon 0, rien ne supprime un point écrit, sauf désinstaller l'app. L'app ne supprime qu'un
@@ -362,13 +401,22 @@ Les mêmes sur Android et sur iOS :
   premier fichier et celle du 601e point (le fichier ne reste pas, le précédent garde ses 600
   points et le résumé en compte 600), et une suivante, dont le fichier garde ses points ; le
   fichier suivant qui existe déjà reste octet pour octet ;
+- la position : chaque cas de « L'écran » (le premier appui, le refus, la position
+  approximative, l'appui après un refus, l'autorisation donnée entre-temps, le lancement sans
+  appui, une écriture en échec puis un appui refusé ; sur Android, l'appui pendant
+  l'explication ; sur iOS, l'appui quand l'autorisation est déjà tranchée, et le retrait en
+  cours de route), et l'instant de début quand l'appui a dû demander. L'appui pendant la
+  demande se teste dans la logique seulement : la fenêtre du système couvre le bouton ;
 - des propriétés : un point gardé est toujours après le précédent ; relire ce qu'on a écrit
   redonne les mêmes points ; les trois premières valeurs du résumé tenu à jour égalent celles
   du résumé relu ; aucune suite de points ne fait planter le filtre.
 
-Android : le test sur l'émulateur de la section « Android », et la garde du manifeste sans
-`INTERNET`. iOS : les réglages de la section « iOS » sont testés, et l'essai de 30 minutes reste
-manuel.
+Android : le test sur l'émulateur de la section « Android », qui retrouve les fichiers dans
+`recordings`, sous `filesDir`, et la garde du manifeste sans `INTERNET`. iOS : les réglages de
+la section « iOS » sont testés ; un test lit l'emplacement du dossier, son exclusion des
+sauvegardes, et la protection sur le dossier et sur des fichiers que l'enregistreur a vraiment
+écrits (« La vie privée ») ; il dit ce que le simulateur n'en montre pas. Avec un fichier à la
+place du dossier, rien ne démarre. L'essai de 30 minutes reste manuel.
 
 ## Ce que le jalon 2 reprend
 

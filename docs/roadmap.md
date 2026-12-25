@@ -16,8 +16,10 @@ remettre l'architecture en cause.
 - 30 minutes d'enregistrement GPS écran verrouillé, sans trou de plus de 10 s.
 - Le baromètre de l'iPhone donne des valeurs.
 - En mode avion, la carte d'une station s'affiche sur l'iPhone et sur l'émulateur Android.
-- Sur l'émulateur Android, le service de premier plan enregistre une trace GPX injectée, écran
-  éteint ([décision 0003](decisions/0003-essais-android-sur-emulateur.md)).
+- Sur l'émulateur Android, le service de premier plan enregistre des positions injectées, écran
+  éteint : des points synthétiques, poussés par un fournisseur de test
+  ([spec](specs/enregistrement.md#android),
+  [décision 0003](decisions/0003-essais-android-sur-emulateur.md)).
 - Le pipeline produit le paquet de la station test, Val Cenis
   ([décision 0015](decisions/0015-station-test-val-cenis.md)).
 - On mesure la connexité du graphe : la part des pistes reliées à une remontée.
