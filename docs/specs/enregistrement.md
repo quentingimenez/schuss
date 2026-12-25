@@ -155,12 +155,13 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
   nombre. Le dernier enregistrement est celui dont le `<début>` est le plus grand.
 - Démarrer un nouvel enregistrement ne touche à aucun fichier d'un enregistrement passé.
 - Les fichiers sont seuls dans leur dossier, dans le stockage privé de l'app. Le dossier est
-  créé avec le premier fichier s'il manque ; absent, il se relit comme un dossier vide, sans
-  dernier enregistrement.
+  créé avec le premier fichier s'il manque ; s'il ne peut pas l'être, c'est une écriture qui
+  échoue. Absent, il se relit comme un dossier vide, sans dernier enregistrement.
 - Un nom a cette forme quand l'app aurait pu l'écrire : un `<début>` qui est un instant réel,
-  dans les bornes de `time`, et un `<numéro>` d'au moins 1, sans zéro de trop. Un fichier du
-  dossier dont le nom n'a pas cette forme est ignoré, pour la collision comme pour la
-  relecture : `notes.txt`, `20261224T093000Z-1.track`, `20261224T093000Z-0000.track`,
+  dans les bornes de `time` et sans seconde 60, et un `<numéro>` d'au moins 1, sans zéro de
+  trop, de neuf chiffres au plus. Un fichier du dossier dont le nom n'a pas cette forme est
+  ignoré, pour la collision comme pour la relecture : `notes.txt`,
+  `20261224T093000Z-1.track`, `20261224T093000Z-0000.track`,
   `20261224T093000Z-00001.track`, `20261340T250000Z-0001.track`.
 
 La relecture :
@@ -172,6 +173,8 @@ La relecture :
 - La dernière ligne d'un fichier est ignorée quand son saut de ligne manque, même si elle se
   lit : elle peut être coupée.
 - La relecture ne refait pas les règles 4 à 6.
+- Un dernier enregistrement dont aucune ligne ne se lit reste le dernier enregistrement : son
+  résumé relu vaut 0 partout.
 
 Le format de la ligne est propre à chaque app au jalon 0 : aucun fichier ne passe d'une app à
 l'autre. Le jalon 2 le remplace par le journal que le cœur encode.
