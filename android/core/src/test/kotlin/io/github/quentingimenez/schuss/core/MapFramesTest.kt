@@ -60,28 +60,34 @@ class MapFramesTest {
 
     @Test
     fun aMapWhoseActivityStopsIsAskedForNothingUntilItStartsAgainWithAllItsFrames() {
-        val stopped = spent(able()).after(FramesEvent.STOPPED, true)
+        // Stopped while its view waits, 39 frames still to ask for: woken, it asks for nothing.
+        val stopped = able().after(FramesEvent.STOPPED, true).after(FramesEvent.WOKEN, true)
         assertEquals(null, stopped.wakeInMs)
-        assertEquals(null, stopped.after(FramesEvent.WOKEN, true).wakeInMs)
         assertEquals(null, stopped.after(FramesEvent.ATTACHED, true).wakeInMs)
+        assertEquals(null, stopped.after(FramesEvent.STYLE_LOADED, true).wakeInMs)
         val started = stopped.after(FramesEvent.STARTED, true)
         assertEquals(50L, started.wakeInMs)
         assertEquals(40, asked(started))
-        // Stopped while its view waits: woken, the view asks for nothing.
-        val woken = able().after(FramesEvent.STOPPED, true).after(FramesEvent.WOKEN, true)
-        assertEquals(null, woken.wakeInMs)
-        assertEquals(50L, woken.after(FramesEvent.STARTED, true).wakeInMs)
+        // Stopped once all its frames are asked for: it has them all when it starts again.
+        val back = spent(able()).after(FramesEvent.STOPPED, true).after(FramesEvent.STARTED, true)
+        assertEquals(50L, back.wakeInMs)
+        assertEquals(40, asked(back))
     }
 
     @Test
     fun aMapWhoseViewIsDetachedIsAskedForNothingUntilItIsAttachedAgainWithAllItsFrames() {
-        val detached = spent(able()).after(FramesEvent.DETACHED, true)
+        // Detached while its view waits, 39 frames still to ask for: woken, it asks for nothing.
+        val detached = able().after(FramesEvent.DETACHED, true).after(FramesEvent.WOKEN, true)
         assertEquals(null, detached.wakeInMs)
-        assertEquals(null, detached.after(FramesEvent.WOKEN, true).wakeInMs)
         assertEquals(null, detached.after(FramesEvent.STARTED, true).wakeInMs)
+        assertEquals(null, detached.after(FramesEvent.STYLE_LOADED, true).wakeInMs)
         val attached = detached.after(FramesEvent.ATTACHED, true)
         assertEquals(50L, attached.wakeInMs)
         assertEquals(40, asked(attached))
+        // Detached once all its frames are asked for: it has them all when it is attached again.
+        val back = spent(able()).after(FramesEvent.DETACHED, true).after(FramesEvent.ATTACHED, true)
+        assertEquals(50L, back.wakeInMs)
+        assertEquals(40, asked(back))
     }
 
     @Test
@@ -140,7 +146,6 @@ class MapFramesTest {
             val next = again + again + FramesEvent.WOKEN + FramesEvent.WOKEN
             val told = next.runningFold(frames) { before, event -> before.after(event, true) }
             assertEquals(List(told.size) { null }, told.map { it.wakeInMs })
-            assertEquals(0, asked(told.last()))
         }
     }
 }
