@@ -187,6 +187,22 @@ class RecordingSessionTest {
     }
 
     @Test
+    fun aCloseAskedByAnotherThreadDuringTheCloseReturnsToo() {
+        lateinit var other: Thread
+        val session =
+            stopping {
+                other = Thread { it.close() }
+                other.start()
+                // The other thread waits in its own close before the stop of the first is over.
+                while (other.isAlive && other.state != Thread.State.WAITING) Thread.sleep(1)
+            }
+        session.close()
+        other.join(10_000)
+        assertFalse(other.isAlive, "the other thread, in its close")
+        assertEquals(listOf(idle, started, one, stopped), told())
+    }
+
+    @Test
     fun theThreadThatClosesASessionIsStillInItsCloseWhileTheSessionPublishesItsStop() {
         val closing = Collections.synchronizedList(ArrayList<Boolean>())
         lateinit var closer: Thread
