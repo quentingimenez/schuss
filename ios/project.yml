@@ -23,6 +23,10 @@ packages:
   SnapshotTesting:
     url: https://github.com/pointfreeco/swift-snapshot-testing
     exactVersion: 1.19.7
+  # MapLibre Native for iOS, as the binary framework of its release.
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 7.1.0
 targets:
   Schuss:
     type: application
@@ -42,6 +46,8 @@ targets:
     dependencies:
       - package: SchussKit
         product: SchussKit
+      - package: MapLibre
+        product: MapLibre
       - framework: build/SchussFFI.xcframework
         embed: false
     settings:
