@@ -240,6 +240,18 @@ class RecordingSessionTest {
     }
 
     @Test
+    fun aCallThatChangesNothingLeavesTheSessionItsThread() {
+        val session = session()
+        session.offer(point())
+        session.stop()
+        session.start(-1)
+        session.start(START)
+        session.close()
+        assertEquals(listOf(idle, started, "STOPPED 0 0 0 0"), told())
+        assertEquals(1, done.map { it.second }.toSet().size, "the threads of $done")
+    }
+
+    @Test
     fun theSessionOfTheAppNeverWritesOnAFileThatExists() {
         val session =
             RecordingSession(directory) { status ->

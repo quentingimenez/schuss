@@ -19,13 +19,14 @@ private const val POINTS_PER_FILE = 600
  * opening fails when its name is there already: no file that exists is ever opened for writing.
  * One thread makes every call of a recording (see [Recording]).
  */
-fun startRecording(
+internal fun startRecording(
     start: Long,
     directory: File,
-): Recording? =
-    startRecording(start, directory) {
-        Files.newOutputStream(it.toPath(), StandardOpenOption.CREATE_NEW)
-    }
+): Recording? = startRecording(start, directory, ::newFile)
+
+/** Makes [file] and opens it for writing: it fails when its name is there already. */
+internal fun newFile(file: File): OutputStream =
+    Files.newOutputStream(file.toPath(), StandardOpenOption.CREATE_NEW)
 
 /**
  * The same with another [open], for the tests of this module alone: one that fails. [open] makes
