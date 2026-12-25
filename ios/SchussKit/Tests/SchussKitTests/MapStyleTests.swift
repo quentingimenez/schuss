@@ -128,6 +128,18 @@ struct MapStyleTests {
         #expect(addresses(of: style).filter(leavesTheApp) == [])
     }
 
+    /// The app computes the style of an appearance each time a view updates, and gives MapLibre
+    /// a style again only when its JSON has changed.
+    @Test("gives the same bytes each time it is computed", arguments: styles.map(\.1))
+    func sameBytes(name: String) throws {
+        let file = try contract(name)
+        var computed: Set<Data> = []
+        for _ in 0..<1000 {
+            computed.insert(try #require(MapStyle.json(of: file, glyphs: glyphs)))
+        }
+        #expect(computed.count == 1)
+    }
+
     @Test("writes a whole number as it was, without a fraction")
     func wholeNumbers() throws {
         let style = try #require(MapStyle.json(of: Data(#"{"version":8}"#.utf8), glyphs: glyphs))
