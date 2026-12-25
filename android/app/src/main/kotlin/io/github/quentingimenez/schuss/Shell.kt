@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -28,7 +28,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import io.github.quentingimenez.schuss.core.LICENCE
 import io.github.quentingimenez.schuss.core.MapState
@@ -103,15 +102,18 @@ fun Shell(
             )
         }
         if (state.showsMap()) {
-            Credit(palette, Modifier.align(Alignment.BottomEnd).safeDrawingPadding())
+            Credit(palette, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(insets))
         }
     }
 }
 
 /**
- * The credit of the sources of the map, on one line, which opens their licence. Its text is small:
- * what answers a tap is as high as a touch target, over it. On a phone where no app opens the
- * licence, a tap opens nothing.
+ * The credit of the sources of the map, which opens their licence
+ * (docs/decisions/0020-credit-de-la-carte.md). Wider than the screen, it wraps: it is never cut.
+ * Its text is the caption of the identity, without its family, which the app does not embed yet.
+ * What answers a tap is as high as the smallest touch target of Android and no higher, so that
+ * the map keeps the taps above the text. On a phone where no app opens the licence, a tap opens
+ * nothing.
  */
 @Composable
 private fun Credit(
@@ -123,20 +125,26 @@ private fun Credit(
         try {
             links.openUri(LICENCE)
         } catch (_: IllegalArgumentException) {
-            // No app opens the address: UriHandler.openUri says so by throwing.
+            // No app opens the address: AndroidUriHandler.openUri says so by throwing this.
         }
     }
+    val caption = SchussTokens.typeCaption
     BasicText(
         text = stringResource(R.string.map_attribution),
         modifier =
             modifier
                 .clickable(onClick = open)
-                .heightIn(min = SchussTokens.touchTarget)
+                .heightIn(min = LocalViewConfiguration.current.minimumTouchTargetSize.height)
                 .wrapContentHeight(Alignment.Bottom)
                 .background(palette.card)
                 .padding(horizontal = SchussTokens.spaceS, vertical = SchussTokens.spaceXs),
-        style = TextStyle(color = palette.text, fontSize = 12.sp),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        style =
+            TextStyle(
+                color = palette.text,
+                fontSize = caption.size,
+                fontWeight = caption.weight,
+                lineHeight = caption.lineHeight,
+                letterSpacing = caption.tracking,
+            ),
     )
 }

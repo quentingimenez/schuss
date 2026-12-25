@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
                     appearance(theme = null, scheme = null, systemDark = isSystemInDarkTheme()),
                 )
             // Until the map of MapLibre takes this place: the colour of a map that loads.
-            Shell(palette = palette, version = version, state = MapState.LOADING) {
+            Shell(palette = palette, version = version, state = MapState.initial()) {
                 Box(Modifier.fillMaxSize().background(palette.mapBase))
             }
         }
