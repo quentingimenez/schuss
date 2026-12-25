@@ -44,8 +44,17 @@ fun StyledMap(
     LaunchedEffect(view, file) {
         val style = context.assets.open(file).use { it.reader().readText() }
         view.getMapAsync { map ->
-            map.setStyle(Style.Builder().fromJson(style)) {
+            val json = if (Sabotage.which == "another style") Sabotage.OTHER_STYLE else style
+            map.setStyle(Style.Builder().fromJson(json)) {
                 said(MapEvent.LOADED)
+                if (Sabotage.which == "cover kept") {
+                    val cover = view.foreground
+                    view.addOnDidFinishRenderingFrameListener(
+                        MapView.OnDidFinishRenderingFrameWithStatsListener { _, _ ->
+                            view.foreground = cover
+                        },
+                    )
+                }
                 frames.tell(FramesEvent.STYLE_LOADED)
             }
         }
@@ -88,10 +97,21 @@ private class Frames(
     private var frames = MapFrames.initial()
 
     fun tell(event: FramesEvent) {
-        frames = frames.after(event, covered = view.foreground != null)
-        val wait = frames.wakeInMs ?: return
-        view.getMapAsync { it.triggerRepaint() }
-        view.postDelayed(this, wait)
+        if (Sabotage.which == "$event not told") {
+            return
+        }
+        val covered = Sabotage.which == "cover ignored" || view.foreground != null
+        frames = frames.after(event, covered)
+        val answer = frames.wakeInMs
+        // Only while the view is attached: a map that is destroyed stops the app when asked.
+        val ignored = Sabotage.which == "answer ignored" && view.isAttachedToWindow
+        val wait = if (ignored) answer ?: 50L else answer
+        if (wait != null) {
+            view.getMapAsync { it.triggerRepaint() }
+            if (Sabotage.which != "never comes back") {
+                view.postDelayed(this, wait)
+            }
+        }
     }
 
     override fun run() = tell(FramesEvent.WOKEN)
