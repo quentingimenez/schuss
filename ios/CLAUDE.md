@@ -87,8 +87,10 @@ n'importe ni CoreLocation ni CoreMotion, et ne demande aucune permission (#33, #
   SideStore le signe sur le téléphone. Pas d'extension ni de droit (entitlement) sans décision :
   chacun coûte un identifiant d'app à SideStore.
 - **Une seule ligne de crédit sur la carte**, dessinée par l'app : l'`attribution` du paquet
-  ouvert, sinon `map.attribution`. Elle est toujours visible, sans geste, et ouvre la page de
-  copyright d'OpenStreetMap. Le bouton d'attribution et le logo de MapLibre restent cachés
+  ouvert, sinon `map.attribution`. Elle est visible sans geste tant que la carte l'est, pendant
+  le chargement aussi, et ouvre la page de copyright d'OpenStreetMap. Une fois la carte en
+  échec, la coquille ne montre ni carte ni crédit. Le logo, le bouton d'attribution et la
+  boussole de MapLibre restent cachés
   ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)).
 - Le couloir lit sans y toucher : les contrats, `docs/specs/`, `strings/`, `design/dist/`,
   `style/` et `ffi/bindings/swift/`.
