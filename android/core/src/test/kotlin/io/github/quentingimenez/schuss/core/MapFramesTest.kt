@@ -113,10 +113,34 @@ class MapFramesTest {
     @Test
     fun aMapWhoseViewIsUncoveredIsAskedForNothingWhateverItsViewTells() {
         var frames = MapFrames.initial()
-        for (event in again + FramesEvent.entries + again) {
+        // But that it releases its map, which ends its frames for good: the last test.
+        for (event in again + FramesEvent.entries - FramesEvent.RELEASED + again) {
             frames = frames.after(event, false)
             assertEquals(null, frames.wakeInMs, "$event")
         }
         assertEquals(50L, frames.after(FramesEvent.STYLE_LOADED, true).wakeInMs)
+    }
+
+    @Test
+    fun aMapThatIsReleasedIsAskedForNothingWhateverItsViewTellsNext() {
+        val stopped = able().after(FramesEvent.STOPPED, true).after(FramesEvent.WOKEN, true)
+        // Not released, each of these maps is asked for frames once it is able to draw again.
+        val alive = listOf(MapFrames.initial(), able(), spent(able()), stopped)
+        for (frames in alive) {
+            val next = again + FramesEvent.WOKEN
+            assertEquals(50L, next.fold(frames) { told, event -> told.after(event, true) }.wakeInMs)
+        }
+        for (frames in alive.map { it.after(FramesEvent.RELEASED, true) }) {
+            assertEquals(null, frames.wakeInMs)
+            for (event in FramesEvent.entries) {
+                assertEquals(null, frames.after(event, true).wakeInMs, "$event")
+                assertEquals(null, frames.after(event, false).wakeInMs, "$event, uncovered")
+            }
+            // All that makes a map able to draw, twice over, then a view that is woken.
+            val next = again + again + FramesEvent.WOKEN + FramesEvent.WOKEN
+            val told = next.runningFold(frames) { before, event -> before.after(event, true) }
+            assertEquals(List(told.size) { null }, told.map { it.wakeInMs })
+            assertEquals(0, asked(told.last()))
+        }
     }
 }
