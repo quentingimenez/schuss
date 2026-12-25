@@ -2,10 +2,13 @@ package io.github.quentingimenez.schuss
 
 import android.app.Activity
 import android.content.res.Configuration
+import android.view.View
+import android.view.ViewGroup
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.quentingimenez.schuss.design.SchussPalette
 import io.github.quentingimenez.schuss.design.SchussTokens
 import org.junit.Assert.assertEquals
+import org.maplibre.android.maps.MapView
 
 /** The argument [name] of the run: `scheme` (android-emulator.yml), `coreVersion` (the build). */
 fun argument(name: String): String =
@@ -29,3 +32,10 @@ fun givre(activity: Activity): SchussPalette {
     assertEquals("the mode of the system", dark, nightMode == Configuration.UI_MODE_NIGHT_YES)
     return if (dark) SchussTokens.givreDark else SchussTokens.givreLight
 }
+
+/** The view of MapLibre in [view], if it has one. */
+fun mapView(view: View): MapView? =
+    view as? MapView
+        ?: (view as? ViewGroup)?.let { group ->
+            (0 until group.childCount).firstNotNullOfOrNull { mapView(group.getChildAt(it)) }
+        }

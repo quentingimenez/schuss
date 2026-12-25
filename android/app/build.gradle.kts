@@ -419,6 +419,9 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.compose.ui)
     implementation(libs.activity.compose)
+    // The map: MapLibre Native Android in its build for OpenGL ES, which every phone has. Its
+    // default build draws with Vulkan, which a phone of minSdk may lack: the app stops there.
+    implementation(libs.maplibre.android)
     testImplementation(libs.junit4)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
