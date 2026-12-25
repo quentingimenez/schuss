@@ -1,6 +1,5 @@
 package io.github.quentingimenez.schuss
 
-import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.util.TypedValue
@@ -15,8 +14,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
-import io.github.quentingimenez.schuss.design.SchussTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,16 +23,13 @@ import org.junit.runner.RunWith
 /**
  * The shell on a device, run once with the system light and once dark: the argument `scheme`
  * (android-emulator.yml) names the mode the run set with `cmd uimode night`, and the argument
- * `coreVersion` (app/build.gradle.kts) the version of the workspace in the root Cargo.toml.
+ * `coreVersion` (app/build.gradle.kts) the version of the workspace in the root Cargo.toml. The
+ * app has no map yet: it shows the shell of a map that loads (ShellStatesTest shows the others).
  */
 @RunWith(AndroidJUnit4::class)
 class ShellTest {
     @get:Rule
     val compose = createAndroidComposeRule<MainActivity>()
-
-    private fun argument(name: String): String =
-        InstrumentationRegistry.getArguments().getString(name)
-            ?: error("run with the instrumentation argument $name")
 
     @Test
     fun showsTheNameOfTheAppItsStatusAndTheVersionOfTheRustCore() {
@@ -49,32 +43,23 @@ class ShellTest {
 
     @Test
     fun drawsGivreInTheSchemeOfTheSystem() {
-        val dark =
-            when (argument("scheme")) {
-                "light" -> false
-                "dark" -> true
-                else ->
-                    error(
-                        "run with -Pandroid.testInstrumentationRunnerArguments.scheme=light or dark",
-                    )
-            }
-        val nightMode =
-            compose.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        assertEquals("the mode of the system", dark, nightMode == Configuration.UI_MODE_NIGHT_YES)
-        val background = if (dark) SchussTokens.givreDark.bg else SchussTokens.givreLight.bg
+        val palette = givre(compose.activity)
+        // Where the map will be: the colour of a map that has nothing to draw yet.
+        val base = palette.mapBase
         val pixels = compose.onNodeWithTag(SHELL).captureToImage().toPixelMap()
-        assertEquals(background, pixels[1, 1])
+        assertEquals(base, pixels[1, 1])
         // Black is also what an empty capture gives: the texts must be drawn on it.
         var drawn = 0
         for (x in 0 until pixels.width) {
             for (y in 0 until pixels.height) {
-                if (pixels[x, y] != background) {
+                if (pixels[x, y] != base) {
                     drawn += 1
                 }
             }
         }
-        assertTrue("the shell draws its texts on its background", drawn > 0)
-        // The window under Compose, and from Android 12 the splash screen, have that colour too.
+        assertTrue("the shell draws its texts over the place of the map", drawn > 0)
+        // The window under Compose, and from Android 12 the splash screen, have its background.
+        val background = palette.bg
         val window = compose.activity.window.decorView.background as ColorDrawable
         assertEquals(background.toArgb(), window.color)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
