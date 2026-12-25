@@ -23,7 +23,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 
 private const val STARTS = 30
-private const val VARIANT = 20
+private const val VARIANT = 30
 private const val WAIT = 3_000L
 
 /** One start of the app: when its map was uncovered, if ever, and what was seen. */
@@ -67,8 +67,9 @@ private class LostFrames(
             "lose" -> FirstFrames.loseFrames(view) { on }
             "block" -> FirstFrames.block(view, released)
             else ->
+                // MapLibre uncovers its view from a listener of this kind, added before this one.
                 view.addOnDidFinishRenderingFrameListener(
-                    MapView.OnDidFinishRenderingFrameListener { _, _, _ ->
+                    MapView.OnDidFinishRenderingFrameWithStatsListener { _, _ ->
                         if (on) {
                             view.foreground = ColorDrawable(Color.MAGENTA)
                         }
@@ -135,6 +136,8 @@ private fun start(
     onMain: (() -> Unit) -> Unit,
     lost: Long = 0,
     way: String = "lose",
+    wait: Long = WAIT,
+    whole: Boolean = false,
     launched: () -> Unit,
 ): Start {
     // What [way] does lasts until [lost] ms after the style has loaded, if it is not zero.
@@ -165,7 +168,8 @@ private fun start(
             }
         }
         look()
-        while (uncovered == null && FirstFrames.now() < WAIT) {
+        // [whole]: the start is watched for all of [wait], uncovered or not.
+        while ((whole || uncovered == null) && FirstFrames.now() < wait) {
             SystemClock.sleep(25)
             val loaded = FirstFrames.events.firstOrNull { "its style has loaded" in it }
             val since = loaded?.substringBefore(' ')?.toLong()
@@ -230,14 +234,15 @@ private fun report(
         val styled = alone.dropWhile { "its style has loaded" !in it }
         val threw = styled.takeWhile { "log: E" !in it }.count { "gl: onDrawFrame" in it } + 1
         val odd = start.log.count { "eglCodecCommon" in it }
-        // The frames that finish from 500 to 1000 ms and from 2300 to 2800 ms after the style.
+        // The frames that finish in each half second after the style has loaded.
         val all = start.events.takeWhile { "test: asks for one frame" !in it }
         val loaded = all.firstOrNull { "its style has loaded" in it }?.substringBefore(' ')
         val since = loaded?.toLong() ?: 0L
         val finished = all.filter { "frame: did finish" in it }.map { it.substringBefore(' ') }
-        val late = finished.count { it.toLong() - since in 500..1_000 }
-        val later = finished.count { it.toLong() - since in 2_300..2_800 }
-        val pending = "style at $loaded, $late frames from 500 to 1000 ms after, $later later"
+        val after = finished.map { it.toLong() - since }.filter { it >= 0 }
+        val halves = (0L until 12L).map { half -> after.count { it / 500 == half } }
+        val seen = (all.lastOrNull()?.substringBefore(' ')?.toLong() ?: 0L) - since
+        val pending = "style at $loaded, seen $seen ms after, frames by half second $halves"
         // A frame that started and did not finish before the next one started, or at all.
         var unfinished = 0
         var open = false
@@ -298,11 +303,16 @@ class FirstFramesDiagnostic {
         lost: Long = 0,
         retries: Boolean = false,
         way: String = "lose",
+        whole: Boolean = false,
     ): String {
         FirstFrames.style = style
         FirstFrames.retries = retries
         try {
-            return report(name, (1..count).map { start(it, true, onMain, lost, way) {} })
+            val wait = if (whole) 7_000L else WAIT
+            return report(
+                name,
+                (1..count).map { start(it, true, onMain, lost, way, wait, whole) {} },
+            )
         } finally {
             FirstFrames.style = null
             FirstFrames.retries = false
@@ -310,26 +320,21 @@ class FirstFramesDiagnostic {
     }
 
     @Test
-    fun startsOfTheAppWhoseThreadIsBlockedWhileTheStyleLoads() {
-        val name = "the app, its thread blocked until 300 ms after the style"
-        fail(starts(name, VARIANT, null, lost = 300, way = "block"))
-    }
-
-    @Test
-    fun startsOfTheAppWhoseThreadIsBlockedWhileTheStyleLoadsAndThatAsksAgain() {
-        val name = "the app, its thread blocked until 300 ms after the style, asking again"
-        fail(starts(name, VARIANT, null, lost = 300, retries = true, way = "block"))
-    }
-
-    @Test
     fun startsOfTheAppWhoseViewIsHeldCovered() {
         val name = "the app, its view held covered"
-        fail(starts(name, VARIANT, null, lost = 60_000, way = "hold"))
+        fail(starts(name, VARIANT, null, lost = 60_000, way = "hold", whole = true))
     }
 
     @Test
     fun startsOfTheAppWhoseViewIsHeldCoveredAndThatAsksAgain() {
         val name = "the app, its view held covered, asking again"
-        fail(starts(name, VARIANT, null, lost = 60_000, retries = true, way = "hold"))
+        val asks = true
+        fail(starts(name, VARIANT, null, lost = 60_000, retries = asks, way = "hold", whole = true))
+    }
+
+    @Test
+    fun startsOfTheAppThatAsksAgainWatchedForSevenSeconds() {
+        val name = "the app, asking again, its view left alone"
+        fail(starts(name, VARIANT, null, retries = true, whole = true))
     }
 }
