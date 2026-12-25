@@ -1,9 +1,11 @@
 package io.github.quentingimenez.schuss.core
 
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
+import java.nio.file.StandardOpenOption
 
 /** The points of a file: 10 minutes at a point a second. */
 private const val POINTS_PER_FILE = 600
@@ -13,19 +15,29 @@ private const val POINTS_PER_FILE = 600
  * of the device in milliseconds since 1970 UTC. Its files go to [directory], under the first free
  * name of [recordingStem]: null when there is none, and nothing starts. [start] stays as it is
  * when the name moves forward. It writes no file yet: the first one comes with the first kept
- * point, in [directory], made by then when it is missing. [open] opens a new file for writing: a
- * test gives one that fails.
+ * point, in [directory], made by then when it is missing. [open] makes a new file and opens it
+ * for writing, or fails when its name is there already: no file that exists is ever opened for
+ * writing. A test gives one that fails. One thread makes every call of a recording (see
+ * [Recording]).
  */
 fun startRecording(
     start: Long,
     directory: File,
-    open: (File) -> OutputStream = { FileOutputStream(it) },
+    open: (File) -> OutputStream = {
+        Files.newOutputStream(it.toPath(), StandardOpenOption.CREATE_NEW)
+    },
 ): Recording? {
     val stem = recordingStem(start, directory.list().orEmpty().toSet()) ?: return null
     return Recording(TrackFilter(start), directory, stem, open)
 }
 
-/** A recording: its filter, its files of 600 points at most, and its summary. */
+/**
+ * A recording: its filter, its files of 600 points at most, and its summary.
+ *
+ * It has no lock: one thread makes every call, [offer], [stop], and the readings of [summary] and
+ * of [failed]. A [stop] while another thread is in [offer] could write to a closed file, and show
+ * a write that failed after a stop that went well.
+ */
 class Recording internal constructor(
     private val filter: TrackFilter,
     private val directory: File,
@@ -35,6 +47,9 @@ class Recording internal constructor(
     private val tally = SummaryTally()
     private var rejected = 0
     private var file: OutputStream? = null
+
+    /** The file that this recording has just made, as long as it holds no point. */
+    private var empty: File? = null
     private var over = false
 
     /** The summary kept up to date, with the rejected points. It stays after [stop]. */
@@ -52,8 +67,11 @@ class Recording internal constructor(
      * Gives [point] to the filter. A kept point is one line at the end of the current file,
      * flushed to the system before the call returns, and it counts in the summary; a rejected
      * point only counts as rejected. When the write fails, or when the file to open exists
-     * already, the recording stops and the point counts nowhere. Once the recording is over, by
-     * [stop] or by a write that failed, a point changes nothing. It never throws.
+     * already, the recording stops and the point counts nowhere. A file made for this point then
+     * holds none, even with the start of its line: it is deleted, and it is a write that failed
+     * whether it deletes or not. No other file is. Once the recording is over, by [stop] or by a
+     * write that failed, a point changes nothing. No failure of the file system comes out of it,
+     * an [IOException] or a path that is none: only what an [open] of a test throws besides.
      */
     fun offer(point: TrackPoint) {
         if (over) return
@@ -64,10 +82,11 @@ class Recording internal constructor(
         } else {
             failed = true
             stop()
+            empty?.delete()
         }
     }
 
-    /** Stops the recording and closes its file. It never throws. */
+    /** Stops the recording and closes its file. No [IOException] comes out of it. */
     fun stop() {
         over = true
         try {
@@ -84,8 +103,12 @@ class Recording internal constructor(
             val out = file.takeIf { tally.points % POINTS_PER_FILE != 0 } ?: next()
             out.write("${encodePoint(point)}\n".encodeToByteArray())
             out.flush()
+            empty = null
             true
         } catch (_: IOException) {
+            false
+        } catch (_: InvalidPathException) {
+            // The directory has a name that no path holds: no file opens.
             false
         }
 
@@ -95,8 +118,9 @@ class Recording internal constructor(
         file = null
         directory.mkdirs()
         val next = File(directory, trackFileName(stem, tally.points / POINTS_PER_FILE + 1))
-        // A file that exists is never opened for writing: nothing is written on it.
-        if (next.exists()) throw IOException("the file exists already")
-        return open(next).also { file = it }
+        return open(next).also {
+            file = it
+            empty = next
+        }
     }
 }

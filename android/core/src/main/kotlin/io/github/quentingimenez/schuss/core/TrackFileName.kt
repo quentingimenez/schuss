@@ -66,7 +66,7 @@ fun recordingStem(
  * The name of the file [number] of the recording [stem]: `<stem>-<number>.track`, the number from
  * 1 and on four digits at least.
  */
-fun trackFileName(
+internal fun trackFileName(
     stem: String,
     number: Int,
 ): String = "$stem-${number.toString().padStart(4, '0')}.track"
