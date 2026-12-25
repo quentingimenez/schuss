@@ -77,6 +77,9 @@ six règles, dans cet ordre ; sinon il est **rejeté**, pour la première règle
 - La distance est celle du grand cercle, par la formule de haversine, sur une sphère de rayon
   6 371 008,8 m :
   `d = 2R · asin(√(sin²(Δφ/2) + cos φ1 · cos φ2 · sin²(Δλ/2)))`, les angles en radians.
+  La formule est appliquée telle quelle, sans borner ce que reçoit `asin`. Entre deux points
+  presque aux antipodes, l'arrondi peut donner une distance qui n'est pas un nombre : le point
+  est alors rejeté `too_fast`, sur les deux apps.
 
 Les seuils : au-delà de 50 m, un point peut tomber sur une autre piste. 60 m/s font 216 km/h,
 plus qu'un skieur ou une remontée sur un domaine : au-dessus, c'est un saut du GPS. Après un
@@ -135,6 +138,10 @@ Au même endroit, la distance vaut 0 : le point est gardé dès `Δ` = 1 ms.
   d'écriture.
 - Le premier fichier naît avec le premier point gardé : un enregistrement sans point gardé ne
   laisse aucun fichier. Le dossier, lui, peut exister ou non avant ce premier point.
+- Un fichier sans point ne reste pas. Si la première écriture dans un fichier que l'app vient
+  de créer échoue, l'app le supprime, le premier comme un suivant. C'est une écriture qui
+  échoue, que la suppression réussisse ou non. L'app ne supprime aucun autre fichier : ni un
+  fichier qui existait déjà, ni un fichier où un point est écrit.
 - Un fichier contient 600 points au plus : 10 minutes à un point par seconde. Le 601e point
   gardé ouvre le fichier suivant. Un fichier fermé n'est plus jamais ouvert en écriture, et l'app
   n'ouvre jamais en écriture un fichier qui existe : un fichier abîmé coûte 10 minutes au plus.
@@ -345,6 +352,8 @@ Les mêmes sur Android et sur iOS :
   milieu, la dernière ligne sans saut de ligne ;
 - chaque frontière du résumé, et chaque état et frontière du baromètre ;
 - une écriture qui échoue arrête l'enregistrement, et un point donné ensuite ne change rien ;
+  l'écriture elle-même qui échoue, et pas seulement l'ouverture du fichier : la première d'un
+  fichier, qui ne reste pas, et une suivante, dont le fichier garde ses points ;
 - des propriétés : un point gardé est toujours après le précédent ; relire ce qu'on a écrit
   redonne les mêmes points ; les trois premières valeurs du résumé tenu à jour égalent celles
   du résumé relu ; aucune suite de points ne fait planter le filtre.
