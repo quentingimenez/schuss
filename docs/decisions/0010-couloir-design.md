@@ -59,9 +59,9 @@ trace de la proposition.
 npm ou le workflow, et sur `main`. `cargo xtask verify` en rejoue les commandes : `design-npm`,
 `design-tests`, `design-dist`, `design-audit` (`scripts/ci/npm-audit.mjs design`, le même audit
 sur `design/package-lock.json`, avec `scripts/ci/npm-audit-allow-design.json`), et avec
-`--mutants`, `design-mutation` (Stryker sur tout le JavaScript de `design/`, sur une PR
-seulement). Un workflow ne peut pas changer de dossier : chaque commande part de la racine,
-avec `npm --prefix design`.
+`--mutants`, `design-mutation` (Stryker sur les lignes changées des modules de `design/`, sur
+une PR seulement, depuis #58 ; avant, sur tout le JavaScript du couloir). Un workflow ne peut
+pas changer de dossier : chaque commande part de la racine, avec `npm --prefix design`.
 
 **La règle du contrat.** Le couloir design change `tokens.json` et régénère `dist/` dans sa
 propre PR ; une PR qui change `dist/` le signale dans son rapport comme un changement de

@@ -1,10 +1,15 @@
-// Mutation testing of the JavaScript of the design lane: the colour maths, the gate, the build and
-// the marks.
+// Mutation testing of the JavaScript of the design lane: the colour maths, the gate, the build,
+// the marks and the script of the mutation itself. `npm run test:mutation` (mutate-diff.mjs)
+// mutates the lines that a branch changes: it gives Stryker their ranges as `--mutate`, and reads
+// the JSON report to count the mutants tested. `npm run test:mutation:full` mutates everything
+// that `mutate` names.
 // node:test has no Stryker runner: the command runner runs the whole suite for each mutant, in one
 // process (--test-isolation=none), so that the marks are drawn once for all the test files. It
 // leaves out the test that compares the committed dist/ with the build: any change to what the
 // build writes fails it, so it would hide the mutants that no test of meaning kills. The CI runs
 // it in design-tests, and design-dist compares dist/ too.
+import { REPORT } from './mutate-diff.mjs';
+
 export default {
   mutate: ['*.mjs', '!stryker.config.mjs'],
   testRunner: 'command',
@@ -14,7 +19,8 @@ export default {
   // that has not finished it 30 s past one and a half times the first run is a timeout.
   concurrency: 4,
   timeoutMS: 30000,
-  reporters: ['clear-text', 'progress'],
+  reporters: ['clear-text', 'progress', 'json'],
+  jsonReporter: { fileName: REPORT },
   // Kill or justify: any surviving mutant fails the run. A justified one carries a
   // `// Stryker disable next-line <mutator>: <reason>` comment next to the code.
   thresholds: { high: 100, low: 100, break: 100 },

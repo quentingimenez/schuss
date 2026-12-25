@@ -5,15 +5,15 @@
 //!
 //! `--mutants` adds, after the battery, the mutation testing of the diff: cargo-mutants on the
 //! `.rs` lines changed since the merge base of `HEAD` and [`upstream`], then Stryker on the
-//! gate scripts, as the `gate mutation` workflow runs it, on design/, on style/, on the changed
-//! lines of web/, and Pitest on the changed lines of the pure Kotlin of android/
-//! ([`crate::pitest`]). The verdict line of the Rust step notes how many mutants cargo-mutants
-//! tested: a pass without mutants shows `0 mutants tested`. The one of `web-mutation` notes how
-//! many mutants Stryker tested, or `nothing to mutate`, from the last line of
-//! `web/scripts/mutate-diff.mjs`; the one of `android-mutation`, how many mutants Pitest tested,
-//! or `nothing to mutate`. A mutation stage whose workflow filters the paths of its PRs runs only
-//! when the change touches one of them, as on a PR; otherwise its line is `SKIP <name>: <why>`,
-//! which is not a failure ([`crate::path_filter`]).
+//! gate scripts, as the `gate mutation` workflow runs it, on the changed lines of design/, on
+//! style/, on the changed lines of web/, and Pitest on the changed lines of the pure Kotlin of
+//! android/ ([`crate::pitest`]). The verdict line of the Rust step notes how many mutants
+//! cargo-mutants tested: a pass without mutants shows `0 mutants tested`. The one of
+//! `web-mutation` notes how many mutants Stryker tested, or `nothing to mutate`, from the last
+//! line of `web/scripts/mutate-diff.mjs`; the one of `android-mutation`, how many mutants Pitest
+//! tested, or `nothing to mutate`. A mutation stage whose workflow filters the paths of its PRs
+//! runs only when the change touches one of them, as on a PR; otherwise its line is
+//! `SKIP <name>: <why>`, which is not a failure ([`crate::path_filter`]).
 //!
 //! Every stage runs a command line of a workflow verbatim. The mutation steps of Rust and Android
 //! are the exceptions: `rust.yml` runs the first through `cargo xtask mutants` ([`MUTANTS_CI`]),
@@ -491,6 +491,7 @@ pub const MUTATION_STAGES: &[Stage] = &[
         command: &["npm", "run", "test:mutation"],
         offline: None,
     },
+    // The changed lines of design/, from the merge base with the upstream of `run_mutants`.
     Stage {
         name: "design-mutation",
         workflow: Workflow::Design,
@@ -1633,6 +1634,66 @@ sudo udevadm trigger --name-match=kvm
         assert_eq!(
             crate::parse(&task),
             Ok(crate::Task::Pitest { offline: true })
+        );
+    }
+
+    /// The command line of the mutation stage `name`, as its workflow writes it.
+    fn mutation_line(name: &str) -> String {
+        let stage = MUTATION_STAGES.iter().find(|stage| stage.name == name);
+        stage.unwrap().argv(false).join(" ")
+    }
+
+    /// The mutation of the diff of design/ and of web/ starts from the merge base of the PR: the
+    /// job that runs it checks out the whole history, without which git finds no merge base.
+    #[test]
+    fn a_job_that_mutates_the_diff_of_a_lane_checks_out_the_whole_history() {
+        for (name, text, stage) in [
+            ("design.yml", DESIGN_YML, "design-mutation"),
+            ("web.yml", WEB_YML, "web-mutation"),
+        ] {
+            let mutation = mutation_line(stage);
+            let jobs = workflow::read(text).unwrap().jobs;
+            let depths: Vec<Option<&str>> = jobs
+                .iter()
+                .filter(|job| {
+                    job.steps
+                        .iter()
+                        .any(|step| step.run.as_deref() == Some(mutation.as_str()))
+                })
+                .flat_map(|job| &job.steps)
+                .filter(|step| {
+                    step.uses
+                        .as_deref()
+                        .is_some_and(|uses| uses.starts_with("actions/checkout@"))
+                })
+                .map(|step| {
+                    step.with
+                        .iter()
+                        .find(|(input, _)| input == "fetch-depth")
+                        .map(|(_, depth)| depth.as_str())
+                })
+                .collect();
+            assert_eq!(
+                depths,
+                [Some("0")],
+                "{name}: the fetch-depth of the checkout of the job that runs {mutation}"
+            );
+        }
+    }
+
+    /// The design job mutates the changed lines only (#58): it may take 20 minutes at most, as
+    /// the job of web/, and more than the 8 minutes that a Linux lane aims for (docs/agents.md).
+    #[test]
+    fn the_design_job_may_take_20_minutes_at_most() {
+        let jobs = workflow::read(DESIGN_YML).unwrap().jobs;
+        let timeouts: Vec<Option<&str>> = jobs.iter().map(|job| job.timeout.as_deref()).collect();
+        let minutes: Vec<Option<u32>> = timeouts
+            .iter()
+            .map(|timeout| timeout.and_then(|text| text.parse().ok()))
+            .collect();
+        assert!(
+            matches!(minutes.as_slice(), [Some(9..=20)]),
+            "design.yml has one job, which may take 9 to 20 minutes: {timeouts:?}"
         );
     }
 

@@ -7,7 +7,7 @@
 > types, Vitest, build, Playwright avec axe), SchussKit (iOS, sous Linux) et le couloir android
 > (une coquille : ktlint, Android Lint, tests JVM, Paparazzi, build debug, OSV-Scanner ;
 > l'émulateur en CI seulement) ; `--mutants` mute le diff Rust, les scripts de `scripts/ci/`, le
-> JavaScript de `design/` et de `style/` et les lignes changées de `web/` et d'`android/`, et la
+> JavaScript de `style/` et les lignes changées de `design/`, de `web/` et d'`android/`, et la
 > CI mute le diff Rust de chaque PR. L'app iOS se construit et se teste en CI macOS seulement ;
 > Muter y mute les fichiers source de SchussKit que la PR change
 > ([décision 0014](decisions/0014-couloir-ios.md)).
@@ -109,8 +109,9 @@ Comme dans LiveChat :
   changées depuis la base commune de `HEAD` et de la base du diff (plus bas), puis
   `gate-mutation` (`npm run test:mutation`, Stryker sur les scripts de `scripts/ci/` : le gate,
   l'audit npm et le garde-fou des fixtures dorées), `design-mutation`
-  (`npm --prefix design run test:mutation`, Stryker sur tout le JavaScript de `design/`),
-  `style-mutation` (`npm --prefix style run test:mutation`, de même sur `style/`) et
+  (`npm --prefix design run test:mutation`, Stryker sur les lignes des modules de `design/`
+  changées depuis la même base), `style-mutation` (`npm --prefix style run test:mutation`,
+  Stryker sur tout le JavaScript de `style/`) et
   `web-mutation` (`npm --prefix web run test:mutation`, Stryker sur les lignes de `web/src` et
   des scripts de `web/scripts` changées depuis la même base ; sa ligne donne le nombre de mutants
   testés, `PASS web-mutation (35 mutants tested)`, ou `(nothing to mutate)` sans ligne
@@ -200,7 +201,7 @@ Les étapes en place :
 | design-tests | `npm --prefix design test` : le contraste WCAG de chaque paire de `design/checks.json` dans les quatre palettes (Givre et Poudreuse, en clair et en sombre), l'écart CIEDE2000 entre l'accent et chaque piste en vision normale et en daltonisme simulé (Machado 2009), la génération des jetons ([décision 0010](decisions/0010-couloir-design.md)) | `design.yml` |
 | design-dist | `npm --prefix design run check` : `design/dist/` est, octet pour octet, ce qu'écrit la génération, sans l'écraser | `design.yml` |
 | design-audit | `node scripts/ci/npm-audit.mjs design` : l'audit de `npm-audit` sur `design/package-lock.json` | `design.yml` |
-| design-mutation (`--mutants`) | `npm --prefix design run test:mutation` | `design.yml`, sur une PR |
+| design-mutation (`--mutants`) | `npm --prefix design run test:mutation` : `design/mutate-diff.mjs` donne à Stryker les lignes changées des modules de la racine de `design/` (`*.mjs`, sans la config de Stryker), et leurs nouveaux fichiers en entier ; sans ligne changée, il ne lance pas Stryker. Stryker ne teste que les mutants contenus en entier dans ces lignes : une instruction de plusieurs lignes dont une seule change n'est pas mutée, et des lignes seulement retirées ne mutent rien. Un diff sans ligne de module (des tests, la config de Stryker, `package.json`, des données) ne mute rien non plus. Un module dont le nom porte une virgule ou un caractère de motif (`*`, `?`, `[`, `]`, `{`, `}`, `!`, `\`) fait échouer l'étape : Stryker lirait autre chose que ce fichier. La mutation complète est `npm --prefix design run test:mutation:full` | `design.yml`, sur une PR |
 | style-npm | `npm --prefix style ci --ignore-scripts` : le lockfile du style de carte | `style.yml` |
 | style-tests | `npm --prefix style test` : chaque style valide pour `@maplibre/maplibre-gl-style-spec`, ses couleurs toutes des jetons de `design/dist/`, la couleur et le pictogramme de chaque difficulté dans chaque convention, un rendu neutre pour le reste, le contraste des noms (AAA) et des pistes sur le fond, dans les quatre palettes ([décision 0016](decisions/0016-style-de-carte.md)) | `style.yml` |
 | style-dist | `npm --prefix style run check` : `style/dist/` et `style/review.html` sont, octet pour octet, ce qu'écrit la génération | `style.yml` |
@@ -283,7 +284,7 @@ Les étapes prévues, qui s'ajoutent avec leurs couloirs :
 | Avant prod | Propriétés : proptest dans `core/tests/properties.rs` et `pipeline/tests/properties.rs`, kotest-property dans `android/core`, fast-check sur le web | dans `verify` | bloquant |
 | Avant prod | **Contrats gelés** : le format de paquet et l'API du cœur ont des fixtures dorées versionnées (`fixtures/golden/`, une par contrat et par version), intouchables comme le protocole v2 de LiveChat : `scripts/ci/golden.mjs` refuse qu'une PR modifie, supprime, renomme ou change le mode d'une fixture déjà sur `main`, ou qu'un attribut git en réécrive les octets, dans l'arbre final de la PR comme dans l'arbre de travail. **Parité** : les mêmes scénarios tournent en Rust, Swift, Kotlin et sur le web | dans `verify` et la CI iOS | bloquant |
 | Avant prod | Fuzz des parseurs (GPX, paquet, GeoJSON) | `cargo xtask fuzz-check` et le test de chaque couloir qui rejoue ses graines, à chaque PR ; `cargo xtask fuzz --seconds 45` chaque nuit | `fuzz-check` et graines bloquants ; la nuit, un signal |
-| Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` et `android/strings`, Stryker (web), Muter (iOS, macOS) | `cargo xtask verify --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
+| Avant prod | Mutation du diff : cargo-mutants (Rust), Pitest sur `android/core` et `android/strings`, Stryker (web, design), Muter (iOS, macOS) | `cargo xtask verify --mutants` ; Muter en CI macOS | PR bloquante, zéro manqué non justifié |
 | Avant prod | Mutation par zone, la nuit, mesurée contre `scripts/mutants-baseline.json` (`caught_pct`, `min_mutants` comme plancher, zone « provisoire » avant sa première mesure) | nightly | score ≥ baseline |
 | Avant prod | Interface : Playwright de bout en bout (web) ; émulateur Android à chaque PR, sur la version la plus ancienne prise en charge et une récente ; XCUITest sur simulateur ; captures (Paparazzi, swift-snapshot-testing) en clair et en sombre | CI | bloquant |
 | Avant prod | Exploration au hasard du web avec Bombadil, comme LiveChat | CI | avertissement |
@@ -370,8 +371,8 @@ autres portes de Stryker :
 - un script de `package.json` qui lance Stryker est `stryker run`, sans option ;
 - rien ne configure Babel (fichier de config ou clé `babel`), qui changerait ce que lit Stryker.
 
-Un couloir qui lance Stryker par son propre script (le web, avec `--mutate` sur les lignes
-changées) teste ce script lui-même. Le test du garde,
+Un couloir qui lance Stryker par son propre script (le web et le design, avec `--mutate` sur les
+lignes changées) teste ce script lui-même. Le test du garde,
 `scripts/ci/tests/stryker-directives.test.mjs`, tourne dans `repo-tests` et dans les contrôles du
 dépôt en CI. Sans lui, une seule ligne `// Stryker disable all` cachait des mutants et donnait
 quand même un score de 100 %.

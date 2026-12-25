@@ -50,7 +50,7 @@ test('package.json declares every program that its scripts and Stryker run', () 
   // checker or a plugin is a package of its own.
   assert.ok(DECLARED.includes('@stryker-mutator/core'));
   assert.equal(STRYKER.testRunner, 'command');
-  assert.deepEqual(STRYKER.reporters, ['clear-text', 'progress']);
+  assert.deepEqual(STRYKER.reporters, ['clear-text', 'progress', 'json']);
   assert.deepEqual([STRYKER.checkers, STRYKER.plugins], [undefined, undefined]);
 });
 

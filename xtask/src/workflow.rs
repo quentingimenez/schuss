@@ -39,6 +39,8 @@ pub struct Job {
     pub keys: Vec<String>,
     /// `runs-on:`, the label of its runner.
     pub runs_on: Option<String>,
+    /// `timeout-minutes:`.
+    pub timeout: Option<String>,
     /// The names that its `env:` sets.
     pub env: Vec<String>,
     /// The leaves of `strategy:`, in order, each with its path from `strategy`:
@@ -134,6 +136,9 @@ fn read_job(id: String, job: &Yaml) -> Result<Job, String> {
     let runs_on = get(job, "runs-on")
         .map(|label| scalar(label, &format!("{place}: runs-on")))
         .transpose()?;
+    let timeout = get(job, "timeout-minutes")
+        .map(|minutes| scalar(minutes, &format!("{place}: timeout-minutes")))
+        .transpose()?;
     let mut strategy = Vec::new();
     if let Some(value) = get(job, "strategy") {
         leaves(value, &place, "strategy", &mut strategy)?;
@@ -141,6 +146,7 @@ fn read_job(id: String, job: &Yaml) -> Result<Job, String> {
     Ok(Job {
         keys: keys(job, &place)?,
         runs_on,
+        timeout,
         env: env(job, &place)?,
         strategy,
         steps,
@@ -322,6 +328,7 @@ jobs:
                         id: "first".to_owned(),
                         keys: strings(&["name", "runs-on", "env", "steps"]),
                         runs_on: Some("ubuntu-24.04".to_owned()),
+                        timeout: None,
                         env: strings(&["JOB_LEVEL"]),
                         strategy: Vec::new(),
                         steps: vec![
@@ -354,6 +361,7 @@ jobs:
                         id: "second".to_owned(),
                         keys: strings(&["if", "steps"]),
                         runs_on: None,
+                        timeout: None,
                         env: Vec::new(),
                         strategy: Vec::new(),
                         steps: vec![run("flow style"), run("quoted key")],
@@ -427,6 +435,34 @@ jobs:
                 ),
                 (Vec::new(), Vec::new()),
             ])
+        );
+    }
+
+    #[test]
+    fn read_keeps_the_timeout_of_a_job_apart_from_those_of_its_steps() {
+        let text = "\
+jobs:
+  a:
+    timeout-minutes: 20
+    steps:
+      - run: x
+        timeout-minutes: 5
+  b:
+    steps:
+      - run: y
+        timeout-minutes: 5
+";
+        let timeouts = read(text).map(|workflow| {
+            workflow
+                .jobs
+                .into_iter()
+                .map(|job| job.timeout)
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(timeouts, Ok(vec![Some("20".to_owned()), None]));
+        assert_eq!(
+            read("jobs:\n  a:\n    timeout-minutes: [20]\n"),
+            Err("job a: timeout-minutes is not a string".to_owned())
         );
     }
 
