@@ -15,7 +15,8 @@ struct StyledMap: UIViewRepresentable {
 
     func updateUIView(_ map: MapLibreMap, context: Context) {
         map.report = report
-        map.show(MapStyle.bundled(for: appearance))
+        let other: Scheme = appearance.scheme == .dark ? .light : .dark
+        map.show(MapStyle.bundled(for: Appearance(theme: appearance.theme, scheme: other)))
     }
 }
 
