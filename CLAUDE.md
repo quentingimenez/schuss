@@ -76,6 +76,7 @@ Ne présente rien comme compilé, testé ou vérifié qu'une étape existante n'
 | Sources de données, licences, attribution | [docs/donnees.md](docs/donnees.md) |
 | Identité visuelle | [docs/identite.md](docs/identite.md) |
 | Organisation des agents, GitHub, CI | [docs/agents.md](docs/agents.md) |
+| Travailler dans une session cloud, sans Coder | [docs/cloud.md](docs/cloud.md) |
 | Rigueur de test (le pipeline de LiveChat) | [docs/verification.md](docs/verification.md) |
 | Décisions prises depuis le cadrage | [docs/decisions/](docs/decisions/) |
 
