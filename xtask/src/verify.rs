@@ -406,6 +406,7 @@ pub const STAGES: &[Stage] = &[
             "ios/scripts/ipa.sh",
             "ios/scripts/mutate.sh",
             "ios/scripts/muter-verdict.sh",
+            "ios/scripts/simulator.sh",
             "ios/scripts/test.sh",
             "ios/scripts/xcframework.sh",
             "ios/scripts/xcode.sh",
@@ -2889,8 +2890,9 @@ sudo udevadm trigger --name-match=kvm
                 (
                     "ios-shellcheck",
                     "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh \
-                     ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh \
-                     ios/scripts/xcframework.sh ios/scripts/xcode.sh"
+                     ios/scripts/mutate.sh ios/scripts/muter-verdict.sh \
+                     ios/scripts/simulator.sh ios/scripts/test.sh ios/scripts/xcframework.sh \
+                     ios/scripts/xcode.sh"
                         .to_owned()
                 ),
                 (
