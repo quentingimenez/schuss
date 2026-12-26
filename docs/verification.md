@@ -274,7 +274,7 @@ Les étapes en place :
 | android-audit | `osv-scanner scan source --recursive android` : les alertes publiées contre les dépendances des lockfiles de Gradle | `android.yml` |
 | android-mutation (`--mutants`) | `cargo xtask pitest` : Pitest sur les lignes changées d'`android/core` et d'`android/strings` | `android.yml`, sur une PR |
 | ios-format | `swift format lint --strict --recursive ios` : le format du Swift du couloir ios | `ios.yml` |
-| ios-kit | `swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors` : l'apparence, le style et l'état de la carte, l'enregistrement des positions, le baromètre et la génération des textes ([décision 0014](decisions/0014-couloir-ios.md)) | `ios.yml` |
+| ios-kit | `swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors`, avec `TZ=Pacific/Kiritimati` (en UTC, le test du fuseau échoue) : l'apparence, le style et l'état de la carte, l'enregistrement des positions, le baromètre et la génération des textes ([décision 0014](decisions/0014-couloir-ios.md)) | `ios.yml` |
 | ios-shellcheck | `shellcheck` sur chaque script de `ios/scripts/`, nommé un par un : ceux que seuls les jobs macOS lancent | `ios.yml` |
 
 Le test anti-divergence lit chaque workflow avec un parseur YAML (`xtask/src/workflow.rs`) et

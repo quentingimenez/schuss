@@ -83,31 +83,40 @@ struct TrackSummaryTests {
     // or a duration never overflows.
     @Test("counts a time out of the bounds as the nearest bound, and does not crash")
     func outOfBounds() {
-        let ends = [trackPoint(0), trackPoint(253_402_300_799_999)]
-        for times in [[.min, .max], [-1, 253_402_300_800_000], [.max, .min, .max]] as [[Int64]] {
+        let rows: [(times: [Int64], expected: [Int])] = [
+            ([.min, .max], [2, 4_223_371_679, 253_402_300_800]),
+            ([-1, 253_402_300_800_000], [2, 4_223_371_679, 253_402_300_800]),
+            ([.max, .min, .max], [3, 0, 253_402_300_800]),
+        ]
+        for row in rows {
             var summary = TrackSummary()
-            for time in times { summary.keep(trackPoint(time)) }
-            let expected = TrackSummary(rereading: times.count == 2 ? ends : [ends[1]] + ends)
-            #expect(three(summary) == three(expected), "\(times)")
+            for time in row.times { summary.keep(trackPoint(time)) }
+            #expect(three(summary) == row.expected, "\(row)")
         }
     }
 
-    /// Over random kept points, each after the one before: the summary kept up to date and the
-    /// summary read again have the same first three values.
-    @Test("is the same kept up to date and read again", arguments: Array(UInt64(0)..<8))
-    func liveIsReread(seed: UInt64) {
+    /// Over random gaps between kept points: the count, the whole minutes of their sum, and the
+    /// longest one, whose seconds rounded up are written here. The summary kept up to date and
+    /// the summary read again both have them.
+    @Test("counts any gaps between kept points as the spec does", arguments: Array(UInt64(0)..<8))
+    func anyGaps(seed: UInt64) {
         var random = TrackRandom(state: seed)
-        let gaps: [Int64] = [1, 999, 1000, 1001, 9999, 10_000, 10_001, 59_999, 60_000, 60_001]
+        let gaps: [(milliseconds: Int64, seconds: Int)] = [
+            (1, 1), (999, 1), (1000, 1), (1001, 2), (9999, 10), (10_000, 10), (10_001, 11),
+            (59_999, 60), (60_000, 60), (60_001, 61),
+        ]
         for _ in 0..<50 {
-            var times: [Int64] = []
-            var time = Int64.random(in: 0...120_000, using: &random)
-            for _ in 0..<Int.random(in: 0...12, using: &random) {
-                times.append(time)
-                time += gaps.randomElement(using: &random) ?? 1
+            var times = [Int64(random.below(120_001))]
+            var (duration, longest) = (Int64(0), 0)
+            for _ in 0..<random.below(12) {
+                let gap = random.pick(gaps)
+                duration += gap.milliseconds
+                longest = max(longest, gap.seconds)
+                times.append(times[0] + duration)
             }
-            let kept = live(times)
-            #expect(kept.points == times.count)
-            #expect(three(kept) == three(reread(times)), "\(times)")
+            let expected = [times.count, Int(duration / 60_000), longest]
+            #expect(three(live(times)) == expected, "\(times)")
+            #expect(three(reread(times)) == expected, "\(times)")
         }
     }
 }

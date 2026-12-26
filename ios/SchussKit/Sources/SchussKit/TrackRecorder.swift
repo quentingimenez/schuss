@@ -15,20 +15,30 @@ public final class TrackRecorder {
     /// The file in progress, from the first kept point until the recording is over.
     private var file: FileHandle?
     private var stopped = false
-    /// Opens for writing a file that the recorder just created. A test gives an opening whose
-    /// file fails at a write.
-    var open: (URL) throws -> FileHandle = { try FileHandle(forWritingTo: $0) }
+    /// How the recorder opens a file that it just created.
+    private let open: (URL) throws -> FileHandle
 
     /// Starts a recording at `start`, in milliseconds since 1970, whose files go to `directory`.
     /// It writes nothing before its first kept point, whose file comes with the folder when it is
     /// missing. Nil when `start` is out of the bounds of the time or no name is left for its
     /// files. The start never moves, even when the name of the files moves a second on.
-    public init?(directory: URL, start: Int64) {
+    public convenience init?(directory: URL, start: Int64) {
+        self.init(directory: directory, start: start, open: TrackRecorder.opened)
+    }
+
+    /// The recorder of the tests: `open` opens each new file, and its file can fail at a write.
+    init?(directory: URL, start: Int64, open: @escaping (URL) throws -> FileHandle) {
         let names = TrackRecorder.names(in: directory)
         guard let stamp = TrackFiles.stamp(start: start, names: names) else { return nil }
         self.directory = directory
         self.stamp = stamp
+        self.open = open
         filter = TrackFilter(start: start)
+    }
+
+    /// Opens for writing a file that the recorder just created: the opening of the app.
+    static func opened(_ url: URL) throws -> FileHandle {
+        try FileHandle(forWritingTo: url)
     }
 
     /// Takes what the conversion gave for a position of the system. A kept point is written as a
