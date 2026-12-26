@@ -19,6 +19,7 @@ use std::time::Duration;
 
 const SETUP: &str = include_str!("../../scripts/cloud/setup.sh");
 const SETUP_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/cloud/setup.sh");
+const DOCKERFILE: &str = include_str!("../../.devcontainer/Dockerfile");
 const WAIT: Duration = Duration::from_secs(30);
 const TUNNEL: &str = "CONNECT maven.example:443 HTTP/1.1\r\nHost: maven.example:443\r\n";
 
@@ -73,21 +74,31 @@ echo "ls: cannot access '$folder': No such file or directory" >&2
 exit 2
 "#;
 
+/// The value that an `ENV` instruction of the Dockerfile gives the variable `name`.
+fn image_env(name: &str) -> &'static str {
+    let lines = DOCKERFILE.lines().filter(|line| !line.starts_with('#'));
+    let mut words = lines.flat_map(str::split_whitespace);
+    words
+        .find_map(|word| word.strip_prefix(name)?.strip_prefix('='))
+        .unwrap()
+}
+
 /// `setup.sh --check` as a session without the tools runs it: on a PATH that has only what the
-/// script itself calls, and an `ls` that finds nothing.
-fn check(name: &str) -> Run {
+/// script itself calls and an `ls` that finds nothing, with `variables` in the environment.
+fn check(name: &str, variables: &[(&str, &str)]) -> Run {
     let path = directory(name);
-    for program in ["bash", "uname"] {
+    for program in ["bash", "env", "uname", "grep"] {
         symlink(format!("/usr/bin/{program}"), path.join(program)).unwrap();
     }
     let ls = path.join("ls");
     std::fs::write(&ls, LS).unwrap();
     std::fs::set_permissions(&ls, PermissionsExt::from_mode(0o755)).unwrap();
     let mut check = Command::new(path.join("bash"));
-    run(check
+    check
         .args([SETUP_FILE, "--check"])
         .env_clear()
-        .env("PATH", path))
+        .env("PATH", path);
+    run(check.envs(variables.iter().copied()))
 }
 
 /// A stand-in for the proxy of a session, on the loopback: its address, and the head of the one
@@ -133,7 +144,7 @@ fn schuss_jvm(name: &str, proxy: Option<&str>, command: &[&str]) -> Run {
 /// package of Android, even when the error of a command has the version in it.
 #[test]
 fn the_check_fails_with_a_line_for_each_pinned_tool_that_does_not_answer() {
-    let (code, printed, errors) = check("no-tool");
+    let (code, printed, errors) = check("no-tool", &[]);
     assert_eq!(code, Some(1), "{printed}");
     assert!(errors.contains("the lines marked FAIL"), "{errors}");
     assert!(
@@ -166,6 +177,45 @@ fn the_check_fails_with_a_line_for_each_pinned_tool_that_does_not_answer() {
             "{word}\n{printed}"
         );
     }
+}
+
+/// A session is told which variable of its environment is missing or wrong: the check passes a
+/// variable that has the value of the workspace image, and fails one that is not set, that has
+/// another value, or whose value only starts like the right one.
+#[test]
+fn the_check_of_a_session_reads_the_variables_of_its_environment() {
+    let image = [
+        "JAVA_HOME",
+        "ANDROID_HOME",
+        "ANDROID_NDK_HOME",
+        "ANDROID_NDK_ROOT",
+    ];
+    let mut variables: Vec<(&str, &str)> = image.map(|name| (name, image_env(name))).to_vec();
+    variables.push((
+        "PLAYWRIGHT_BROWSERS_PATH",
+        image_env("PLAYWRIGHT_BROWSERS_PATH"),
+    ));
+    variables.extend(["RUSTUP_HOME", "CARGO_HOME"].map(|name| (name, pin(name))));
+    let ok =
+        |(name, value): (&str, &str)| format!("ok    grep -xF {name}={value}: {name}={value}\n");
+    let (code, printed, _) = check("variables", &variables);
+    assert_eq!(code, Some(1), "the tools are still missing\n{printed}");
+    for variable in &variables {
+        assert!(printed.contains(&ok(*variable)), "{variable:?}\n{printed}");
+    }
+
+    let wrong = [
+        ("JAVA_HOME", "/usr/lib/jvm/java-21"),
+        ("ANDROID_HOME", "/opt/android-sdk-old"),
+    ];
+    let (_, printed, _) = check("wrong-variables", &[&wrong[..], &variables[2..]].concat());
+    for (name, value) in &variables[..2] {
+        let failed = format!("FAIL  grep -xF {name}={value}: expected {name}={value}, got: \n");
+        assert!(printed.contains(&failed), "{name}\n{printed}");
+    }
+    assert!(printed.contains(&ok(variables[2])), "{printed}");
+    let (_, printed, _) = check("no-variable", &[]);
+    assert!(!printed.contains("ok  "), "{printed}");
 }
 
 /// The relay gives the proxy the credentials of the session, decoded, in place of those of the

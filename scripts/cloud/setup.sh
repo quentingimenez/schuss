@@ -5,10 +5,14 @@
 #
 #   setup.sh          installs, as root. Safe to run again: a step whose pins have not changed is
 #                     skipped. Ends with the check below.
-#   setup.sh --check  installs nothing: says whether each tool answers with its version.
+#   setup.sh --check  installs nothing: says whether each tool answers with its version, and
+#                     whether the environment has the variables of docs/cloud.md.
 #
 # Exits 0 when everything is in place, and 1 with the name of what failed otherwise.
 set -euo pipefail
+
+# What the caller has in its environment, before this script sets its own values: for `--check`.
+caller_environment=$(env)
 
 # The pins. Those of the Dockerfile keep its names. Swift is its release, built for Ubuntu 24.04:
 # the checksum of the Linux job of .github/workflows/ios.yml. A cargo tool is the binary of its
@@ -62,6 +66,7 @@ APT_PACKAGES=(ca-certificates curl git jq unzip xz-utils python3 gcc g++ make pk
     libstdc++-13-dev libxml2-dev libncurses-dev libz3-dev tzdata zlib1g-dev)
 LOGS=/var/log/schuss-cloud-setup
 STAMPS=/var/lib/schuss-cloud-setup
+NDK_HOME=$ANDROID_HOME/ndk/${ANDROID_PACKAGES##*ndk;}
 
 die() {
     echo "setup: $*" >&2
@@ -313,7 +318,8 @@ PYTHON
     chmod 755 /usr/local/bin/schuss-jvm
 }
 
-# check: says whether each tool answers with its version. Fails when one does not.
+# check [session]: says whether each tool answers with its version, and, for a session, whether its
+# environment has the variables of docs/cloud.md. Fails when one does not.
 check() {
     local failed=0 word answer
     # expect VERSION COMMAND...: the command succeeds and its answer has the version. The answer
@@ -356,6 +362,13 @@ check() {
     expect schuss-jvm command -v schuss-jvm
     expect "git version" git --version
     expect jq- jq --version
+    if [[ "${1:-}" == session ]]; then
+        for word in "RUSTUP_HOME=$RUSTUP_HOME" "CARGO_HOME=$CARGO_HOME" "JAVA_HOME=$JAVA_HOME" \
+            "ANDROID_HOME=$ANDROID_HOME" "ANDROID_NDK_HOME=$NDK_HOME" "ANDROID_NDK_ROOT=$NDK_HOME" \
+            "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH"; do
+            expect "$word" grep -xF "$word" <<< "$caller_environment"
+        done
+    fi
     return "$failed"
 }
 
@@ -378,7 +391,7 @@ start() {
 
 [[ "$(uname -sm)" == "Linux x86_64" ]] || die "this installs the tools of Linux x86_64 only"
 if [[ "${1:-}" == --check ]]; then
-    check || die "this machine lacks what the lines marked FAIL name"
+    check session || die "the session lacks what the lines marked FAIL name (docs/cloud.md)"
     exit
 fi
 [[ $EUID -eq 0 ]] || die "run it as root"
