@@ -316,9 +316,10 @@ PYTHON
 # check: says whether each tool answers with its version. Fails when one does not.
 check() {
     local failed=0 word answer
-    expect() { # expect VERSION COMMAND...: the answer of the command has the version.
-        answer=$("${@:2}" 2>&1) || true
-        if [[ "$answer" == *"$1"* ]]; then
+    # expect VERSION COMMAND...: the command succeeds and its answer has the version. The answer
+    # alone proves nothing: `ls` names the folder it does not find.
+    expect() {
+        if answer=$("${@:2}" 2>&1) && [[ "$answer" == *"$1"* ]]; then
             echo "ok    ${*:2}: $1"
         else
             echo "FAIL  ${*:2}: expected $1, got: ${answer%%$'\n'*}"
