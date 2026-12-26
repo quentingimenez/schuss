@@ -1341,6 +1341,35 @@ fn shellcheck_reads_every_script_of_the_ios_lane() {
     assert_eq!(stage.command[1..], scripts);
 }
 
+/// The scripts of `dir` and its folders, from the root of the repository, in order.
+fn shell_scripts(dir: &str) -> Vec<String> {
+    let mut scripts = Vec::new();
+    for entry in std::fs::read_dir(format!("{}/../{dir}", env!("CARGO_MANIFEST_DIR"))).unwrap() {
+        let entry = entry.unwrap();
+        let path = format!("{dir}/{}", entry.file_name().into_string().unwrap());
+        if entry.file_type().unwrap().is_dir() {
+            scripts.extend(shell_scripts(&path));
+        } else if std::path::Path::new(&path).extension() == Some(std::ffi::OsStr::new("sh")) {
+            scripts.push(path);
+        }
+    }
+    scripts.sort();
+    scripts
+}
+
+/// shellcheck, in `verify` and repo.yml, reads every script of scripts/, each named.
+#[test]
+fn shellcheck_reads_every_script_of_the_repository_scripts() {
+    let scripts = shell_scripts("scripts");
+    assert!(scripts.contains(&"scripts/cloud/setup.sh".to_owned()));
+    let stage = xtask::verify::STAGES
+        .iter()
+        .find(|stage| stage.name == "shellcheck")
+        .unwrap();
+    assert_eq!(stage.command[0], "shellcheck");
+    assert_eq!(stage.command[1..], scripts);
+}
+
 /// No test of the app reads the image of an `ImageRenderer`: there is none when Metal takes more
 /// than four seconds to build its first pipeline, as on a busy simulator of the CI. The captures
 /// of the root view are drawn by Core Graphics, which `render` serves.
