@@ -34,7 +34,8 @@ class RecordingStatus(
  * The recordings of a launch of the app, in [directory], for its service (#32): a [Recording] has
  * no lock, so the session makes every call of it on one thread of its own, whatever the thread
  * that asks, and nothing else reads it. That thread gives [publish] a copy of the status after
- * each change, first the one of the last recording of the files. [publish] never calls [close].
+ * each change, first the one of the last recording of the files. [publish] runs on the thread of
+ * the session: it waits for no one, never calls [close], and throws nothing.
  */
 class RecordingSession internal constructor(
     private val directory: File,
@@ -46,6 +47,9 @@ class RecordingSession internal constructor(
 
     /** The recording that runs, which the thread of the session alone reads. */
     private var recording: Recording? = null
+
+    /** Whether [close] has stopped the session: its thread alone reads it, and acts no more. */
+    private var closed = false
 
     /** The session of the app: it makes each file as it opens it, never one that exists. */
     constructor(directory: File, publish: (RecordingStatus) -> Unit) :
@@ -88,12 +92,23 @@ class RecordingSession internal constructor(
 
     /**
      * Stops the recording that runs, on the thread of the session, and ends that thread: all of
-     * it is done when the call returns. A call after it changes nothing and throws nothing.
+     * it is done when the call returns. What is asked of the session during that stop, or after
+     * the close, changes nothing and throws nothing. What a [publish] of that stop throws comes
+     * out of the close, as the cause of an `ExecutionException`, and the thread ends all the same.
      */
     override fun close() {
+        // What the thread was asked for during its stop still comes to it, and it does none of it.
+        val stop =
+            Runnable {
+                try {
+                    end(RecordingState.STOPPED)
+                } finally {
+                    closed = true
+                    thread.shutdown()
+                }
+            }
         try {
-            // The thread is the result of the stop: ending it has to wait for the stop.
-            thread.submit({ end(RecordingState.STOPPED) }, thread).get().shutdown()
+            thread.submit(stop).get()
         } catch (_: RejectedExecutionException) {
             // Closed already: its thread takes nothing more.
         }
@@ -111,7 +126,7 @@ class RecordingSession internal constructor(
     /** Has the thread of the session do [what] after the calls before it; nothing once closed. */
     private fun act(what: Runnable) {
         try {
-            thread.execute(what)
+            thread.execute { if (!closed) what.run() }
         } catch (_: RejectedExecutionException) {
             // Closed: a call changes nothing.
         }
