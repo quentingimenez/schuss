@@ -1121,17 +1121,24 @@ fn the_app_is_named_and_versioned_as_the_contract_and_the_core() {
     );
 }
 
-/// The macOS jobs run every test of the app, and sign nothing: test.sh tests the scheme whose test
-/// action holds both test targets, with no test left out; ipa.sh builds without signing, and
-/// nothing gives the project a team, a profile or an entitlement.
+/// The macOS jobs run every test of the app, and sign nothing: test.sh builds the scheme whose
+/// test action holds both test targets, then tests what it built, with no test left out; ipa.sh
+/// builds without signing, and nothing gives the project a team, a profile or an entitlement.
 #[test]
 fn the_macos_scripts_run_every_test_and_sign_nothing() {
-    assert_eq!(
-        TEST_SH.matches("xcodebuild test \\\n").count(),
-        1,
-        "test.sh"
-    );
-    assert_eq!(TEST_SH.matches("-scheme Schuss \\\n").count(), 1, "test.sh");
+    for (command, times) in [
+        ("xcodebuild build-for-testing \\\n", 1),
+        ("xcodebuild test-without-building \\\n", 1),
+        ("\nxcodebuild ", 2),
+        ("-scheme Schuss \\\n", 1),
+        ("-xctestrun ", 1),
+    ] {
+        assert_eq!(
+            TEST_SH.matches(command).count(),
+            times,
+            "test.sh: {command}"
+        );
+    }
     for option in [
         "-only-testing",
         "-skip-testing",
