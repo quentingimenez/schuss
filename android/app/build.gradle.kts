@@ -401,6 +401,13 @@ androidComponents {
     }
 }
 
+// AGP downloads aapt2 when a task first needs it, through a configuration that no project names:
+// resolveDependencies asks AGP for it, and so downloads everything a build does.
+val aapt2 = androidComponents.sdkComponents.aapt2.flatMap { it.executable }
+tasks.named("resolveDependencies") {
+    doLast { aapt2.get() }
+}
+
 // The tokens are written by the design lane: ktlint checks only what this lane writes.
 ktlint {
     filter {
