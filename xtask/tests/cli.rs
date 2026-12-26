@@ -114,14 +114,13 @@ const STAGES: [&str; 40] = [
 /// A directory of stand-ins for the programs `verify` and `no-std` start. Each one appends its
 /// argv to `calls.log` (one call a line, arguments apart), its directory to `cwd.log`, its
 /// `CARGO_ENCODED_RUSTFLAGS` to `flags.log` and its `TZ` to `zones.log`, prints a line on stdout,
-/// and exits with `code`. The
-/// git stand-in prints a commit for `git merge-base`, the content of `untracked` for
-/// `git ls-files`, the content of `changed` for `git diff` (by default, a path under the filter of
-/// paths of each mutation stage: [`CHANGED`]), the file of the repository that `git show
-/// <ref>:<path>` names, and nothing otherwise; it writes the content of `git.err` on stderr. The
-/// rustc
-/// stand-in prints `toolchain`, in the directory, as the sysroot. The cargo stand-in answers
-/// `cargo metadata` with `cargo-target`, in the directory, as the target directory.
+/// and exits with `code`. The git stand-in prints a commit for `git merge-base`, the content of
+/// `untracked` for `git ls-files`, the content of `changed` for `git diff` (by default, a path
+/// under the filter of paths of each mutation stage: [`CHANGED`]), the file of the repository that
+/// `git show <ref>:<path>` names, and nothing otherwise; it writes the content of `git.err` on
+/// stderr. The rustc stand-in prints `toolchain`, in the directory, as the sysroot. The cargo
+/// stand-in answers `cargo metadata` with `cargo-target`, in the directory, as the target
+/// directory.
 #[cfg(unix)]
 fn stand_ins(name: &str, code: i32) -> std::path::PathBuf {
     stand_ins_with(name, code, &[])
