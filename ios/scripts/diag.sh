@@ -13,7 +13,19 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
 start=$SECONDS
 say() { echo "diag t=$((SECONDS - start)) $*"; }
 snap() { ps -axww -o pid=,time=,rss=,command= > "$1"; }
+sim() { xcrun simctl spawn "$udid" "$@"; }
+off() {
+  sim launchctl disable "system/$1"; say "disable $1: $?"
+  sim launchctl bootout "system/$1"; say "bootout $1: $?"
+}
+xcrun simctl boot "$udid"
+for i in $(seq 1 60); do sim launchctl list > /tmp/list 2>/dev/null && [ "$(wc -l < /tmp/list)" -gt 50 ] && break; sleep 1; done
+say "launchd answers, $(wc -l < /tmp/list) jobs: $(grep -iE "poster|wallpaper" /tmp/list | tr '\n\t' '; ')"
+off com.apple.PosterBoard
+if [ "${VARIANT%-*}" = all ]; then off com.apple.apsd; off com.apple.diagnosticd; fi
 xcrun simctl bootstatus "$udid" -b > /dev/null; say "booted"
+sim launchctl list > /tmp/list; say "jobs now: $(grep -iE "poster|wallpaper|apsd|diagnosticd" /tmp/list | tr '\n\t' '; ')"
+ps -axww -o pid=,ppid=,command= | grep -iE "poster" | grep -v grep | cut -c1-260 | sed 's/^/diag ps /'
 (
   while [ $((SECONDS - start)) -lt 780 ]; do
     before=$SECONDS
@@ -50,6 +62,7 @@ total = sum(used.values())
 print("diag cpu total %.0f s of %d; " % (total, 3 * int(sys.argv[1])) + ", ".join("%s %.0f" % x for x in used.most_common(11)))
 print("diag rss MB " + ", ".join("%s %d" % (n, k // 1024) for n, k in rss.most_common(6)))
 PY
+  say "posters: $(ps -axww -o command= | grep -iE "poster" | grep -v grep | sed -E "s/ .*//; s#.*/##" | sort | uniq -c | tr -s " \n" " ")"
   mv /tmp/b /tmp/a; last=$now
 done
 wait
