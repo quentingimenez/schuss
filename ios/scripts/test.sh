@@ -54,4 +54,5 @@ xcodebuild test-without-building \
   -resultBundlePath ios/build/Schuss.xcresult \
   -parallel-testing-enabled NO || status=$?
 echo "diag xcodebuild ends at $(date -u +%T) with $status"
+ls -l ios/build/ui-screenshots ios/build/snapshot-failures 2>&1 | sed 's/^/diag files: /'
 exit "$status"

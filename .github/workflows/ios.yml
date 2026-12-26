@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [xctestrun]
+        variant: [core-graphics]
         copy: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,5 +70,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Unsigned .ipa
-        run: bash ios/scripts/ipa.sh
+      - name: What the captures of the root view drew
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: drawn-${{ matrix.copy }}
+          path: ios/build/snapshot-failures/
+          if-no-files-found: ignore
