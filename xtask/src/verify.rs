@@ -1114,23 +1114,20 @@ mod tests {
     /// timeout: a hung emulator fails the job then, not at the timeout of the job.
     const EMULATOR_TESTS_TIMEOUT: &str = "15";
 
-    /// The actions of the emulator workflow on top of [`ACTIONS`], and their inputs: the cache of
-    /// the AVD, and the runner that starts the emulator and runs its script.
-    const EMULATOR_ACTIONS: [(&str, &[&str]); 2] = [
-        ("actions/cache", &["path", "key"]),
-        (
-            "ReactiveCircus/android-emulator-runner",
-            &[
-                "api-level",
-                "target",
-                "arch",
-                "force-avd-creation",
-                "emulator-options",
-                "disable-animations",
-                "script",
-            ],
-        ),
-    ];
+    /// The action of the emulator workflow on top of [`ACTIONS`], and its inputs: the runner that
+    /// starts the emulator and runs its script.
+    const EMULATOR_ACTIONS: [(&str, &[&str]); 1] = [(
+        "ReactiveCircus/android-emulator-runner",
+        &[
+            "api-level",
+            "target",
+            "arch",
+            "force-avd-creation",
+            "emulator-options",
+            "disable-animations",
+            "script",
+        ],
+    )];
 
     /// The condition of the step that creates the AVD, in the emulator workflow only: it runs when
     /// the cache does not hold the AVD yet, before the tests, and changes none of their verdicts.
@@ -1146,9 +1143,9 @@ mod tests {
         EMULATOR_TESTS,
     ];
     const EMULATOR_TESTS: &str = "adb shell cmd uimode night no
-sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=light
+sh android/gradlew -p android --offline :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=light
 adb shell cmd uimode night yes
-sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=dark
+sh android/gradlew -p android --offline :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=dark
 killall -INT crashpad_handler || true
 ";
 
@@ -1159,8 +1156,10 @@ killall -INT crashpad_handler || true
     /// The actions a replayed workflow may use, pinned by commit, and the inputs each may take.
     /// Each one sets up a tool or a cache, or keeps a file of the run: none can change a command.
     /// setup-gradle checks the checksum of each Gradle wrapper jar before any build, and caches
-    /// the Gradle home with its open source provider; its init scripts change no task.
-    const ACTIONS: [(&str, &[&str]); 6] = [
+    /// the Gradle home with its open source provider, or leaves it to actions/cache
+    /// ([`GRADLE_CACHE`]); its init scripts change no task.
+    const ACTIONS: [(&str, &[&str]); 7] = [
+        ("actions/cache", &["path", "key"]),
         ("actions/checkout", &["persist-credentials", "fetch-depth"]),
         (
             "actions/setup-node",
@@ -1228,6 +1227,18 @@ killall -INT crashpad_handler || true
         "HEAD_SHA",
     ];
 
+    /// What actions/cache may keep, with its key: the AVD of an API level, with its keys and its
+    /// system image, and what Gradle downloads, by the files that name it (`ci_pins`).
+    const AVD_CACHE: [&str; 2] = [
+        "~/.android/avd/*\n~/.android/adb*\n\
+         /usr/local/lib/android/sdk/system-images/android-${{ matrix.api-level }}\n",
+        "avd-${{ matrix.api-level }}-default-x86_64",
+    ];
+    const GRADLE_CACHE: [&str; 2] = [
+        "~/.gradle/caches/modules-2\n~/.gradle/wrapper/dists\n",
+        "gradle-dependencies-${{ hashFiles('android/gradle/**', 'android/**/*.lockfile') }}",
+    ];
+
     /// The only condition a step may have: the commit check and the mutation of the diff need the
     /// range of a PR, and `verify` always has one.
     const ALLOWED_IF: &str = "github.event_name == 'pull_request'";
@@ -1257,10 +1268,26 @@ read -ra packages <<< "$ANDROID_PACKAGES"
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
 "#;
 
+    /// The download of what Gradle needs, before any step that builds or tests: the only step
+    /// that is tried again, three times at most (`ci_pins` runs it), since a repository can
+    /// refuse a download. Its last attempt gives the verdict of the step.
+    const GRADLE_DOWNLOAD: &str = "Download the dependencies of Gradle";
+    const GRADLE_BLOCK: &str = r#"for wait in 30 60 120; do
+  if sh android/gradlew -p android resolveDependencies; then
+    exit 0
+  fi
+  echo "::warning::resolveDependencies failed: next attempt in $wait s"
+  sleep "$wait"
+done
+sh android/gradlew -p android resolveDependencies
+"#;
+
     /// The multi-line runs, by workflow and step name, with their exact text: each one installs
-    /// a tool, whose versions and checksums `ci_pins` compares with the Dockerfile, or lets the
-    /// emulator use KVM.
-    const INSTALL_BLOCKS: [(&str, &str, &str); 9] = [
+    /// a tool, whose versions and checksums `ci_pins` compares with the Dockerfile, downloads
+    /// what Gradle needs, or lets the emulator use KVM.
+    const INSTALL_BLOCKS: [(&str, &str, &str); 11] = [
+        ("android.yml", GRADLE_DOWNLOAD, GRADLE_BLOCK),
+        (EMULATOR, GRADLE_DOWNLOAD, GRADLE_BLOCK),
         (
             "repo.yml",
             "Install actionlint and shellcheck",
@@ -2261,10 +2288,8 @@ sudo udevadm trigger --name-match=kvm
                 "{workflow}: {action} with {input}"
             );
             let fixed: &[&str] = match (action, input.as_str()) {
-                // The AVD, its keys and the system image of its API level, by that level.
-                ("actions/cache", "path") => &["~/.android/avd/*\n~/.android/adb*\n\
-                     /usr/local/lib/android/sdk/system-images/android-${{ matrix.api-level }}\n"],
-                ("actions/cache", "key") => &["avd-${{ matrix.api-level }}-default-x86_64"],
+                ("actions/cache", "path") => &[AVD_CACHE[0], GRADLE_CACHE[0]],
+                ("actions/cache", "key") => &[AVD_CACHE[1], GRADLE_CACHE[1]],
                 (_, "api-level") => &["${{ matrix.api-level }}"],
                 (_, "target") => &["default"],
                 (_, "arch") => &["x86_64"],
@@ -2291,8 +2316,9 @@ sudo udevadm trigger --name-match=kvm
                 // A tool missing from the manifests of install-action is built from crates.io
                 // with its lockfile, as the Dockerfile builds it, never fetched prebuilt.
                 (_, "fallback") => &["cargo-install"],
-                // The open source cache of setup-gradle, and the check of the wrapper jars.
-                (_, "cache-provider") => &["basic"],
+                // The open source cache of setup-gradle, or the one of actions/cache, and the
+                // check of the wrapper jars.
+                (_, "cache-provider") => &["basic", "external"],
                 (_, "validate-wrappers") => &["true"],
                 _ => &[],
             };
@@ -2518,7 +2544,10 @@ sudo udevadm trigger --name-match=kvm
         let plain = |step: &str| format!("jobs:\n  a:\n    steps:\n      - {step}\n");
         refuse(&[
             (job("run: x"), "repo.yml: a has strategy"),
-            (plain(&format!("uses: {cache}")), "uses actions/cache"),
+            (
+                plain(&format!("uses: {cache}\n        with:\n          key: x")),
+                "actions/cache with key: x",
+            ),
             (
                 plain(&format!("uses: {runner}")),
                 "uses ReactiveCircus/android-emulator-runner",
@@ -2601,6 +2630,18 @@ sudo udevadm trigger --name-match=kvm
                     timeout,
                 ),
                 (emulator_with(build, &format!("{build}{tests}")), timeout),
+                // One more attempt of the download, or the tests with the network.
+                (
+                    emulator_with("for wait in 30 60 120; do", "for wait in 30 60 120 240; do"),
+                    "a multi-line run that is not a known install",
+                ),
+                (
+                    emulator_with(
+                        "--offline :app:connectedDebugAndroidTest",
+                        ":app:connectedDebugAndroidTest",
+                    ),
+                    "ReactiveCircus/android-emulator-runner with script",
+                ),
             ],
         );
     }

@@ -6,6 +6,8 @@
     reason = "the helpers of these tests: a failed unwrap fails the test"
 )]
 
+use xtask::workflow::{Job, Step};
+
 const DOCKERFILE: &str = include_str!("../../.devcontainer/Dockerfile");
 const TOOLCHAIN: &str = include_str!("../../rust-toolchain.toml");
 const RUST_YML: &str = include_str!("../../.github/workflows/rust.yml");
@@ -378,13 +380,180 @@ fn the_actions_of_the_emulator_workflow_are_pinned_by_commit() {
         .flat_map(|job| job.steps)
         .filter_map(|step| step.uses)
         .collect();
-    assert_eq!(actions.len(), 8, "{actions:?}");
+    assert_eq!(actions.len(), 9, "{actions:?}");
     for action in actions {
         let commit = action.split_once('@').map_or("", |(_, commit)| commit);
         assert!(
             commit.len() == 40 && commit.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')),
             "{action}"
         );
+    }
+}
+
+/// The step of an android job that downloads what Gradle needs, and the cache that keeps it: the
+/// modules and the distribution, by the files that name them (the wrapper, the catalog and the
+/// checksums of android/gradle, and the lockfiles).
+const GRADLE_DOWNLOAD: &str = "Download the dependencies of Gradle";
+const GRADLE_CACHE_PATH: &str = "~/.gradle/caches/modules-2\n~/.gradle/wrapper/dists\n";
+const GRADLE_CACHE_KEY: &str =
+    "gradle-dependencies-${{ hashFiles('android/gradle/**', 'android/**/*.lockfile') }}";
+
+/// The jobs that download before they run Gradle: the emulator jobs, and the `android` job, where
+/// a repository that refused a download failed the build or the tests (#40).
+fn gradle_jobs() -> [(&'static str, Job); 2] {
+    [
+        ("android-emulator.yml", ANDROID_EMULATOR_YML, "emulator"),
+        ("android.yml", ANDROID_YML, "android"),
+    ]
+    .map(|(name, text, id)| {
+        let jobs = xtask::workflow::read(text).unwrap().jobs;
+        (name, jobs.into_iter().find(|job| job.id == id).unwrap())
+    })
+}
+
+/// The index of the one step of `job` that `is` takes. Panics when there is none, or several.
+fn step_at(job: &Job, what: &str, is: impl Fn(&Step) -> bool) -> usize {
+    let found: Vec<usize> = (0..job.steps.len())
+        .filter(|index| is(&job.steps[*index]))
+        .collect();
+    let [index] = found.as_slice() else {
+        panic!("{}: {} steps for {what}", job.id, found.len());
+    };
+    *index
+}
+
+/// What a step gives a shell: its `run`, or the script of the emulator runner.
+fn shell(step: &Step) -> &str {
+    let script = || step.with.iter().find(|(input, _)| input == "script");
+    step.run
+        .as_deref()
+        .or_else(|| script().map(|(_, script)| script.as_str()))
+        .unwrap_or("")
+}
+
+/// Each android job downloads everything Gradle needs in one step, into the Gradle home that its
+/// cache restored, before any other step runs Gradle or starts an emulator. setup-gradle leaves
+/// the Gradle home to that cache: its own was saved by a build that had failed.
+#[test]
+fn the_android_jobs_download_what_gradle_needs_before_they_run_it() {
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        let pair = |(input, value): &(&str, &str)| ((*input).to_owned(), (*value).to_owned());
+        list.iter().map(pair).collect()
+    };
+    let uses =
+        |step: &Step, action: &str| step.uses.as_deref().is_some_and(|u| u.starts_with(action));
+    for (name, job) in gradle_jobs() {
+        let setup = step_at(&job, "setup-gradle", |step| uses(step, "gradle/actions/"));
+        let provider = [
+            ("cache-provider", "external"),
+            ("validate-wrappers", "true"),
+        ];
+        assert_eq!(job.steps[setup].with, pairs(&provider), "{name}");
+        let cache = step_at(&job, "the cache of Gradle", |step| {
+            uses(step, "actions/cache@") && step.with.iter().any(|(_, v)| v == GRADLE_CACHE_PATH)
+        });
+        let kept = [("path", GRADLE_CACHE_PATH), ("key", GRADLE_CACHE_KEY)];
+        assert_eq!(job.steps[cache].with, pairs(&kept), "{name}");
+        let download = step_at(&job, GRADLE_DOWNLOAD, |step| {
+            step.name.as_deref() == Some(GRADLE_DOWNLOAD)
+        });
+        assert!(setup < cache && cache < download, "{name}: {job:?}");
+        let first = (0..job.steps.len()).find(|index| {
+            let step = &job.steps[*index];
+            *index != download && (shell(step).contains("gradlew") || uses(step, "ReactiveCircus/"))
+        });
+        assert!(first > Some(download), "{name}: Gradle runs at {first:?}");
+    }
+    let android = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../android");
+    for file in [
+        "gradle/wrapper/gradle-wrapper.properties",
+        "gradle/libs.versions.toml",
+        "gradle/verification-metadata.xml",
+        "buildscript-gradle.lockfile",
+        "app/gradle.lockfile",
+    ] {
+        assert!(android.join(file).is_file(), "the key hashes no {file}");
+    }
+}
+
+/// After the download, both runs of the tests on the emulator run Gradle offline: a module that
+/// is missing fails them, and no repository can. The build before them stays online: `--offline`
+/// takes cargo offline too (android/app/build.gradle.kts), before it has fetched its crates.
+#[test]
+fn the_emulator_tests_run_gradle_offline() {
+    let [(_, job), _] = gradle_jobs();
+    let runner = |step: &&Step| {
+        step.uses
+            .as_deref()
+            .is_some_and(|u| u.starts_with("ReactiveCircus/"))
+    };
+    let lines: Vec<&str> = job
+        .steps
+        .iter()
+        .filter(runner)
+        .flat_map(|step| shell(step).lines())
+        .filter(|line| line.contains("gradlew"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let offline = "sh android/gradlew -p android --offline :app:connectedDebugAndroidTest ";
+    for line in lines {
+        assert!(line.starts_with(offline), "{line}");
+    }
+}
+
+/// The download step of `job`, run by bash as the runner runs it, in a directory whose
+/// `android/gradlew` fails `failures` times, then passes, and with a `sleep` that only writes its
+/// time: the exit code of the step, the arguments of each run of Gradle, and each wait.
+fn download(job: &Job, failures: u32) -> (Option<i32>, Vec<String>, Vec<String>) {
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("gradle-{run}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("android")).unwrap();
+    let gradlew = "echo \"$*\" >> runs\n[ \"$(wc -l < runs)\" -gt \"$FAILURES\" ] || exit 7\n";
+    std::fs::write(dir.join("android/gradlew"), gradlew).unwrap();
+    let step = &job.steps[step_at(job, GRADLE_DOWNLOAD, |step| {
+        step.name.as_deref() == Some(GRADLE_DOWNLOAD)
+    })];
+    let script = format!("sleep() {{ echo \"$1\" >> waits; }}\n{}", shell(step));
+    std::fs::write(dir.join("step.sh"), script).unwrap();
+    let status = std::process::Command::new("bash")
+        .args(["-e", "step.sh"])
+        .current_dir(&dir)
+        .env("FAILURES", failures.to_string())
+        .output()
+        .unwrap()
+        .status;
+    let lines = |file: &str| -> Vec<String> {
+        let text = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    };
+    (status.code(), lines("runs"), lines("waits"))
+}
+
+/// A repository that refuses a download costs a wait and another attempt, of the download alone:
+/// three at most, each after a longer wait. A fourth failure fails the step, with the exit code
+/// of Gradle. No step that builds or tests is tried again (the drift tests of `verify`).
+#[test]
+fn the_download_of_gradle_is_tried_again_three_times_at_most() {
+    let waits = ["30", "60", "120"];
+    for (name, job) in gradle_jobs() {
+        for (failures, code, runs, waited) in [
+            (0, 0, 1, &waits[..0]),
+            (1, 0, 2, &waits[..1]),
+            (3, 0, 4, &waits[..]),
+            (4, 7, 4, &waits[..]),
+            (9, 7, 4, &waits[..]),
+        ] {
+            let (status, ran, slept) = download(&job, failures);
+            assert_eq!(status, Some(code), "{name}, {failures} failures");
+            assert_eq!(
+                ran,
+                vec!["-p android resolveDependencies"; runs],
+                "{name}, {failures} failures"
+            );
+            assert_eq!(slept, waited, "{name}, {failures} failures");
+        }
     }
 }
 
