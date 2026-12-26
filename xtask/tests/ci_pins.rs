@@ -26,6 +26,8 @@ const CARGO_LOCK: &str = include_str!("../../Cargo.lock");
 const CARGO_TOML: &str = include_str!("../../Cargo.toml");
 const FR_JSON: &str = include_str!("../../strings/fr.json");
 const PROJECT_YML: &str = include_str!("../../ios/project.yml");
+const PACKAGE_RESOLVED: &str = include_str!("../../ios/Package.resolved");
+const IOS_DECISION: &str = include_str!("../../docs/decisions/0014-couloir-ios.md");
 const TEST_SH: &str = include_str!("../../ios/scripts/test.sh");
 const IPA_SH: &str = include_str!("../../ios/scripts/ipa.sh");
 const MUTATE_SH: &str = include_str!("../../ios/scripts/mutate.sh");
@@ -1148,6 +1150,80 @@ fn the_app_is_named_and_versioned_as_the_contract_and_the_core() {
         project["settings"]["base"]["MARKETING_VERSION"].as_str(),
         Some(workspace_version()),
         "the version of the app in ios/project.yml"
+    );
+}
+
+/// The iOS app takes two packages of the network, each in one exact version: ios/project.yml
+/// asks for it, ios/Package.resolved holds the same one, and decision 0014 names it.
+#[test]
+fn the_packages_of_the_ios_app_are_exact_and_named_by_the_decision() {
+    let project = &yaml_rust2::YamlLoader::load_from_str(PROJECT_YML).unwrap()[0];
+    let resolved: serde_json::Value = serde_json::from_str(PACKAGE_RESOLVED).unwrap();
+    let remote: Vec<_> = project["packages"]
+        .as_hash()
+        .unwrap()
+        .iter()
+        .filter_map(|(name, package)| Some((name.as_str()?, package["url"].as_str()?, package)))
+        .collect();
+    assert_eq!(
+        remote
+            .iter()
+            .map(|&(name, url, _)| (name, url))
+            .collect::<Vec<_>>(),
+        [
+            (
+                "SnapshotTesting",
+                "https://github.com/pointfreeco/swift-snapshot-testing"
+            ),
+            (
+                "MapLibre",
+                "https://github.com/maplibre/maplibre-gl-native-distribution"
+            ),
+        ]
+    );
+    for ((name, url, package), row) in remote
+        .into_iter()
+        .zip(["swift-snapshot-testing", "MapLibre Native"])
+    {
+        let version = package["exactVersion"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name} has no exact version"));
+        let pin = resolved["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|pin| pin["location"] == url)
+            .unwrap_or_else(|| panic!("ios/Package.resolved has no {name}"));
+        assert_eq!(pin["state"]["version"], version, "{name}");
+        let cell = format!("| {row} | {version} |");
+        assert!(
+            IOS_DECISION.contains(&cell),
+            "decision 0014 has no `{cell}`"
+        );
+    }
+}
+
+/// The iOS app embeds the built styles of the map where they are, as the folder `dist` of its
+/// bundle, and nothing else of style/: `MapStyle.bundled(for:)` reads them there.
+#[test]
+fn the_ios_app_embeds_the_built_style_of_the_map() {
+    let project = &yaml_rust2::YamlLoader::load_from_str(PROJECT_YML).unwrap()[0];
+    let styles: Vec<_> = project["targets"]["Schuss"]["sources"]
+        .as_vec()
+        .unwrap()
+        .iter()
+        .filter(|source| source["path"].as_str().unwrap().contains("style"))
+        .map(|source| {
+            (
+                source["path"].as_str(),
+                source["type"].as_str(),
+                source["buildPhase"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        styles,
+        [(Some("../style/dist"), Some("folder"), Some("resources"))]
     );
 }
 

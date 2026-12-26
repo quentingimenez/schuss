@@ -123,6 +123,7 @@ du cœur (`[workspace.package]` de `Cargo.toml`). actionlint 1.7.12 ne connaît 
 | Simulateur | iPhone 17, iOS 27.2 | job `ios app` |
 | XcodeGen | 2.49.1 | job `ios app` |
 | swift-snapshot-testing | 1.19.7 | `ios/project.yml` |
+| MapLibre Native | 7.1.0 | `ios/project.yml` |
 | Muter | 17 | job `ios mutation` |
 | actions/upload-artifact | 7.0.2 | `ios.yml` |
 | Mode du langage | Swift 6 | SchussKit et l'app |
@@ -135,7 +136,7 @@ Linux.
 - les bibliothèques du crate ffi en release pour l'`.ipa` (la CI lie celles de debug) ;
 - les polices de l'identité (Archivo, Schuss Mono) dans l'app : le shell prend celles du système ;
 - l'écran des licences (UniFFI, MPL-2.0, [décision 0009](0009-couloir-ffi.md)) ;
-- la carte (MapLibre Native), le choix du thème dans l'app, le suivi (sans HealthKit :
+- le choix du thème dans l'app, le suivi (sans HealthKit :
   [décision 0021](0021-healthkit-hors-du-jalon-0.md)) ;
 - l'`.ipa` publié dans les releases et la source SideStore ([architecture](../architecture.md)) ;
 - les essais sur l'iPhone de l'utilisateur, critère de sortie du jalon 0.
