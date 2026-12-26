@@ -1,5 +1,8 @@
 package io.github.quentingimenez.schuss
 
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.res.Configuration
 import android.view.View
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -21,6 +24,7 @@ import io.github.quentingimenez.schuss.core.Appearance
 import io.github.quentingimenez.schuss.core.FramesEvent
 import io.github.quentingimenez.schuss.core.MapEvent
 import io.github.quentingimenez.schuss.core.MapFrames
+import io.github.quentingimenez.schuss.core.freesMapMemory
 import io.github.quentingimenez.schuss.core.styleFile
 import io.github.quentingimenez.schuss.core.styleToLoad
 import org.maplibre.android.MapLibre
@@ -34,13 +38,15 @@ import org.maplibre.android.maps.Style
  * that MapLibre cannot load. It shows [base], the colour of an empty map, until its first frames,
  * and tells [report] when its style has loaded or failed. The shell credits the map and every
  * text comes from strings/fr.json: the logo, the attribution button and the compass of MapLibre,
- * which has an English description, are off, and the map is described by `map.title`.
+ * which has an English description, are off, and the map is described by `map.title`. [make]
+ * builds the view of the map: MapLibre's own, and a test gives one that notes what it is told.
  */
 @Composable
 fun StyledMap(
     appearance: Appearance,
     base: Color,
     read: (String) -> String,
+    make: (Context, MapLibreMapOptions) -> MapView = ::MapView,
     report: (MapEvent) -> Unit,
 ) {
     val context = LocalContext.current
@@ -57,7 +63,7 @@ fun StyledMap(
                     .attributionEnabled(false)
                     .compassEnabled(false)
                     .foregroundLoadColor(base.toArgb())
-            MapView(context, options).apply {
+            make(context, options).apply {
                 contentDescription = title
                 addOnDidFailLoadingMapListener { said(MapEvent.FAILED) }
             }
@@ -93,7 +99,10 @@ fun StyledMap(
                 if (event == Lifecycle.Event.ON_STOP) frames.tell(FramesEvent.STOPPED)
             }
         lifecycle.addObserver(observer)
+        val memory = Memory(view)
+        context.applicationContext.registerComponentCallbacks(memory)
         onDispose {
+            context.applicationContext.unregisterComponentCallbacks(memory)
             lifecycle.removeObserver(observer)
             frames.tell(FramesEvent.RELEASED)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
@@ -126,4 +135,21 @@ private class Frames(
     override fun onViewAttachedToWindow(attached: View) = tell(FramesEvent.ATTACHED)
 
     override fun onViewDetachedFromWindow(detached: View) = tell(FramesEvent.DETACHED)
+}
+
+/**
+ * Tells MapLibre to free what it can of the memory of [view] when the system runs low, and when
+ * it asks the app to trim its memory at a level where core says that the map frees its own.
+ */
+private class Memory(
+    private val view: MapView,
+) : ComponentCallbacks2 {
+    override fun onConfigurationChanged(newConfig: Configuration) = Unit
+
+    @Deprecated("ComponentCallbacks: superseded by onTrimMemory, never called since API 34")
+    override fun onLowMemory() = view.onLowMemory()
+
+    override fun onTrimMemory(level: Int) {
+        if (freesMapMemory(level)) view.onLowMemory()
+    }
 }
