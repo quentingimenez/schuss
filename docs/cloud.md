@@ -120,8 +120,8 @@ Ce qui change pour un orchestrateur :
 - **Le merge demande l'accord d'un humain.** Le mode Auto d'une session cloud bloque le merge
   d'une PR qu'aucun humain n'a approuvée : l'utilisateur approuve la PR sur GitHub, ou la merge.
 - **Pas de ménage.** Le proxy refuse de supprimer une branche et de pousser un tag.
-- **Pousser tôt.** Une machine au repos est mise en pause, puis reprise : les commits pas
-  poussés et les fichiers modifiés sont perdus.
+- **Pousser tôt.** Une machine au repos est mise en pause, puis peut être supprimée : les commits
+  pas poussés et les fichiers modifiés sont alors perdus.
 - **Une petite machine** : 4 cœurs, 16 Go de mémoire, 30 Go de disque. Les outils en prennent 9,
   et un `verify` complet en ajoute 9 (7 dans le dépôt, 2 pour Gradle). Une seule commande lourde
   à la fois.
@@ -171,8 +171,8 @@ Essayé le 25 décembre 2026 sur le PC, dans des conteneurs `ubuntu:24.04` neufs
   versions du script passent devant ;
 - derrière un proxy qui exige des identifiants, sans autre accès au réseau, le script passe, puis
   `schuss-jvm cargo xtask verify --mutants` sur un clone du dépôt : 40 étapes passées, 5 sautées,
-  0 échec. Ce sont les 39 étapes de `verify` de ce jour-là et `mutants`. Les cinq autres mutations sont sautées
-  parce que le diff ne touchait pas leurs dossiers : Stryker et PIT n'ont pas tourné là ;
+  0 échec. Ce sont les 39 étapes de `verify` de ce jour-là et `mutants`. Les cinq autres mutations
+  sont sautées parce que le diff ne touchait pas leurs dossiers : Stryker et PIT n'ont pas tourné ;
 - `verify` prend 6 minutes sur un dépôt neuf.
 
 Pas essayé, parce que seule une vraie session cloud le dit :
