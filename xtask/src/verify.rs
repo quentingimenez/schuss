@@ -16,10 +16,11 @@
 //! touches one of them, as on a PR; otherwise its line is `SKIP <name>: <why>`, which is not a
 //! failure ([`crate::path_filter`]).
 //!
-//! Every stage runs a command line of a workflow verbatim. The mutation steps of Rust and Android
-//! are the exceptions: `rust.yml` runs the first through `cargo xtask mutants` ([`MUTANTS_CI`]),
-//! and `android.yml` the second through `cargo xtask pitest` ([`crate::pitest::CI`]), the same
-//! code, which `verify` runs in its own process.
+//! Every stage runs a command line of a workflow verbatim, in the environment that the workflow
+//! adds to it ([`Stage::env`]). The mutation steps of Rust and Android are the exceptions:
+//! `rust.yml` runs the first through `cargo xtask mutants` ([`MUTANTS_CI`]), and `android.yml` the
+//! second through `cargo xtask pitest` ([`crate::pitest::CI`]), the same code, which `verify` runs
+//! in its own process.
 //! What only macOS runs (the iOS app, its UI tests, Muter) stays out of the battery: the tests
 //! allow it in a macOS job of `ios.yml` only, as the scripts of a closed list.
 //! The tests of this module read the workflows (with [`crate::workflow`]) and fail when a stage
@@ -261,6 +262,12 @@ pub const STAGES: &[Stage] = &[
         command: &["actionlint"],
         offline: None,
     },
+    Stage {
+        name: "shellcheck",
+        workflow: Workflow::Repo,
+        command: &["shellcheck", "scripts/cloud/setup.sh"],
+        offline: None,
+    },
     // npm has no offline audit: with `--offline` the script still asks the registry, and fails
     // without the network rather than passing unchecked.
     Stage {
@@ -383,7 +390,7 @@ pub const STAGES: &[Stage] = &[
         offline: None,
     },
     Stage {
-        name: "ios-kit",
+        name: IOS_KIT,
         workflow: Workflow::Ios,
         command: &[
             "swift",
@@ -406,6 +413,7 @@ pub const STAGES: &[Stage] = &[
             "ios/scripts/ipa.sh",
             "ios/scripts/mutate.sh",
             "ios/scripts/muter-verdict.sh",
+            "ios/scripts/simulator.sh",
             "ios/scripts/test.sh",
             "ios/scripts/xcframework.sh",
             "ios/scripts/xcode.sh",
@@ -529,6 +537,9 @@ const MUTANTS_NAME: &str = "mutants";
 const DESIGN_MUTATION: &str = "design-mutation";
 const WEB_MUTATION: &str = "web-mutation";
 
+/// Name of the stage of the tests of `SchussKit`, whose workflow sets their time zone.
+const IOS_KIT: &str = "ios-kit";
+
 /// The command line of the CI job that runs the Rust mutation step: `cargo xtask mutants`, the
 /// same code as the step of `--mutants`.
 pub const MUTANTS_CI: &[&str] = &["cargo", "xtask", "mutants"];
@@ -552,6 +563,18 @@ pub enum Verdict {
 }
 
 impl Stage {
+    /// What the workflow adds to the environment of the command. The tests of `SchussKit` run in
+    /// a time zone other than UTC: the files of a recording are named in UTC, and a system in UTC,
+    /// as the runners and the Coder workspace are, would hide a name written in its time zone.
+    #[must_use]
+    pub fn env(&self) -> &'static [(&'static str, &'static str)] {
+        if self.name == IOS_KIT {
+            &[("TZ", "Pacific/Kiritimati")]
+        } else {
+            &[]
+        }
+    }
+
     /// The command line to run, with the offline flag when asked for and available.
     #[must_use]
     pub fn argv(&self, offline: bool) -> Vec<&'static str> {
@@ -604,7 +627,7 @@ impl Step {
             Step::Stage(stage) if stage.name == crate::pitest::NAME => {
                 crate::pitest::step(root, offline)
             }
-            Step::Stage(stage) => match run_command(root, &stage.argv(offline)) {
+            Step::Stage(stage) => match run_command_with(root, &stage.argv(offline), stage.env()) {
                 Verdict::Pass(None) if stage.name == crate::fuzz::CHECK => {
                     crate::fuzz::stage_passed(&crate::fuzz::search_root())
                 }
@@ -1178,13 +1201,13 @@ killall -INT crashpad_handler || true
     ];
 
     /// What the uploads keep, and nothing else of the runner: the report of the end-to-end tests
-    /// of web/, the screenshots of the iOS app, the result bundle of its failed tests, and its
+    /// of web/, the screenshots of the iOS app, the result bundles of its failed tests, and its
     /// unsigned .ipa; the reports of the builds and the failed screenshots of android/, and those
     /// of its instrumented tests.
     const UPLOADS: [&str; 6] = [
         "web/playwright-report/",
         "ios/SchussTests/__Snapshots__/\nios/build/snapshot-failures/\nios/build/ui-screenshots/\n",
-        "ios/build/Schuss.xcresult",
+        "ios/build/results/",
         "ios/build/Schuss.ipa",
         "android/*/build/reports/\nandroid/app/build/paparazzi/failures/\n",
         "android/app/build/reports/androidTests/",
@@ -1192,8 +1215,9 @@ killall -INT crashpad_handler || true
 
     /// The environment the workflows may set, and why none of it changes a verdict: tool pins
     /// (checked by `ci_pins`; those of macOS only reach the scripts of [`MACOS_ONLY`]), the commit
-    /// range, the colour of cargo's output, and CI builds from scratch (`CARGO_INCREMENTAL`).
-    const ALLOWED_ENV: [&str; 31] = [
+    /// range, the colour of cargo's output, CI builds from scratch (`CARGO_INCREMENTAL`), and the
+    /// time zone of the tests of `SchussKit`, which `verify` sets too (`ci_pins`).
+    const ALLOWED_ENV: [&str; 32] = [
         "CARGO_TERM_COLOR",
         "CARGO_INCREMENTAL",
         "CARGO_NEXTEST",
@@ -1225,6 +1249,7 @@ killall -INT crashpad_handler || true
         "MUTER_SHA256",
         "BASE_SHA",
         "HEAD_SHA",
+        "TZ",
     ];
 
     /// What actions/cache may keep, with its key: the AVD of an API level, with its keys and its
@@ -1535,6 +1560,7 @@ sudo udevadm trigger --name-match=kvm
                 "commits",
                 "repo-tests",
                 "actionlint",
+                "shellcheck",
                 "npm-audit",
                 "design-npm",
                 "design-tests",
@@ -2844,6 +2870,7 @@ sudo udevadm trigger --name-match=kvm
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),
+                ("shellcheck", "shellcheck scripts/cloud/setup.sh".to_owned()),
                 // npm has no offline audit: without the network, the stage fails.
                 ("npm-audit", "node scripts/ci/npm-audit.mjs".to_owned()),
                 (
@@ -2889,8 +2916,8 @@ sudo udevadm trigger --name-match=kvm
                 (
                     "ios-shellcheck",
                     "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh \
-                     ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh \
-                     ios/scripts/xcframework.sh ios/scripts/xcode.sh"
+                     ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/simulator.sh \
+                     ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh"
                         .to_owned()
                 ),
                 (
