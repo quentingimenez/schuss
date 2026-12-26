@@ -82,8 +82,9 @@ rien et ne change aucun verdict ; ses chemins sont une liste fermée. La règle 
 car iOS garde aussi les captures et l'`.ipa` d'un run vert. `ci_pins` vérifie que
 Xcode, le simulateur, XcodeGen et Muter ne sont épinglés qu'une fois, dans l'`env` de `ios.yml`,
 que les scripts les lisent sans en écrire la valeur, et que les jobs macOS tournent sur l'image
-de leur Xcode. Il épingle aussi ce que font ces scripts : `test.sh` teste le schéma `Schuss`, dont
-le test lance `SchussTests` et `SchussUITests`, sans test écarté ; `ipa.sh` construit sans
+de leur Xcode. Il épingle aussi ce que font ces scripts : `test.sh` construit le schéma
+`Schuss`, dont le test a `SchussTests` et `SchussUITests`, puis lance ces deux cibles, sans test
+écarté ; `ipa.sh` construit sans
 signer, et rien ne donne au projet d'équipe, de profil ni de droit. Le nom de l'app sur l'écran
 d'accueil et sa version, dans `project.yml`, sont `app.name` de `strings/fr.json` et la version
 du cœur (`[workspace.package]` de `Cargo.toml`). actionlint 1.7.12 ne connaît pas l'étiquette `xcode-27` :

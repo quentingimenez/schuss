@@ -120,10 +120,13 @@ Pousse la branche et ouvre une PR en brouillon : `ios.yml` tourne sur chaque pus
 - `gh run list --branch <branche> --workflow ios.yml` ;
 - `gh run view <id> --log-failed` pour l'échec ;
 - `gh run download <id> -n screenshots` pour les captures, `-n Schuss-ipa` pour l'`.ipa`,
-  `-n xcresult` pour le détail d'un échec de test.
+  `-n xcresult` pour le détail d'un échec de test, un paquet par cible.
 
 Le job `ios app` construit l'XCFramework, génère les textes et le projet, lance les tests sur le
-simulateur, puis construit l'`.ipa`. Le job `ios mutation` lance Muter sur une PR.
+simulateur, puis construit l'`.ipa`. Avant les tests, `scripts/simulator.sh` démarre le simulateur
+et attend que Réglages se lance trois fois de suite en 5 s au plus, pendant 8 minutes au plus :
+la machine de la CI se fige pendant ce démarrage, et XCTest n'accorde que 60 s à chaque étape d'un
+lancement. Le job `ios mutation` lance Muter sur une PR.
 
 ## Ce que chaque endroit prouve
 
