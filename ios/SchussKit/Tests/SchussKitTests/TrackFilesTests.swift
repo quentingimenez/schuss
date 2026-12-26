@@ -246,11 +246,28 @@ struct TrackFilesTests {
     }
 }
 
-/// Alone in its suite, in series: it changes the time zone of the process for a moment.
-@Suite("The name of a file, in another time zone", .serialized)
+@Suite("The name of a file, in another time zone")
 struct TrackFilesTimeZoneTests {
-    @Test("is the same fourteen hours ahead of UTC, and eight hours behind")
+    // A system in UTC would hide a name written in its time zone. `cargo xtask verify` and ios.yml
+    // set another one with TZ, not this test: setenv would race with the tests that read the
+    // environment at the same time. The test does change the default time zone of the process for a
+    // moment: no other test reads it.
+    @Test("is in UTC, whatever the time zone of the system and the default one of the process")
     func timeZone() throws {
+        let rows: [(start: Int64, stamp: String)] = [
+            (0, "19700101T000000Z"), (trackStart, "20261224T093000Z"),
+            (1_798_761_599_000, "20261231T235959Z"),
+        ]
+        for row in rows {
+            var time = time_t(row.start / 1000)
+            var local = tm()
+            localtime_r(&time, &local)
+            #expect(local.tm_gmtoff != 0, "UTC for the C library: set TZ=Pacific/Kiritimati")
+            let date = Date(timeIntervalSince1970: Double(time))
+            let offset = TimeZone.current.secondsFromGMT(for: date)
+            #expect(offset != 0, "UTC for Foundation: set TZ=Pacific/Kiritimati")
+            #expect(TrackFiles.stamp(start: row.start, names: []) == row.stamp)
+        }
         let before = NSTimeZone.default
         defer {
             NSTimeZone.default = before
@@ -263,10 +280,9 @@ struct TrackFilesTimeZoneTests {
             let formatter = DateFormatter()
             formatter.dateFormat = "yyyyMMdd'T'HHmmss"
             #expect(formatter.string(from: Date(timeIntervalSince1970: 0)) != "19700101T000000")
-            #expect(TrackFiles.stamp(start: 0, names: []) == "19700101T000000Z")
-            #expect(TrackFiles.stamp(start: trackStart, names: []) == "20261224T093000Z")
-            #expect(
-                TrackFiles.stamp(start: 1_798_761_599_000, names: []) == "20261231T235959Z")
+            for row in rows {
+                #expect(TrackFiles.stamp(start: row.start, names: []) == row.stamp)
+            }
         }
     }
 }
