@@ -2,7 +2,7 @@ name: ios
 
 # MEASUREMENT ONLY (branch diag/ios-simulator-load, never merged): the job `ios app` of main, run
 # several times at once, with what the machine does while the tests run (ios/scripts/test.sh).
-# The candidate: test.sh starts the simulator and waits until it has settled (simulator.sh).
+# Here test.sh is the one of main, to compare on the same night.
 
 on:
   push:
@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [candidate]
+        variant: [main]
         copy: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,5 +69,5 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Unsigned .ipa
-        run: bash ios/scripts/ipa.sh
+      - name: The simulators of the image
+        run: xcrun simctl list devices
