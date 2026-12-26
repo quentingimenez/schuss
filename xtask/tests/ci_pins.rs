@@ -1346,3 +1346,23 @@ fn shellcheck_reads_every_script_of_the_ios_lane() {
     assert_eq!(stage.command[0], "shellcheck");
     assert_eq!(stage.command[1..], scripts);
 }
+
+/// No test of the app reads the image of an `ImageRenderer`: there is none when Metal takes more
+/// than four seconds to build its first pipeline, as on a busy simulator of the CI. The captures
+/// of the root view are drawn by Core Graphics, which `render` serves.
+#[test]
+fn no_test_of_the_app_reads_an_image_that_metal_may_not_give() {
+    let mut captures = 0;
+    for folder in ["SchussTests", "SchussUITests"] {
+        let folder = format!("{}/../ios/{folder}", env!("CARGO_MANIFEST_DIR"));
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension() == Some(std::ffi::OsStr::new("swift")) {
+                let text = std::fs::read_to_string(&path).unwrap();
+                assert!(!text.contains(".uiImage"), "{}", path.display());
+                captures += text.matches(".render(rasterizationScale: 2) {").count();
+            }
+        }
+    }
+    assert_eq!(captures, 1, "the captures of RootViewTests.swift");
+}
