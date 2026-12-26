@@ -5,7 +5,8 @@ name: android emulator
 # targets (targetSdk), as android/gradle/libs.versions.toml gives them (checked by
 # xtask/tests/ci_pins.rs). GitHub only: an emulator needs KVM, which the Coder workspace lacks,
 # so `cargo xtask verify` does not replay this workflow (docs/decisions/0013-couloir-android.md).
-# Its tools have the versions of android.yml and .devcontainer/Dockerfile.
+# Its tools have the versions of android.yml and .devcontainer/Dockerfile. Gradle downloads what
+# it needs in one step, the only one that is tried again, and the tests run it offline.
 
 on:
   pull_request:
@@ -92,10 +93,36 @@ jobs:
           read -ra packages <<< "$ANDROID_PACKAGES"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
 
+      # Checks the checksum of the Gradle wrapper jar, and leaves the Gradle home to the cache below.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-provider: basic
+          cache-provider: external
           validate-wrappers: true
+
+      # What Gradle downloads, by the files that name it: the modules and the distribution. The
+      # cache of setup-gradle was the Gradle home of the first job to end, even a failed one that
+      # had downloaded nothing, and every job after it downloaded everything again (#40).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-dependencies-${{ hashFiles('android/gradle/**', 'android/**/*.lockfile') }}
+
+      # Every configuration, those of the tests on the emulator included, before anything is built
+      # or an emulator starts. Maven Central refuses some downloads of the runners (HTTP 429, #40):
+      # the download alone is tried again, three times at most, and keeps what it has. With the
+      # cache restored, it downloads nothing.
+      - name: Download the dependencies of Gradle
+        run: |
+          for wait in 30 60 120; do
+            if sh android/gradlew -p android resolveDependencies; then
+              exit 0
+            fi
+            echo "::warning::resolveDependencies failed: next attempt in $wait s"
+            sleep "$wait"
+          done
+          sh android/gradlew -p android resolveDependencies
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -147,6 +174,8 @@ jobs:
       # (ReactiveCircus/android-emulator-runner#385; API 26 on 2026-12-17).
       # The timeout fails a hung emulator after 15 minutes, not 45: a green run takes 1 to 2
       # (a cold boot, then both runs of the tests), and the runner gives up on a boot after 10.
+      # Gradle runs offline: a module that the download step missed fails the tests, whatever the
+      # repositories answer. The build above stays online, as `--offline` takes cargo offline too.
       - name: Instrumented tests, light then dark
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         timeout-minutes: 15
@@ -159,9 +188,9 @@ jobs:
           disable-animations: true
           script: |
             adb shell cmd uimode night no
-            sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=light
+            sh android/gradlew -p android --offline :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=light
             adb shell cmd uimode night yes
-            sh android/gradlew -p android :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=dark
+            sh android/gradlew -p android --offline :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.scheme=dark
             killall -INT crashpad_handler || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
