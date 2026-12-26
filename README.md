@@ -110,7 +110,7 @@ Chaque changement passe les mêmes portes avant `main` :
 3. **La mutation** : cargo-mutants, Stryker, Pitest et Muter modifient le code changé. Chaque
    mutant survivant est tué par un test ou justifié.
 4. **Une revue indépendante**, qui cherche les tests qui ne peuvent pas échouer.
-5. **`ci-gate`** : la CI de GitHub, sur une branche à jour avec `main`.
+5. **`ci-gate`** : la CI de GitHub.
 
 Les propriétés, le fuzz des lecteurs et les fixtures dorées complètent le tout. La méthode
 complète est dans [docs/verification.md](docs/verification.md).

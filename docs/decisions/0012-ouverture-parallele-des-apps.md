@@ -2,7 +2,8 @@
 
 - Date : 16 décembre 2026
 - Statut : accepté. Remplace, pour ces trois couloirs, « L'ordre » de la
-  [décision 0006](0006-ouverture-des-couloirs.md).
+  [décision 0006](0006-ouverture-des-couloirs.md). Sa règle « branche à jour » est remplacée
+  par la [décision 0023](0023-merge-sans-mode-strict.md).
 
 ## Contexte
 
