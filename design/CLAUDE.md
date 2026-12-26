@@ -34,6 +34,16 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
 - Les planches (`directions.html`, `chiffres.html`) restent des documents : le code ne les
   importe jamais.
 
+## Ce qu'il lit sans y toucher
+
+- `docs/identite.md`, et les décisions qui la complètent ;
+- `contracts/bundle.schema.json` : les difficultés, et les types de remontées et de lieux qui ont
+  un pictogramme ;
+- `contracts/README.md` : le tableau des difficultés ;
+- `fixtures/pralouvet-1850/` : la station de référence de la page de revue et des tests du style.
+
+Un changement de ces fichiers se demande dans le rapport de fin.
+
 ## Les règles du couloir
 
 - **Un jeton se décide d'abord.** `tokens.json` ne transcrit que ce que `docs/identite.md` ou

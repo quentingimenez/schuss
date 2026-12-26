@@ -1153,41 +1153,51 @@ fn the_app_is_named_and_versioned_as_the_contract_and_the_core() {
     );
 }
 
-/// The iOS app takes two packages of the network, each in one exact version: ios/project.yml
-/// asks for it, ios/Package.resolved holds the same one, and decision 0014 names it.
+/// The keys of a mapping of ios/project.yml, in alphabetical order: the order of the file means
+/// nothing.
+fn keys(mapping: &yaml_rust2::Yaml) -> Vec<&str> {
+    let mut keys: Vec<_> = mapping
+        .as_hash()
+        .unwrap()
+        .keys()
+        .map(|key| key.as_str().unwrap())
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+/// The iOS app takes `SchussKit` from the lane and two packages from the network, each by its
+/// address and one exact version: ios/project.yml asks for it, ios/Package.resolved holds the
+/// same version, and decision 0014 names that one alone.
 #[test]
 fn the_packages_of_the_ios_app_are_exact_and_named_by_the_decision() {
     let project = &yaml_rust2::YamlLoader::load_from_str(PROJECT_YML).unwrap()[0];
-    let resolved: serde_json::Value = serde_json::from_str(PACKAGE_RESOLVED).unwrap();
-    let remote: Vec<_> = project["packages"]
-        .as_hash()
-        .unwrap()
-        .iter()
-        .filter_map(|(name, package)| Some((name.as_str()?, package["url"].as_str()?, package)))
-        .collect();
+    let packages = &project["packages"];
     assert_eq!(
-        remote
-            .iter()
-            .map(|&(name, url, _)| (name, url))
-            .collect::<Vec<_>>(),
-        [
-            (
-                "SnapshotTesting",
-                "https://github.com/pointfreeco/swift-snapshot-testing"
-            ),
-            (
-                "MapLibre",
-                "https://github.com/maplibre/maplibre-gl-native-distribution"
-            ),
-        ]
+        keys(packages),
+        ["MapLibre", "SchussKit", "SnapshotTesting"],
+        "the packages of ios/project.yml"
     );
-    for ((name, url, package), row) in remote
-        .into_iter()
-        .zip(["swift-snapshot-testing", "MapLibre Native"])
-    {
-        let version = package["exactVersion"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{name} has no exact version"));
+    assert_eq!(keys(&packages["SchussKit"]), ["path"]);
+    assert_eq!(packages["SchussKit"]["path"].as_str(), Some("SchussKit"));
+
+    let resolved: serde_json::Value = serde_json::from_str(PACKAGE_RESOLVED).unwrap();
+    for (name, url, row) in [
+        (
+            "MapLibre",
+            "https://github.com/maplibre/maplibre-gl-native-distribution",
+            "| MapLibre Native |",
+        ),
+        (
+            "SnapshotTesting",
+            "https://github.com/pointfreeco/swift-snapshot-testing",
+            "| swift-snapshot-testing |",
+        ),
+    ] {
+        let package = &packages[name];
+        assert_eq!(keys(package), ["exactVersion", "url"], "{name}");
+        assert_eq!(package["url"].as_str(), Some(url), "{name}");
+        let version = package["exactVersion"].as_str().unwrap();
         let pin = resolved["pins"]
             .as_array()
             .unwrap()
@@ -1195,11 +1205,12 @@ fn the_packages_of_the_ios_app_are_exact_and_named_by_the_decision() {
             .find(|pin| pin["location"] == url)
             .unwrap_or_else(|| panic!("ios/Package.resolved has no {name}"));
         assert_eq!(pin["state"]["version"], version, "{name}");
-        let cell = format!("| {row} | {version} |");
-        assert!(
-            IOS_DECISION.contains(&cell),
-            "decision 0014 has no `{cell}`"
-        );
+        let named: Vec<_> = IOS_DECISION
+            .lines()
+            .filter_map(|line| line.strip_prefix(row))
+            .map(|cells| cells.split('|').next().unwrap().trim())
+            .collect();
+        assert_eq!(named, [version], "`{row}` in decision 0014");
     }
 }
 
@@ -1212,18 +1223,14 @@ fn the_ios_app_embeds_the_built_style_of_the_map() {
         .as_vec()
         .unwrap()
         .iter()
-        .filter(|source| source["path"].as_str().unwrap().contains("style"))
-        .map(|source| {
-            (
-                source["path"].as_str(),
-                source["type"].as_str(),
-                source["buildPhase"].as_str(),
-            )
-        })
+        // A source is its path alone, or a mapping with a path.
+        .map(|source| (source["path"].as_str().or(source.as_str()).unwrap(), source))
+        .filter(|(path, _)| path.contains("style"))
+        .map(|(path, source)| (path, source["type"].as_str(), source["buildPhase"].as_str()))
         .collect();
     assert_eq!(
         styles,
-        [(Some("../style/dist"), Some("folder"), Some("resources"))]
+        [("../style/dist", Some("folder"), Some("resources"))]
     );
 }
 

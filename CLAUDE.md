@@ -102,7 +102,7 @@ change quand un couloir Rust ajoute une dépendance
 | core | `core/` | `contracts/`, `fixtures/`, `docs/specs/`, `strings/` |
 | ffi | `ffi/`, `wasm/` | `contracts/schuss.udl`, `fixtures/`, `core/` |
 | pipeline | `pipeline/` | `contracts/bundle.schema.json`, `contracts/README.md`, `fixtures/`, `core/` |
-| ios, android | `ios/`, `android/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/`, `ffi/`, `core/` |
+| ios, android | `ios/`, `android/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/`, `ffi/`, `core/`, `Cargo.toml` (la version du cœur) |
 | web | `web/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/` |
 | design | `design/`, `style/` | `docs/identite.md`, `contracts/bundle.schema.json`, `contracts/README.md`, `fixtures/pralouvet-1850/` |
 | backend (J5) | `backend/` | `contracts/api.openapi.yaml` |

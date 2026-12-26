@@ -40,7 +40,7 @@ retire une version encore utile, les lockfiles écrits de nouveau reprennent la 
 l'outil, et `android-audit` échoue ; si on en garde une inutile, `checkPatchedVersions` échoue.
 
 **Quatre modules.**
-- `core` : la logique, un module JVM sans Android. Pour l'instant, `appearance()`, le choix de la
+- `core` : la logique, un module JVM sans Android. À l'ouverture, `appearance()`, le choix de la
   palette, comme `theme.ts` sur le web ([décision 0011](0011-couloir-web.md)) : Givre par
   défaut, dans le schéma du système ; une préférence enregistrée l'emporte champ par champ ; une
   valeur inconnue est ignorée. Le stockage viendra avec les réglages.
@@ -166,5 +166,6 @@ exact, et le script de l'émulateur tel quel, sans `|| true` qui cacherait l'éc
 
 - le suivi (service de premier plan, baromètre) et Health Connect : avec leurs fonctionnalités ;
 - les réglages et le stockage de la préférence d'apparence : vague 2 ;
-- l'icône et les polices : quand le couloir design les livre ;
+- l'icône, que le couloir design a livrée (`design/dist/icons/android/`), et les polices, dont
+  Schuss Mono reste à construire (#46) ;
 - le build release signé et l'APK des releases GitHub.
