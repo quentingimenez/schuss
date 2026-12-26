@@ -85,7 +85,11 @@ jobs:
       - name: Format
         run: swift format lint --strict --recursive ios
 
+      # The runner is in UTC, which would hide the name of a file written in the time zone of the
+      # system: the tests run in another one, as in `verify` (Stage::env).
       - name: SchussKit tests
+        env:
+          TZ: Pacific/Kiritimati
         run: swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors
 
       - name: Install shellcheck
@@ -185,4 +189,6 @@ jobs:
 
       - name: Muter on the changed files of SchussKit
         if: github.event_name == 'pull_request'
+        env:
+          TZ: Pacific/Kiritimati
         run: bash ios/scripts/mutate.sh

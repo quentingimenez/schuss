@@ -112,8 +112,9 @@ const STAGES: [&str; 40] = [
 ];
 
 /// A directory of stand-ins for the programs `verify` and `no-std` start. Each one appends its
-/// argv to `calls.log` (one call a line, arguments apart), its directory to `cwd.log` and its
-/// `CARGO_ENCODED_RUSTFLAGS` to `flags.log`, prints a line on stdout, and exits with `code`. The
+/// argv to `calls.log` (one call a line, arguments apart), its directory to `cwd.log`, its
+/// `CARGO_ENCODED_RUSTFLAGS` to `flags.log` and its `TZ` to `zones.log`, prints a line on stdout,
+/// and exits with `code`. The
 /// git stand-in prints a commit for `git merge-base`, the content of `untracked` for
 /// `git ls-files`, the content of `changed` for `git diff` (by default, a path under the filter of
 /// paths of each mutation stage: [`CHANGED`]), the file of the repository that `git show
@@ -139,6 +140,7 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
     let log = dir.join("calls.log");
     let cwd = dir.join("cwd.log");
     let flags = dir.join("flags.log");
+    let zones = dir.join("zones.log");
     for program in [
         "cargo",
         "npm",
@@ -207,10 +209,12 @@ fn stand_ins_with(name: &str, code: i32, codes: &[(&str, i32)]) -> std::path::Pa
             "#!/bin/sh\nprintf '%s' '{program}' >> '{log}'\n\
              for arg in \"$@\"; do printf '\\037%s' \"$arg\" >> '{log}'; done\n\
              printf '\\n' >> '{log}'\npwd -P >> '{cwd}'\n\
-             printf '%s\\n' \"$CARGO_ENCODED_RUSTFLAGS\" >> '{flags}'\n{output}\nexit {code}\n",
+             printf '%s\\n' \"$CARGO_ENCODED_RUSTFLAGS\" >> '{flags}'\n\
+             printf '%s\\n' \"$TZ\" >> '{zones}'\n{output}\nexit {code}\n",
             log = log.display(),
             cwd = cwd.display(),
             flags = flags.display(),
+            zones = zones.display(),
         );
         let path = dir.join(program);
         std::fs::write(&path, script).unwrap();
@@ -408,6 +412,26 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
+}
+
+/// The tests of `SchussKit` run in the time zone that ios.yml gives them, and every other command
+/// in the one of the caller.
+#[cfg(unix)]
+#[test]
+fn verify_runs_the_tests_of_schuss_kit_and_them_only_in_another_time_zone() {
+    let dir = stand_ins("stand-ins-time-zone", 0);
+    let _ = xtask_with_env(&dir, &["verify", "--mutants"], &[("TZ", "Etc/UTC")]);
+    let zones = std::fs::read_to_string(dir.join("zones.log")).unwrap();
+    let calls: Vec<String> = calls(&dir).iter().map(|argv| argv.join(" ")).collect();
+    assert_eq!(zones.lines().count(), calls.len());
+    let moved: Vec<(&str, &str)> = calls
+        .iter()
+        .map(String::as_str)
+        .zip(zones.lines())
+        .filter(|(_, zone)| *zone != "Etc/UTC")
+        .collect();
+    let tests = "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors";
+    assert_eq!(moved, [(tests, "Pacific/Kiritimati")]);
 }
 
 #[cfg(unix)]

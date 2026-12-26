@@ -969,6 +969,34 @@ fn swift_has_the_same_version_in_ci_and_in_the_workspace() {
     );
 }
 
+/// The tests of `SchussKit` run in a time zone other than UTC, the one of the runners and of the
+/// workspace: on Linux, in the job and in `verify`, and under Muter. No other step of ios.yml has
+/// it.
+#[test]
+fn the_tests_of_schuss_kit_run_in_the_same_time_zone_in_ci_and_in_verify() {
+    const ZONE: &str = "Pacific/Kiritimati";
+    let stage = xtask::verify::STAGES
+        .iter()
+        .find(|stage| stage.name == "ios-kit")
+        .unwrap();
+    assert_eq!(stage.env(), [("TZ", ZONE)]);
+    let workflow = &yaml_rust2::YamlLoader::load_from_str(IOS_YML).unwrap()[0];
+    let zones: Vec<(&str, &str)> = workflow["jobs"]
+        .as_hash()
+        .unwrap()
+        .values()
+        .flat_map(|job| job["steps"].as_vec().unwrap())
+        .filter_map(|step| Some((step["run"].as_str()?, step["env"]["TZ"].as_str()?)))
+        .collect();
+    let tests = stage.command.join(" ");
+    assert_eq!(
+        zones,
+        [(tests.as_str(), ZONE), ("bash ios/scripts/mutate.sh", ZONE)]
+    );
+    // Neither the workflow nor a job sets it for all its steps.
+    assert_eq!(IOS_YML.matches("TZ:").count(), zones.len());
+}
+
 /// The files of the ios lane that the macOS jobs run or read: its scripts, the spec of its
 /// Xcode project, and the configuration of Muter.
 fn macos_files() -> Vec<(String, String)> {
