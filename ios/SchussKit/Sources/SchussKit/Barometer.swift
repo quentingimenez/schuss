@@ -51,8 +51,8 @@ public struct Barometer: Equatable, Sendable {
     }
 
     /// The state, by the order of the spec: absent, then denied when the access is denied or
-    /// restricted, then measured when a valid measure came, otherwise waiting. It depends on nothing else: an access denied then given
-    /// back finds the last valid measure again.
+    /// restricted, then measured when a valid measure came, otherwise waiting. It depends on
+    /// nothing else: an access denied then given back finds the last valid measure again.
     public var state: BarometerState {
         guard available else { return .unavailable }
         switch access {

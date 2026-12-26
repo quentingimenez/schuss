@@ -100,7 +100,8 @@ n'importe ni CoreLocation ni CoreMotion, et ne demande aucune permission (#33, #
 ## Commandes
 
 Dans Coder, depuis le worktree de la tâche, avec ta propre copie :
-- pendant le travail : `projet run --copy <id> 'swift test --package-path ios/SchussKit'` ;
+- pendant le travail, avec le fuseau de la CI, sans lequel le test du fuseau échoue :
+  `projet run --copy <id> 'TZ=Pacific/Kiritimati swift test --package-path ios/SchussKit'` ;
 - le format : `projet run --copy <id> 'swift format lint --strict --recursive ios'` ; pour le
   corriger, `swift format format --in-place --recursive ios` dans Coder, puis
   `git diff` rapporté et appliqué sur le PC ;
