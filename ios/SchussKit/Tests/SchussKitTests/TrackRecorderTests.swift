@@ -41,6 +41,11 @@ private func three(_ recorder: TrackRecorder) -> [Int] {
     [recorder.summary.points, recorder.summary.minutes, recorder.summary.gap]
 }
 
+/// The points, the minutes, the gap and the rejected points of a summary, if there is one.
+private func four(_ summary: TrackSummary?) -> [Int?]? {
+    summary.map { [$0.points, $0.minutes, $0.gap, $0.rejected] }
+}
+
 private let stamp = "20261224T093000Z"
 
 /// How the first write of a new file fails: on a file open for reading only, the same with the
@@ -381,11 +386,11 @@ struct TrackRecorderTests {
             #expect(TrackRecorder.lastSummary(in: folder) == nil)
             let points = [after(0), after(60)]
             try lines(points).write(to: folder.appendingPathComponent(name(stamp)))
-            #expect(TrackRecorder.lastSummary(in: folder) == TrackSummary(rereading: points))
+            #expect(four(TrackRecorder.lastSummary(in: folder)) == [2, 1, 60, nil])
             let damaged = folder.appendingPathComponent(name("20261224T093001Z"))
             try Data("damaged\n".utf8).write(to: damaged)
             #expect(TrackRecorder.lastRecording(in: folder) == [])
-            #expect(TrackRecorder.lastSummary(in: folder) == TrackSummary(rereading: []))
+            #expect(four(TrackRecorder.lastSummary(in: folder)) == [0, 0, 0, nil])
         }
     }
 

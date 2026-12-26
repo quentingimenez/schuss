@@ -83,12 +83,15 @@ struct TrackSummaryTests {
     // or a duration never overflows.
     @Test("counts a time out of the bounds as the nearest bound, and does not crash")
     func outOfBounds() {
-        let ends = [trackPoint(0), trackPoint(253_402_300_799_999)]
-        for times in [[.min, .max], [-1, 253_402_300_800_000], [.max, .min, .max]] as [[Int64]] {
+        let rows: [(times: [Int64], expected: [Int])] = [
+            ([.min, .max], [2, 4_223_371_679, 253_402_300_800]),
+            ([-1, 253_402_300_800_000], [2, 4_223_371_679, 253_402_300_800]),
+            ([.max, .min, .max], [3, 0, 253_402_300_800]),
+        ]
+        for row in rows {
             var summary = TrackSummary()
-            for time in times { summary.keep(trackPoint(time)) }
-            let expected = TrackSummary(rereading: times.count == 2 ? ends : [ends[1]] + ends)
-            #expect(three(summary) == three(expected), "\(times)")
+            for time in row.times { summary.keep(trackPoint(time)) }
+            #expect(three(summary) == row.expected, "\(row)")
         }
     }
 
