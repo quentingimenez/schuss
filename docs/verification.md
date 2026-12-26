@@ -249,6 +249,7 @@ Les étapes en place :
 | commits | `npx --no -- commitlint --from <merge-base avec origin/main> --to HEAD --verbose` | `repo.yml` |
 | repo-tests | `npm run test:repo` | `repo.yml` |
 | actionlint | `actionlint` (avec shellcheck) | `repo.yml` |
+| shellcheck | `shellcheck` sur chaque script de `scripts/`, nommé un par un | `repo.yml` |
 | npm-audit | `node scripts/ci/npm-audit.mjs` : `npm audit --json --include=dev --offline=false --registry=https://registry.npmjs.org/`, puis la liste d'exceptions | `repo.yml` |
 | mutants (`--mutants`) | `cargo mutants --in-diff target/mutants.diff --test-tool nextest --all-features --copy-vcs=true --cargo-arg=--locked` (la copie garde `.git`, que des tests de `xtask` lisent) | `rust.yml` (`cargo xtask mutants`) |
 | gate-mutation (`--mutants`) | `npm run test:mutation` | `gate-mutation.yml` |

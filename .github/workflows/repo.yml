@@ -72,5 +72,9 @@ jobs:
       - name: Workflow lint
         run: actionlint
 
+      # The scripts of scripts/, each named: verify replays this line as it is.
+      - name: Script lint
+        run: shellcheck scripts/cloud/setup.sh
+
       - name: Dependency audit
         run: node scripts/ci/npm-audit.mjs

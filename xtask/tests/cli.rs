@@ -68,7 +68,7 @@ fn a_usage_error_exits_with_64_and_prints_the_usage() {
     }
 }
 
-const STAGES: [&str; 39] = [
+const STAGES: [&str; 40] = [
     "fmt",
     "clippy",
     "doc",
@@ -86,6 +86,7 @@ const STAGES: [&str; 39] = [
     "commits",
     "repo-tests",
     "actionlint",
+    "shellcheck",
     "npm-audit",
     "design-npm",
     "design-tests",
@@ -307,6 +308,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
             "npm run test:repo",
             "actionlint",
+            "shellcheck scripts/cloud/setup.sh",
             "node scripts/ci/npm-audit.mjs",
             "npm --prefix design ci --ignore-scripts",
             "npm --prefix design test",
@@ -335,7 +337,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
     // without any says so.
     let line = "PASS fuzz-check (1 fuzz workspace)\n";
     let passed = verdicts("PASS").replace("PASS fuzz-check\n", line);
-    let expected = format!("{passed}verify: 39 passed, 0 failed\n");
+    let expected = format!("{passed}verify: 40 passed, 0 failed\n");
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
     assert_eq!(output.status.code(), Some(0));
 }
@@ -366,6 +368,7 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "npx --no -- commitlint --from 0123abc --to HEAD --verbose",
             "npm run test:repo",
             "actionlint",
+            "shellcheck scripts/cloud/setup.sh",
             "node scripts/ci/npm-audit.mjs",
             "npm --prefix design ci --ignore-scripts --offline",
             "npm --prefix design test",
@@ -401,7 +404,7 @@ fn verify_runs_every_command_at_the_root_of_the_repository() {
     let _ = verify_with(&dir, &["--mutants"]);
     let root = std::fs::canonicalize(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
     let cwds = std::fs::read_to_string(dir.join("cwd.log")).unwrap();
-    assert_eq!(cwds.lines().count(), 81, "{cwds}");
+    assert_eq!(cwds.lines().count(), 82, "{cwds}");
     for cwd in cwds.lines() {
         assert_eq!(std::path::Path::new(cwd), root);
     }
@@ -441,7 +444,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     // git fails too: the commit check stops at the merge base.
     let expected = format!(
-        "{}verify: 0 passed, 39 failed ({})\n",
+        "{}verify: 0 passed, 40 failed ({})\n",
         verdicts("FAIL").replace(
             "FAIL commits\n",
             "FAIL commits (git merge-base HEAD origin/main failed: no message)\n",
@@ -449,7 +452,7 @@ fn verify_exits_with_the_number_of_failed_stages() {
         STAGES.join(", ")
     );
     assert_eq!(stdout, expected);
-    assert_eq!(output.status.code(), Some(39));
+    assert_eq!(output.status.code(), Some(40));
 }
 
 #[cfg(unix)]
@@ -472,7 +475,7 @@ fn verify_fails_a_stage_whose_program_cannot_start() {
         stdout.contains("FAIL ios-kit (could not start swift: "),
         "{stdout}"
     );
-    assert_eq!(output.status.code(), Some(39));
+    assert_eq!(output.status.code(), Some(40));
 }
 
 #[cfg(unix)]
@@ -482,10 +485,10 @@ fn verify_mutants_mutates_the_diff_after_the_battery() {
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[40..],
+        calls[41..],
         after_the_battery([true, true, true, true, true])
     );
-    assert_eq!(calls.len(), 81, "{calls:?}");
+    assert_eq!(calls.len(), 82, "{calls:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(
         stdout.ends_with(&format!(
@@ -495,7 +498,7 @@ PASS design-mutation (nothing to mutate)
 PASS style-mutation
 PASS web-mutation (nothing to mutate)
 PASS android-mutation ({NOTHING_CHANGED})
-verify: 45 passed, 0 failed
+verify: 46 passed, 0 failed
 "
         )),
         "{stdout}"
@@ -515,7 +518,7 @@ fn verify_mutants_fails_when_cargo_mutants_fails() {
             "FAIL mutants\nPASS gate-mutation\nPASS design-mutation (nothing to mutate)\n\
                  PASS style-mutation\nPASS web-mutation (nothing to mutate)\n\
                  PASS android-mutation ({NOTHING_CHANGED})\n\
-                 verify: 31 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
+                 verify: 32 passed, 14 failed (fmt, clippy, doc, no-std, tests, doctests, deny, \
                  audit, fuzz-check, bindings, wasm-tests, ios, ios-sim, mutants)\n"
         )),
         "{stdout}"
@@ -537,7 +540,7 @@ fn verify_mutants_notes_how_many_mutants_stryker_tested_in_web() {
     assert!(
         stdout.ends_with(&format!(
             "PASS web-mutation (35 mutants tested)\nPASS android-mutation ({NOTHING_CHANGED})\n\
-             verify: 45 passed, 0 failed\n"
+             verify: 46 passed, 0 failed\n"
         )),
         "{stdout}"
     );
@@ -560,7 +563,7 @@ fn verify_mutants_fails_the_mutation_of_web_when_it_does_not_say_what_it_tested(
         stdout.ends_with(&format!(
             "FAIL web-mutation (it did not say what it tested)\n\
              PASS android-mutation ({NOTHING_CHANGED})\n\
-             verify: 44 passed, 1 failed (web-mutation)\n"
+             verify: 45 passed, 1 failed (web-mutation)\n"
         )),
         "{stdout}"
     );
@@ -582,7 +585,7 @@ fn verify_mutants_fails_the_mutation_of_web_when_stryker_fails() {
     assert!(
         stdout.ends_with(&format!(
             "FAIL web-mutation\nPASS android-mutation ({NOTHING_CHANGED})\n\
-             verify: 44 passed, 1 failed (web-mutation)\n"
+             verify: 45 passed, 1 failed (web-mutation)\n"
         )),
         "{stdout}"
     );
@@ -611,7 +614,7 @@ fn verify_mutants_notes_how_many_mutants_stryker_tested_in_design() {
         stdout.ends_with(&format!(
             "PASS gate-mutation\nPASS design-mutation (12 mutants tested)\nPASS style-mutation\n\
              PASS web-mutation (35 mutants tested)\nPASS android-mutation ({NOTHING_CHANGED})\n\
-             verify: 45 passed, 0 failed\n"
+             verify: 46 passed, 0 failed\n"
         )),
         "{stdout}"
     );
@@ -636,7 +639,7 @@ fn verify_mutants_fails_the_mutation_of_design_when_it_does_not_say_what_it_test
         stdout.ends_with(&format!(
             "FAIL design-mutation (it did not say what it tested)\nPASS style-mutation\n\
              PASS web-mutation (nothing to mutate)\nPASS android-mutation ({NOTHING_CHANGED})\n\
-             verify: 44 passed, 1 failed (design-mutation)\n"
+             verify: 45 passed, 1 failed (design-mutation)\n"
         )),
         "{stdout}"
     );
@@ -660,7 +663,7 @@ fn verify_mutants_fails_the_mutation_of_design_when_stryker_fails() {
         stdout.ends_with(&format!(
             "FAIL design-mutation\nPASS style-mutation\nPASS web-mutation (nothing to mutate)\n\
              PASS android-mutation ({NOTHING_CHANGED})\n\
-             verify: 44 passed, 1 failed (design-mutation)\n"
+             verify: 45 passed, 1 failed (design-mutation)\n"
         )),
         "{stdout}"
     );
@@ -792,7 +795,7 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[40..],
+        calls[41..],
         after_the_battery([false, false, false, true, false])
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -813,7 +816,7 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
          design/dist/**, style/dist/**, strings/**, Cargo.toml, Cargo.lock, \
          rust-toolchain.toml, xtask/src/pitest.rs, .github/workflows/android.yml changed since \
          0123abc\n\
-         verify: 41 passed, 4 skipped, 0 failed\n";
+         verify: 42 passed, 4 skipped, 0 failed\n";
     assert!(stdout.ends_with(expected), "{stdout}");
     // The battery runs whole, whatever the change.
     assert_eq!(
@@ -821,7 +824,7 @@ fn verify_mutants_skips_a_mutation_stage_whose_workflow_filters_out_the_change()
             .lines()
             .filter(|line| line.starts_with("PASS "))
             .count(),
-        41
+        42
     );
     assert!(stdout.contains("PASS design-npm\n"), "{stdout}");
     assert_eq!(output.status.code(), Some(0));
@@ -836,7 +839,7 @@ fn verify_mutants_runs_pitest_alone_when_the_change_touches_a_path_of_android_ym
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[40..],
+        calls[41..],
         after_the_battery([false, false, false, false, true])
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -855,7 +858,7 @@ fn verify_mutants_runs_pitest_alone_when_the_change_touches_a_path_of_android_ym
          scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-web.json, .github/workflows/web.yml \
          changed since 0123abc\n\
          PASS android-mutation ({NOTHING_CHANGED})\n\
-         verify: 41 passed, 4 skipped, 0 failed\n"
+         verify: 42 passed, 4 skipped, 0 failed\n"
     );
     assert!(stdout.ends_with(&expected), "{stdout}");
     assert_eq!(output.status.code(), Some(0));
@@ -871,7 +874,7 @@ fn verify_mutants_runs_pitest_too_when_the_built_style_of_the_map_changes() {
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[40..],
+        calls[41..],
         after_the_battery([false, false, true, false, true])
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -881,7 +884,7 @@ fn verify_mutants_runs_pitest_too_when_the_built_style_of_the_map_changes() {
          scripts/ci/npm-audit.mjs, scripts/ci/npm-audit-allow-web.json, .github/workflows/web.yml \
          changed since 0123abc\n\
          PASS android-mutation ({NOTHING_CHANGED})\n\
-         verify: 42 passed, 3 skipped, 0 failed\n"
+         verify: 43 passed, 3 skipped, 0 failed\n"
     );
     assert!(stdout.ends_with(&expected), "{stdout}");
     assert_eq!(output.status.code(), Some(0));
@@ -897,7 +900,7 @@ fn verify_mutants_leaves_pitest_out_when_the_sources_of_the_style_change_alone()
     let output = verify_with(&dir, &["--mutants"]);
     let calls = calls(&dir);
     assert_eq!(
-        calls[40..],
+        calls[41..],
         after_the_battery([false, false, true, false, false])
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -911,7 +914,7 @@ fn verify_mutants_leaves_pitest_out_when_the_sources_of_the_style_change_alone()
              design/dist/**, style/dist/**, strings/**, Cargo.toml, Cargo.lock, \
              rust-toolchain.toml, xtask/src/pitest.rs, .github/workflows/android.yml changed \
              since 0123abc\n\
-             verify: 41 passed, 4 skipped, 0 failed\n"
+             verify: 42 passed, 4 skipped, 0 failed\n"
         ),
         "{stdout}"
     );
@@ -941,7 +944,7 @@ fn verify_mutants_runs_every_mutation_stage_when_the_base_is_unknown() {
              PASS gate-mutation\nPASS design-mutation (nothing to mutate)\n\
              PASS style-mutation\nPASS web-mutation (nothing to mutate)\n\
              FAIL android-mutation (git merge-base HEAD origin/main failed: no message)\n\
-             verify: 42 passed, 3 failed (commits, mutants, android-mutation)\n"
+             verify: 43 passed, 3 failed (commits, mutants, android-mutation)\n"
         ),
         "{stdout}"
     );

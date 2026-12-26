@@ -261,6 +261,12 @@ pub const STAGES: &[Stage] = &[
         command: &["actionlint"],
         offline: None,
     },
+    Stage {
+        name: "shellcheck",
+        workflow: Workflow::Repo,
+        command: &["shellcheck", "scripts/cloud/setup.sh"],
+        offline: None,
+    },
     // npm has no offline audit: with `--offline` the script still asks the registry, and fails
     // without the network rather than passing unchecked.
     Stage {
@@ -1535,6 +1541,7 @@ sudo udevadm trigger --name-match=kvm
                 "commits",
                 "repo-tests",
                 "actionlint",
+                "shellcheck",
                 "npm-audit",
                 "design-npm",
                 "design-tests",
@@ -2844,6 +2851,7 @@ sudo udevadm trigger --name-match=kvm
                 ("npm", "npm ci --ignore-scripts --offline".to_owned()),
                 ("repo-tests", "npm run test:repo".to_owned()),
                 ("actionlint", "actionlint".to_owned()),
+                ("shellcheck", "shellcheck scripts/cloud/setup.sh".to_owned()),
                 // npm has no offline audit: without the network, the stage fails.
                 ("npm-audit", "node scripts/ci/npm-audit.mjs".to_owned()),
                 (
