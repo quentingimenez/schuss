@@ -197,6 +197,13 @@ L'API 37.0 démarre depuis son instantané. L'étape des tests a un délai de 15
 dernière ligne arrête `crashpad_handler`, qui pouvait retenir l'émulateur après son arrêt.
 `xtask` fige ces options.
 
+Les jobs `android` et `android emulator` téléchargent d'abord tout ce que Gradle lit, par
+`resolveDependencies`, dans une étape à part : la seule que la CI retente, trois fois au plus,
+car Maven Central refuse parfois un téléchargement (#40). Un cache garde ces modules. Les tests
+sur l'émulateur lancent ensuite Gradle avec `--offline` : s'ils échouent sur « No cached version
+available for offline mode », `resolveDependencies` ne télécharge pas ce module. Fais-le-lui
+résoudre ; ne retire pas `--offline`.
+
 ## Tests
 
 - `core/` et `strings/` : JUnit Jupiter et kotest-property. Une valeur frontière épinglée par

@@ -87,11 +87,36 @@ jobs:
           read -ra packages <<< "$ANDROID_PACKAGES"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
 
-      # Checks the checksum of every Gradle wrapper jar of the repository before any build.
+      # Checks the checksum of every Gradle wrapper jar of the repository before any build, and
+      # leaves the Gradle home to the cache below.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-provider: basic
+          cache-provider: external
           validate-wrappers: true
+
+      # What Gradle downloads, by the files that name it: the modules and the distribution. The
+      # cache of setup-gradle was the Gradle home of the first job to end, even a failed one that
+      # had downloaded nothing, and every job after it downloaded everything again (#40).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-dependencies-${{ hashFiles('android/gradle/**', 'android/**/*.lockfile') }}
+
+      # Every configuration, before the build. Maven Central refuses some downloads of the
+      # runners (HTTP 429, #40): the download alone is tried again, three times at most, and keeps
+      # what it has. With the cache restored, it downloads nothing.
+      - name: Download the dependencies of Gradle
+        run: |
+          for wait in 30 60 120; do
+            if sh android/gradlew -p android resolveDependencies; then
+              exit 0
+            fi
+            echo "::warning::resolveDependencies failed: next attempt in $wait s"
+            sleep "$wait"
+          done
+          sh android/gradlew -p android resolveDependencies
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
