@@ -44,6 +44,10 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
   - `TrackRecorder` : filtre chaque point, écrit les points gardés (600 par fichier au plus),
     tient le résumé, s'arrête à la première écriture ratée, et relit le dernier
     enregistrement d'un dossier ;
+  - `RecordingSession` : les enregistrements d'un lancement de l'app. Elle reçoit l'appui sur le
+    bouton, l'accès à la position et les positions converties, et rend ce que l'app doit faire
+    (`LocationCommand` : demander, démarrer, arrêter). L'écran lit son `state`, une copie. Elle
+    n'est pas `Sendable` : un seul acteur de l'app la tient ;
   - `Barometer` : la dernière mesure valide (de 300 à 1 100 hPa) et l'état à montrer : absent,
     refusé, en attente ou mesuré.
 
@@ -93,7 +97,7 @@ n'importe ni CoreLocation ni CoreMotion, et ne demande aucune permission (#33, #
   MapLibre restent cachés ([décision 0020](../docs/decisions/0020-credit-de-la-carte.md)) ; sa
   boussole l'est aussi.
 - Le couloir lit sans y toucher : les contrats, `docs/specs/`, `strings/`, `design/dist/`,
-  `style/` et `ffi/bindings/swift/`.
+  `style/`, `ffi/bindings/swift/`, et le Rust de `ffi/` et de `core/` que la CI compile.
 - Il te manque une étape de CI, un outil ou un changement de contrat : arrête-toi et
   demande-le. L'orchestrateur l'ajoute sur `main`, puis tu rebases.
 

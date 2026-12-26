@@ -152,6 +152,7 @@ exact, et le script de l'émulateur tel quel, sans `|| true` qui cacherait l'éc
 | cmdline-tools | 22.0 (la dernière dont `sdkmanager` ne télécharge rien dans le home) |
 | cargo-ndk | 4.1.2 |
 | JNA | 5.19.1 |
+| MapLibre Native Android (`android-sdk-opengl`) | 13.8.1 |
 | kotlinx-serialization-json | 1.13.0 |
 | ktlint-gradle, ktlint | 15.0.1, 1.8.0 |
 | Paparazzi | 2.0.0-alpha05.1 (la seule version qui prend en charge AGP 9) |
@@ -163,7 +164,6 @@ exact, et le script de l'émulateur tel quel, sans `|| true` qui cacherait l'éc
 
 ## Pas encore
 
-- la carte, avec MapLibre Native Android : vague 1 ;
 - le suivi (service de premier plan, baromètre) et Health Connect : avec leurs fonctionnalités ;
 - les réglages et le stockage de la préférence d'apparence : vague 2 ;
 - l'icône et les polices : quand le couloir design les livre ;

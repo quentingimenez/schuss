@@ -15,10 +15,13 @@ wrapper est vérifié par sa somme, et chaque dépendance est verrouillée (`*.l
     apparence ;
   - la carte : `styleFile()` et `styleToLoad()` (le style de `style/dist/` de l'apparence, avec
     les glyphes de l'app, ou rien quand il ne se lit pas), `MapState` (la carte charge, est
-    prête ou a échoué) et `MapFrames` ([l'image perdue](#limage-perdue-et-mapframes)) ;
+    prête ou a échoué), `MapFrames` ([l'image perdue](#limage-perdue-et-mapframes)) et
+    `freesMapMemory()` (à quels niveaux d'alerte du système la carte libère sa mémoire) ;
   - l'enregistrement ([spec](../docs/specs/enregistrement.md)) : convertir une position, la
-    filtrer, l'écrire, relire et résumer un enregistrement, et l'état du baromètre. Rien dans
-    `app/` ne l'appelle encore (#32).
+    filtrer, l'écrire, relire et résumer un enregistrement, et l'état du baromètre.
+    `RecordingSession` fait chaque appel d'un enregistrement sur un seul fil à elle, et publie
+    des copies de son état. Son `publish` n'attend personne, n'appelle jamais `close` et ne lève
+    rien. Rien dans `app/` n'appelle encore l'enregistrement ni le baromètre (#32).
 - `strings/` : le générateur des ressources, en Kotlin sans Android. À chaque build, il fait
   `values/strings.xml` depuis `strings/fr.json`, et la couleur de la fenêtre
   (`values/colors.xml` et `values-night/colors.xml`, le fond de Givre) depuis

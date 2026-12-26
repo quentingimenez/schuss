@@ -19,17 +19,19 @@ Ces consignes complètent le [`CLAUDE.md`](../CLAUDE.md) de la racine. Le couloi
   (le service worker, que `vite.config.ts` construit en `/sw.js` avec la liste de la coquille),
   `index.css` (le thème de `design/dist`, Tailwind, et la mise en page dont MapLibre a besoin :
   sa feuille de style écrit ses propres couleurs). `src/tsconfig.json` n'a que le DOM.
-- Le style de la carte : un fond seul, de la couleur `--schuss-map-base` de la palette, en
-  attendant `style/` ; `mapStyle()` le remplacera par le style partagé. L'icône de l'app est
-  provisoire (`icon()`, des jetons) en attendant celles du couloir design.
+- Le style de la carte : un fond seul, de la couleur `--schuss-map-base` de la palette. Le style
+  partagé existe (`style/dist/`), mais l'app web ne le lit pas encore : `mapStyle()` le prendra à
+  la place de ce fond. L'icône de l'app est provisoire (`icon()`, des jetons) : celles du couloir
+  design (`design/dist/icons/`) ne sont pas encore lues non plus.
 - `tests/` : les règles du couloir (`rules.ts`), le CSS construit et les dépendances ; `e2e/` :
   Playwright ; `scripts/e2e.mjs` : le build puis Playwright sur un port libre ;
   `scripts/mutate-diff.mjs` : la mutation des lignes changées.
 
 ## Ce qu'il lit sans y toucher
 
-`strings/fr.json`, `design/dist/schuss-theme.css`, `contracts/`, `docs/specs/`, et `style/` quand
-il existera. Un changement de ces fichiers se demande dans le rapport de fin.
+`strings/fr.json`, `design/dist/schuss-theme.css`, `contracts/`, `docs/specs/`, et
+`style/dist/` quand la carte le lira. Un changement de ces fichiers se demande dans le rapport de
+fin.
 
 ## Les règles du couloir
 
