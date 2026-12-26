@@ -22,12 +22,24 @@ final class RootViewTests: XCTestCase {
         return store
     }
 
-    /// The pixels of `view` on a screen of an iPhone, in the scheme of the system `scheme`.
+    /// The pixels of `view` on a screen of an iPhone, in the scheme of the system `scheme`. Core
+    /// Graphics draws them: `uiImage` waits two seconds, twice, for Metal to build its first
+    /// pipeline, then gives no image, and on the CI that build has taken up to 23 seconds.
     private func pixels(_ view: some View, in scheme: ColorScheme) -> Data? {
         let renderer = ImageRenderer(
             content: view.environment(\.colorScheme, scheme).frame(width: 390, height: 844))
-        renderer.scale = 2
-        return renderer.uiImage?.pngData()
+        var pixels: Data?
+        renderer.render(rasterizationScale: 2) { size, draw in
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            pixels = UIGraphicsImageRenderer(size: size, format: format).pngData { context in
+                // SwiftUI draws with the origin at the bottom, UIKit gives it at the top.
+                context.cgContext.translateBy(x: 0, y: size.height)
+                context.cgContext.scaleBy(x: 1, y: -1)
+                draw(context.cgContext)
+            }
+        }
+        return pixels
     }
 
     /// A window of the app that has shown `view` for half a second, while the system is in
