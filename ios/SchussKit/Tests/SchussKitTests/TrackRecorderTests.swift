@@ -50,19 +50,21 @@ private let stamp = "20261224T093000Z"
 
 /// How the first write of a new file fails: on a file open for reading only, the same with the
 /// bytes of a cut line in the file, or with the file gone, so that removing it fails too. Or
-/// the file does not open at all, and no write is tried.
+/// the file does not open at all, and no write is tried. For `gone` the test removes the file
+/// itself: that no file stays then says nothing of the recorder, only that it stops when the
+/// removal fails.
 enum TrackWriteFault: CaseIterable { case readOnly, cutLine, gone, noOpening }
 
-/// An opening as the one of the app up to the file `number` of the recording, whose first write
+/// The opening of the app, except for the file `number` of the recording, whose first write
 /// fails as `fault`.
 private func opening(failing number: Int, as fault: TrackWriteFault) -> (URL) throws -> FileHandle {
     var opened = 0
     return { url in
         opened += 1
-        guard opened == number else { return try FileHandle(forWritingTo: url) }
+        guard opened == number else { return try TrackRecorder.opened(url) }
         // No file is under a file: this opening throws.
         let under = url.appendingPathComponent("no")
-        if fault == .noOpening { return try FileHandle(forWritingTo: under) }
+        if fault == .noOpening { return try TrackRecorder.opened(under) }
         if fault == .cutLine { try Data("1798104600000 45".utf8).write(to: url) }
         let file = try FileHandle(forReadingFrom: url)
         if fault == .gone { try FileManager.default.removeItem(at: url) }
@@ -258,8 +260,9 @@ struct TrackRecorderTests {
             }
             let before = files(folder)
             #expect(before.count == (older ? 1 : 0))
-            let recorder = try #require(TrackRecorder(directory: folder, start: trackStart))
-            recorder.open = opening(failing: 1, as: fault)
+            let recorder = try #require(
+                TrackRecorder(
+                    directory: folder, start: trackStart, open: opening(failing: 1, as: fault)))
             recorder.add(.failure(.invalidTime))
             recorder.add(.success(after(0)))
             #expect(recorder.failed)
@@ -287,8 +290,9 @@ struct TrackRecorderTests {
         arguments: TrackWriteFault.allCases)
     func nextFileFirstWriteFails(fault: TrackWriteFault) throws {
         try withFolder { folder in
-            let recorder = try #require(TrackRecorder(directory: folder, start: trackStart))
-            recorder.open = opening(failing: 2, as: fault)
+            let recorder = try #require(
+                TrackRecorder(
+                    directory: folder, start: trackStart, open: opening(failing: 2, as: fault)))
             let points = (0..<600).map(after)
             for point in points { recorder.add(.success(point)) }
             #expect(!recorder.failed)
@@ -310,11 +314,12 @@ struct TrackRecorderTests {
     func laterWriteFails(cut: Bool) throws {
         try withFolder { folder in
             var file: FileHandle?
-            let recorder = try #require(TrackRecorder(directory: folder, start: trackStart))
-            recorder.open = { url in
-                file = try FileHandle(forWritingTo: url)
-                return try #require(file)
+            let started = TrackRecorder(directory: folder, start: trackStart) { url in
+                let opened = try TrackRecorder.opened(url)
+                file = opened
+                return opened
             }
+            let recorder = try #require(started)
             let points = [after(0), after(60)]
             for point in points { recorder.add(.success(point)) }
             if cut { try file?.write(contentsOf: Data("17981".utf8)) }
