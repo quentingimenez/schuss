@@ -123,11 +123,13 @@ Pousse la branche et ouvre une PR en brouillon : `ios.yml` tourne sur chaque pus
   `-n xcresult` pour le détail d'un échec de test, un paquet par cible.
 
 Le job `ios app` construit l'XCFramework, génère les textes et le projet, lance les tests sur le
-simulateur, puis construit l'`.ipa`. Avant les tests, `scripts/simulator.sh` démarre le simulateur
-et attend que Réglages se lance trois fois de suite en 5 s au plus. Au bout de 8 minutes, il
-n'essaie plus et les tests partent quand même :
-la machine de la CI se fige pendant ce démarrage, et XCTest n'accorde que 60 s à chaque étape d'un
-lancement. Le job `ios mutation` lance Muter sur une PR.
+simulateur, puis construit l'`.ipa`. Avant les tests, `scripts/simulator.sh` démarre le
+simulateur, y coupe trois services (les fonds d'écran, les notifications d'Apple et les journaux)
+et attend que Réglages s'ouvre et se ferme trois fois de suite en 5 s au plus. En effet, ces
+services figent la machine de la CI, et XCTest n'accorde que 60 s à chaque étape d'un lancement.
+Au bout de 8 minutes, il n'essaie plus et les tests partent quand même. Un test qui a besoin d'un
+de ces services ne peut donc pas passer sur la CI, et l'`xcresult` d'un échec peut avoir moins de
+journaux du simulateur. Le job `ios mutation` lance Muter sur une PR.
 
 ## Ce que chaque endroit prouve
 
