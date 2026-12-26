@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # MEASUREMENT ONLY, never merged: the tests of the app, on the simulator as VARIANT starts it.
 #   main        ios/scripts/test.sh as it is on main
-#   quiet       build, start the simulator, stop its apsd, test
-#   quiet-wait  the same, and wait for a load under 100 (300 s at most) before the tests
+#   probe       build, start the simulator, wait until an app of the system launches in 5 s at most
+#               three times in a row (600 s at most), then the UI tests, then the unit tests
 set -uo pipefail
 start=$SECONDS
 say() { echo "diag t=$((SECONDS - start)) $*"; }
@@ -27,22 +27,26 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
         for d in devices:
             if d["name"] == os.environ["SIMULATOR"]:
                 print(d["udid"]); sys.exit()')
-xcrun simctl boot "$udid"
-until xcrun simctl spawn "$udid" launchctl print system/com.apple.apsd >/dev/null 2>&1; do sleep 1; done
-xcrun simctl spawn "$udid" launchctl disable system/com.apple.apsd; say "disable $?"
-xcrun simctl spawn "$udid" launchctl bootout system/com.apple.apsd; say "bootout $?"
-xcrun simctl bootstatus "$udid" > /dev/null; say "booted"
-if [ "$VARIANT" = quiet-wait ]; then
-  waited=$SECONDS
-  until sysctl -n vm.loadavg | awk '{exit !($2 < 100)}' || [ $((SECONDS - waited)) -ge 300 ]; do sleep 5; done
-  say "waited $((SECONDS - waited)) s, load $(sysctl -n vm.loadavg)"
-fi
+xcrun simctl bootstatus "$udid" -b > /dev/null; say "booted"
+fast=0; since=$SECONDS
+while [ "$fast" -lt 3 ] && [ $((SECONDS - since)) -lt 600 ]; do
+  before=$SECONDS
+  xcrun simctl launch "$udid" com.apple.Preferences > /dev/null 2>&1 || true
+  took=$((SECONDS - before)); say "probe $took s"
+  xcrun simctl terminate "$udid" com.apple.Preferences > /dev/null 2>&1 || true
+  if [ "$took" -le 5 ]; then fast=$((fast + 1)); else fast=0; fi
+  sleep 3
+done
+say "probed, $fast fast in a row"
 export TEST_RUNNER_SNAPSHOT_ARTIFACTS="$PWD/ios/build/snapshot-failures"
 export TEST_RUNNER_UI_SCREENSHOTS="$PWD/ios/build/ui-screenshots"
 xctestrun=(ios/build/DerivedData/Build/Products/*.xctestrun)
 code=0
-xcodebuild test-without-building -xctestrun "${xctestrun[0]}" \
-  -destination "platform=iOS Simulator,id=${udid}" -derivedDataPath ios/build/DerivedData \
-  -resultBundlePath ios/build/Schuss.xcresult -parallel-testing-enabled NO || code=$?
-say "tests exit $code, apsd: $(pgrep -x apsd | wc -l)"
+for target in SchussUITests SchussTests; do
+  say "start $target"
+  xcodebuild test-without-building -xctestrun "${xctestrun[0]}" -only-testing:$target \
+    -destination "platform=iOS Simulator,id=${udid}" -derivedDataPath ios/build/DerivedData \
+    -resultBundlePath "ios/build/$target.xcresult" -parallel-testing-enabled NO || code=$?
+done
+say "tests exit $code"
 exit "$code"
