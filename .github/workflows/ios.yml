@@ -1,89 +1,30 @@
-# MEASUREMENT ONLY (branch diag/ios-simulator-apsd, never merged): how long the app takes to launch
-# in the tests of the job `ios app`, on the simulator as main starts it, and without its apsd.
+# MEASUREMENT ONLY (branch diag/ios-simulator-apsd, never merged): what the simulator does once
+# started for the first time, and what it does when it is started a second time.
 name: ios
 on:
   push:
     branches: ["diag/ios-simulator-apsd"]
 permissions:
   contents: read
-
 env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: 0
-  # The Swift of the Coder image (.devcontainer/Dockerfile), here for Ubuntu 24.04.
   SWIFT_VERSION: "6.4.4"
-  SWIFT_SHA256: "d43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6"
-  # The shellcheck of repo.yml and of the Coder image, for the scripts of the macOS jobs.
-  SHELLCHECK_VERSION: "0.12.0"
-  SHELLCHECK_SHA256: "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754"
-  # The Xcode of the runner image (`xcode-` and its major version), its simulator, XcodeGen and
-  # Muter.
   XCODE_VERSION: "27.2"
   SIMULATOR: "iPhone 17"
   SIMULATOR_OS: "27.2"
-  XCODEGEN_VERSION: "2.49.1"
-  XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
-  MUTER_VERSION: "17"
-  MUTER_SHA256: "77d8fd147fadb25d838e8673cfc78747bf6f17c1b73727197b77c20e3ab54210"
-
 jobs:
-  app:
-    name: app (${{ matrix.variant }} ${{ matrix.round }})
+  simulator:
+    name: simulator (${{ matrix.variant }})
+    runs-on: xcode-27
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        variant: [main, quiet, quiet-wait]
-        round: [1, 2]
-    env:
-      VARIANT: ${{ matrix.variant }}
-    runs-on: xcode-27
-    timeout-minutes: 35
+        variant: [reboot-1, reboot-2, plain-1, plain-2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # Xcode of XCODE_VERSION, whose Swift has the major and minor version of SWIFT_VERSION.
-      - name: Select Xcode
-        run: bash ios/scripts/xcode.sh
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      # The static libraries of the ffi crate, as ffi.yml builds them.
-      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - run: cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios --locked
-      - run: cargo rustc -p schuss-ffi --lib --crate-type staticlib --target aarch64-apple-ios-sim
-          --locked
-
-      - name: XCFramework of the ffi crate
-        run: bash ios/scripts/xcframework.sh
-
-      - name: Texts and Xcode project
-        run: bash ios/scripts/generate.sh
-
-      - name: Unit tests, screenshots and UI tests
-        run: bash ios/scripts/diag-test.sh
-
-      # The screenshots in light and dark: the references, on a failure what differs, and the app
-      # on the simulator with its status bar.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: screenshots-${{ matrix.variant }}-${{ matrix.round }}
-          path: |
-            ios/SchussTests/__Snapshots__/
-            ios/build/snapshot-failures/
-            ios/build/ui-screenshots/
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: xcresult-${{ matrix.variant }}-${{ matrix.round }}
-          path: ios/build/Schuss.xcresult
-          if-no-files-found: ignore
-          retention-days: 7
-
+      - run: bash ios/scripts/xcode.sh
+      - run: bash ios/scripts/diag.sh
+        env:
+          VARIANT: ${{ matrix.variant }}
