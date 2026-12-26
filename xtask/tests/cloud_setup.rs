@@ -65,13 +65,24 @@ fn pin(name: &str) -> &'static str {
         .unwrap()
 }
 
+/// The `ls` of a machine without the folder it is asked for: like the real one, it names the folder
+/// in its error, with the version that the check looks for, and exits with 2.
+const LS: &str = r#"#!/bin/sh
+for folder; do :; done
+echo "ls: cannot access '$folder': No such file or directory" >&2
+exit 2
+"#;
+
 /// `setup.sh --check` as a session without the tools runs it: on a PATH that has only what the
-/// script itself calls.
+/// script itself calls, and an `ls` that finds nothing.
 fn check(name: &str) -> Run {
     let path = directory(name);
     for program in ["bash", "uname"] {
         symlink(format!("/usr/bin/{program}"), path.join(program)).unwrap();
     }
+    let ls = path.join("ls");
+    std::fs::write(&ls, LS).unwrap();
+    std::fs::set_permissions(&ls, PermissionsExt::from_mode(0o755)).unwrap();
     let mut check = Command::new(path.join("bash"));
     run(check
         .args([SETUP_FILE, "--check"])
@@ -118,7 +129,8 @@ fn schuss_jvm(name: &str, proxy: Option<&str>, command: &[&str]) -> Run {
 }
 
 /// A session whose machine has none of the tools hears of each of them: the check fails, with a
-/// line for every pinned version of the script, for each target and for the nightly.
+/// line for every pinned version of the script, for each target, for the nightly and for each
+/// package of Android, even when the error of a command has the version in it.
 #[test]
 fn the_check_fails_with_a_line_for_each_pinned_tool_that_does_not_answer() {
     let (code, printed, errors) = check("no-tool");
@@ -146,6 +158,8 @@ fn the_check_fails_with_a_line_for_each_pinned_tool_that_does_not_answer() {
             .map(str::to_owned),
     );
     asked.push(pin("RUST_NIGHTLY").to_owned());
+    let packages = pin("ANDROID_PACKAGES").trim_matches('"').split(' ');
+    asked.extend(packages.map(|package| package.split_once(';').unwrap().1.to_owned()));
     for word in asked {
         assert!(
             printed.contains(&format!(": expected {word}, got: ")),
