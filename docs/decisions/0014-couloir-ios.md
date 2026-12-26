@@ -52,8 +52,10 @@ UserDefaults), et appelle `coreVersion()`.
 Xcode 27.2 choisi par `xcode-select` et le simulateur iPhone 17 sous iOS 27.2. Elle fait ce que
 Linux ne peut pas : l'XCFramework, le projet, les tests unitaires, les captures en clair et en
 sombre (swift-snapshot-testing 1.19.7, quatre palettes), les tests d'interface avec l'audit
-d'accessibilité d'XCTest, l'`.ipa` non signé, et sur une PR, Muter. Chaque job a 25 minutes au
-plus. Les captures, le bundle de résultats d'un échec et l'`.ipa` partent en artefacts.
+d'accessibilité d'XCTest, l'`.ipa` non signé, et sur une PR, Muter. Le job
+`ios app` a 30 minutes au plus, `ios mutation` en a 25. Avant ses tests, `ios app` attend que le
+simulateur soit prêt (`simulator.sh`, voir [`ios/CLAUDE.md`](../../ios/CLAUDE.md)). Les captures,
+les bundles de résultats d'un échec et l'`.ipa` partent en artefacts.
 
 **Les filtres de chemins** : `ios/`, `ffi/`, `core/`, `contracts/`, `design/dist/`, `strings/`
 et le workflow, comme prévu, plus `fixtures/` (un changement de fixture relance tous les
@@ -82,8 +84,9 @@ rien et ne change aucun verdict ; ses chemins sont une liste fermée. La règle 
 car iOS garde aussi les captures et l'`.ipa` d'un run vert. `ci_pins` vérifie que
 Xcode, le simulateur, XcodeGen et Muter ne sont épinglés qu'une fois, dans l'`env` de `ios.yml`,
 que les scripts les lisent sans en écrire la valeur, et que les jobs macOS tournent sur l'image
-de leur Xcode. Il épingle aussi ce que font ces scripts : `test.sh` teste le schéma `Schuss`, dont
-le test lance `SchussTests` et `SchussUITests`, sans test écarté ; `ipa.sh` construit sans
+de leur Xcode. Il épingle aussi ce que font ces scripts : `test.sh` construit le schéma
+`Schuss`, dont le test a `SchussTests` et `SchussUITests`, puis lance ces deux cibles, sans test
+écarté ; `ipa.sh` construit sans
 signer, et rien ne donne au projet d'équipe, de profil ni de droit. Le nom de l'app sur l'écran
 d'accueil et sa version, dans `project.yml`, sont `app.name` de `strings/fr.json` et la version
 du cœur (`[workspace.package]` de `Cargo.toml`). actionlint 1.7.12 ne connaît pas l'étiquette `xcode-27` :

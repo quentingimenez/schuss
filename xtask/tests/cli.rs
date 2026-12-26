@@ -331,7 +331,7 @@ fn verify_runs_each_command_line_of_the_ci_in_order() {
             "node scripts/ci/npm-audit.mjs web",
             "swift format lint --strict --recursive ios",
             "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors",
-            "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
+            "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/simulator.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
             "sh android/gradlew -p android --continue verify",
             "osv-scanner scan source --recursive android",
         ])
@@ -391,7 +391,7 @@ fn verify_offline_adds_each_tools_offline_flag() {
             "node scripts/ci/npm-audit.mjs web",
             "swift format lint --strict --recursive ios",
             "swift test --package-path ios/SchussKit -Xswiftc -warnings-as-errors",
-            "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
+            "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/simulator.sh ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh",
             "sh android/gradlew -p android --continue --offline verify",
             "osv-scanner scan source --recursive android",
         ])

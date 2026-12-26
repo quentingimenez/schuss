@@ -413,6 +413,7 @@ pub const STAGES: &[Stage] = &[
             "ios/scripts/ipa.sh",
             "ios/scripts/mutate.sh",
             "ios/scripts/muter-verdict.sh",
+            "ios/scripts/simulator.sh",
             "ios/scripts/test.sh",
             "ios/scripts/xcframework.sh",
             "ios/scripts/xcode.sh",
@@ -1200,13 +1201,13 @@ killall -INT crashpad_handler || true
     ];
 
     /// What the uploads keep, and nothing else of the runner: the report of the end-to-end tests
-    /// of web/, the screenshots of the iOS app, the result bundle of its failed tests, and its
+    /// of web/, the screenshots of the iOS app, the result bundles of its failed tests, and its
     /// unsigned .ipa; the reports of the builds and the failed screenshots of android/, and those
     /// of its instrumented tests.
     const UPLOADS: [&str; 6] = [
         "web/playwright-report/",
         "ios/SchussTests/__Snapshots__/\nios/build/snapshot-failures/\nios/build/ui-screenshots/\n",
-        "ios/build/Schuss.xcresult",
+        "ios/build/results/",
         "ios/build/Schuss.ipa",
         "android/*/build/reports/\nandroid/app/build/paparazzi/failures/\n",
         "android/app/build/reports/androidTests/",
@@ -2915,8 +2916,8 @@ sudo udevadm trigger --name-match=kvm
                 (
                     "ios-shellcheck",
                     "shellcheck ios/scripts/generate.sh ios/scripts/ipa.sh \
-                     ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/test.sh \
-                     ios/scripts/xcframework.sh ios/scripts/xcode.sh"
+                     ios/scripts/mutate.sh ios/scripts/muter-verdict.sh ios/scripts/simulator.sh \
+                     ios/scripts/test.sh ios/scripts/xcframework.sh ios/scripts/xcode.sh"
                         .to_owned()
                 ),
                 (
