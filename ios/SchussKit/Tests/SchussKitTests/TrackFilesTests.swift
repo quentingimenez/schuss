@@ -214,19 +214,17 @@ struct TrackFilesTests {
         var points: [TrackPoint] = []
         var ends: [Int] = []
         for _ in 0..<60 {
-            if Bool.random(using: &random) {
+            if random.below(2) == 0 {
                 // A line that no format reads: it starts with a byte that is not UTF-8.
-                let length = Int.random(in: 0...12, using: &random)
-                let garbage = (0..<length).map { _ in UInt8.random(in: 0...255, using: &random) }
+                let garbage = (0..<random.below(13)).map { _ in UInt8(random.below(256)) }
                 data.append(contentsOf: [0xFF] + garbage.filter { $0 != 0x0A } + [0x0A])
             } else {
                 let point = TrackPoint(
-                    time: Int64.random(in: 0...253_402_300_799_999, using: &random),
-                    latitude: Double.random(in: -90...90, using: &random),
-                    longitude: Double.random(in: -180...180, using: &random),
-                    altitude: Bool.random(using: &random)
-                        ? nil : Double.random(in: -500...9000, using: &random),
-                    accuracy: Double.random(in: 0...50, using: &random))
+                    time: Int64(random.below(253_402_300_800_000)),
+                    latitude: random.double(in: -90...90),
+                    longitude: random.double(in: -180...180),
+                    altitude: random.below(2) == 0 ? nil : random.double(in: -500...9000),
+                    accuracy: random.double(in: 0...50))
                 points.append(point)
                 data.append(bytes([TrackFiles.line(of: point)]))
                 ends.append(data.count)
@@ -234,12 +232,12 @@ struct TrackFilesTests {
         }
         #expect(bits(TrackFiles.points(in: data)) == bits(points))
         for _ in 0..<40 {
-            let length = Int.random(in: 0...data.count, using: &random)
+            let length = random.below(data.count + 1)
             let whole = Array(points.prefix(ends.prefix { $0 <= length }.count))
             #expect(bits(TrackFiles.points(in: data.prefix(length))) == bits(whole), "\(length)")
             var flipped = data
-            let index = Int.random(in: 0..<data.count, using: &random)
-            flipped[index] = UInt8.random(in: 0...255, using: &random)
+            let index = random.below(data.count)
+            flipped[index] = UInt8(random.below(256))
             for point in TrackFiles.points(in: flipped) {
                 var filter = TrackFilter(start: 0)
                 #expect(filter.take(point) == nil, "\(point)")

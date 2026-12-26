@@ -21,8 +21,10 @@ private func first(_ point: TrackPoint, start: Int64 = trackStart) -> TrackRejec
     return rejection
 }
 
-/// SplitMix64: a small generator whose sequence is the same on every platform.
-struct TrackRandom: RandomNumberGenerator {
+/// SplitMix64: a small generator whose sequence is the same on every platform. It is not a
+/// `RandomNumberGenerator`: how the standard library draws a value from one can change with the
+/// toolchain, and the cases of a seed with it. Each draw is written here.
+struct TrackRandom {
     var state: UInt64
 
     mutating func next() -> UInt64 {
@@ -31,6 +33,22 @@ struct TrackRandom: RandomNumberGenerator {
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
+    }
+
+    /// An integer from 0 to `count` - 1.
+    mutating func below(_ count: Int) -> Int {
+        Int(next() % UInt64(count))
+    }
+
+    /// A double from `range`, among 2^53 evenly spaced ones.
+    mutating func double(in range: ClosedRange<Double>) -> Double {
+        let part = Double(next() >> 11) * 0x1p-53
+        return range.lowerBound + (range.upperBound - range.lowerBound) * part
+    }
+
+    /// One of `values`, which has one at least.
+    mutating func pick<Value>(_ values: [Value]) -> Value {
+        values[below(values.count)]
     }
 
     /// A point on a boundary of the rules, or next to one. Its time is around `time`: a
@@ -47,10 +65,8 @@ struct TrackRandom: RandomNumberGenerator {
         let longitudes: [Double] = [6, 6, 6, 6.001, 6.7, 180, -180, (-180.0).nextDown, .nan]
         let accuracies: [Double?] = [5, 5, 5, 0, 50, 50.0.nextUp, -1, .nan, nil]
         return TrackPoint(
-            time: times.randomElement(using: &self) ?? time,
-            latitude: latitudes.randomElement(using: &self) ?? 45,
-            longitude: longitudes.randomElement(using: &self) ?? 6, altitude: nil,
-            accuracy: accuracies.randomElement(using: &self) ?? nil)
+            time: pick(times), latitude: pick(latitudes), longitude: pick(longitudes),
+            altitude: nil, accuracy: pick(accuracies))
     }
 }
 
@@ -227,7 +243,8 @@ struct TrackFilterTests {
                 #expect(point.time > before.last?.time ?? -1, "\(point) after \(before)")
             }
         }
-        // The generator reaches every answer of the filter.
+        // The generator reaches every answer of the filter, whose exact cases are in the tables
+        // above.
         #expect(kept >= 10)
         #expect(rejections == Set(TrackRejection.allCases))
     }

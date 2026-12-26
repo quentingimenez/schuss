@@ -401,7 +401,7 @@ struct TrackRecorderTests {
             var kept: [TrackPoint] = []
             for _ in 0..<400 {
                 let point = random.point(around: filter.last?.time ?? trackStart)
-                if Int.random(in: 0..<8, using: &random) == 0 {
+                if random.below(8) == 0 {
                     recorder.add(.failure(.invalidTime))
                 } else {
                     recorder.add(.success(point))
