@@ -26,7 +26,7 @@ struct RootView<Map: View>: View {
     var body: some View {
         let appearance = Appearance(
             storedTheme: storedTheme, storedScheme: storedScheme,
-            systemDark: systemScheme == .dark)
+            systemDark: false)
         ShellView(palette: .of(appearance), version: version, state: state) {
             map(appearance, { state = state.after($0) })
         }
