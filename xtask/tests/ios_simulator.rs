@@ -34,7 +34,8 @@ const DEVICES: &str = "== Devices ==
 /// `date`, which reads the clock. Like the real ones, they talk on the standard output, the start
 /// of the simulator takes time, and `terminate` and `shutdown` fail when there is nothing to stop.
 /// The nth launch of an app of the system takes the nth number of `launches`, and fails when a `!`
-/// follows it; the last line serves again once they are all read. A build leaves the files named
+/// follows it; a second number, after a `+`, is the time to stop the app. The last line serves
+/// again once they are all read. A build leaves the files named
 /// in `built`, and the tests of a target fail when `red` names it. `broken` names the one command
 /// that fails.
 const STAND_INS: &str = r#"
@@ -48,13 +49,18 @@ xcrun() {
   case "$2" in
     list) works list || return 72; cat "$STAND_IN/devices" ;;
     bootstatus) echo "Monitoring boot status"; tick 90; works bootstatus || return 149 ;;
+    spawn)
+      echo "launchctl $5"; tick 10
+      works "$5" ;;
     launch)
       n=$(grep -c '^xcrun simctl launch ' "$STAND_IN/calls")
       launch=$(head -n "$n" "$STAND_IN/launches" | tail -n 1)
+      case "$launch" in *+*) echo "${launch#*+}" ;; *) echo 0 ;; esac > "$STAND_IN/stop"
+      launch=${launch%+*}
       tick "${launch%!}"
       echo "com.apple.Preferences: 6931"
       [ "$launch" = "${launch%!}" ] ;;
-    terminate) echo "found nothing to terminate"; return 3 ;;
+    terminate) echo "found nothing to terminate"; tick "$(cat "$STAND_IN/stop")"; return 3 ;;
     shutdown) echo "Unable to shutdown"; return 149 ;;
   esac
 }
@@ -125,12 +131,27 @@ fn run(dir: &Path, name: &str) -> Run {
     }
 }
 
-/// The calls of simulator.sh when it found the simulator and launched the app `launches` times.
+/// The services of the simulator that no test needs, and that freeze the machine of the CI.
+const SERVICES: [&str; 3] = [
+    "com.apple.PosterBoard",
+    "com.apple.apsd",
+    "com.apple.diagnosticd",
+];
+
+/// The calls of simulator.sh when it found the simulator and launched the app `launches` times:
+/// the services are off before the first launch.
 fn started(launches: usize) -> Vec<String> {
     let mut calls = vec![
         "xcrun simctl list devices".to_owned(),
         format!("xcrun simctl bootstatus {UDID} -b"),
     ];
+    for service in SERVICES {
+        for action in ["disable", "bootout"] {
+            calls.push(format!(
+                "xcrun simctl spawn {UDID} launchctl {action} system/{service}"
+            ));
+        }
+    }
     for launch in 0..launches {
         if launch > 0 {
             calls.push("sleep 3".to_owned());
@@ -154,6 +175,7 @@ fn the_simulator_is_ready_after_three_fast_launches_in_a_row() {
         ("at-once", &["5", "5", "5", "5"][..], 3),
         ("six-is-slow", &["5", "5", "6", "5", "5", "5", "5"][..], 6),
         ("failed", &["1", "1", "1!", "1", "1", "1", "1"][..], 6),
+        ("slow-stop", &["1", "1", "1+5", "1+4", "1", "1", "1"][..], 6),
     ] {
         let run = run(&machine(name, DEVICES, launches), "simulator.sh");
         assert_eq!(run.code, Some(0), "{name}: {}", run.err);
@@ -175,6 +197,34 @@ fn a_simulator_that_never_gets_ready_is_given_after_eight_minutes() {
         assert_eq!(run.calls, started(count), "{name}: {}", run.err);
         assert!(run.err.contains("not ready after"), "{name}: {}", run.err);
         assert!(!run.err.contains("simulator.sh: ready"), "{}", run.err);
+    }
+}
+
+/// A service that cannot be turned off does not stop the tests: the script says which, and goes
+/// on. It also says how long the services took, which the 480 seconds do not count.
+#[test]
+fn a_service_that_may_still_run_is_named_and_the_simulator_given() {
+    for (broken, named, seconds) in [
+        ("", false, 60),
+        ("disable", true, 30),
+        ("bootout", true, 60),
+    ] {
+        let dir = machine(&format!("service-{broken}"), DEVICES, &["1"]);
+        std::fs::write(dir.join("broken"), broken).unwrap();
+        let run = run(&dir, "simulator.sh");
+        assert_eq!(run.code, Some(0), "{broken}: {}", run.err);
+        assert_eq!(run.out, format!("{UDID}\n"), "{broken}");
+        let mut expected = started(3);
+        if broken == "disable" {
+            expected.retain(|call| !call.contains("bootout"));
+        }
+        assert_eq!(run.calls, expected, "{broken}: {}", run.err);
+        for service in SERVICES {
+            let line = format!("{service} may still run");
+            assert_eq!(run.err.contains(&line), named, "{broken}: {}", run.err);
+        }
+        let line = format!("done with the services after {seconds} s");
+        assert!(run.err.contains(&line), "{broken}: {}", run.err);
     }
 }
 
