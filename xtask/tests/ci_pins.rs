@@ -1151,19 +1151,23 @@ fn the_app_is_named_and_versioned_as_the_contract_and_the_core() {
     );
 }
 
-/// The macOS jobs run every test of the app, and sign nothing: test.sh tests the scheme whose test
-/// action holds both test targets, with no test left out; ipa.sh builds without signing, and
-/// nothing gives the project a team, a profile or an entitlement.
+/// The macOS jobs run every test of the app, and sign nothing: test.sh builds the scheme whose
+/// test action holds both test targets, then tests each of these targets, with no test left out;
+/// ipa.sh builds without signing, and nothing gives the project a team, a profile or an
+/// entitlement.
 #[test]
 fn the_macos_scripts_run_every_test_and_sign_nothing() {
-    assert_eq!(
-        TEST_SH.matches("xcodebuild test \\\n").count(),
-        1,
-        "test.sh"
-    );
-    assert_eq!(TEST_SH.matches("-scheme Schuss \\\n").count(), 1, "test.sh");
+    for (text, times) in [
+        ("xcodebuild ", 2),
+        ("xcodebuild build-for-testing \\\n", 1),
+        ("xcodebuild test-without-building \\\n", 1),
+        ("-scheme Schuss \\\n", 1),
+        ("-only-testing", 1),
+        ("-only-testing:\"$target\" \\\n", 1),
+    ] {
+        assert_eq!(TEST_SH.matches(text).count(), times, "test.sh: {text}");
+    }
     for option in [
-        "-only-testing",
         "-skip-testing",
         "-testPlan",
         "-only-test-configuration",
@@ -1181,6 +1185,10 @@ fn the_macos_scripts_run_every_test_and_sign_nothing() {
         .map(|target| target.as_str().unwrap())
         .collect();
     assert_eq!(tested, ["SchussTests", "SchussUITests"], "ios/project.yml");
+    let (_, targets) = TEST_SH.split_once("\nfor target in ").unwrap();
+    let mut targets: Vec<&str> = targets.split_once("; do\n").unwrap().0.split(' ').collect();
+    targets.sort_unstable();
+    assert_eq!(targets, tested, "test.sh");
     assert_eq!(
         IPA_SH.matches("CODE_SIGNING_ALLOWED=NO\n").count(),
         1,
