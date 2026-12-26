@@ -2,8 +2,7 @@ name: ios
 
 # MEASUREMENT ONLY (branch diag/ios-simulator-load, never merged): the job `ios app` of main, run
 # several times at once, with what the machine does while the tests run (ios/scripts/test.sh).
-# Both variants start the simulator alone and watch the machine for 10 minutes (settle.sh):
-# `first` before anything is built, `last` once everything but the app is built.
+# The candidate: test.sh starts the simulator and waits until it has settled (simulator.sh).
 
 on:
   push:
@@ -30,12 +29,12 @@ jobs:
   app:
     name: ios app (${{ matrix.variant }} ${{ matrix.copy }})
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        variant: [first, last]
-        copy: [1, 2]
+        variant: [candidate]
+        copy: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,10 +42,6 @@ jobs:
 
       - name: Select Xcode
         run: bash ios/scripts/xcode.sh
-
-      - name: Simulator, before anything is built
-        if: matrix.variant == 'first'
-        run: bash ios/scripts/settle.sh
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -63,10 +58,6 @@ jobs:
       - name: Texts and Xcode project
         run: bash ios/scripts/generate.sh
 
-      - name: Simulator, once everything but the app is built
-        if: matrix.variant == 'last'
-        run: bash ios/scripts/settle.sh
-
       - name: Unit tests, screenshots and UI tests
         run: bash ios/scripts/test.sh
 
@@ -77,3 +68,6 @@ jobs:
           path: ios/build/Schuss.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Unsigned .ipa
+        run: bash ios/scripts/ipa.sh
