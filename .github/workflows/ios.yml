@@ -2,8 +2,8 @@ name: ios
 
 # MEASUREMENT ONLY (branch diag/ios-simulator-load, never merged): the job `ios app` of main, run
 # several times at once, with what the machine does while the tests run (ios/scripts/test.sh).
-# The second candidate: test.sh builds first, then starts the simulator and waits until it has
-# settled (simulator.sh), then tests without building.
+# The third candidate: test.sh builds first, then starts the simulator and waits until it has
+# settled (simulator.sh), then tests what was built, from its .xctestrun.
 
 on:
   push:
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [built-first]
+        variant: [xctestrun]
         copy: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
