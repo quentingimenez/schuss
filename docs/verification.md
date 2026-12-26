@@ -296,6 +296,11 @@ n'admet que des listes fermées, à chaque niveau :
   ces versions et celle de Node au Dockerfile ;
 - trois blocs `run:` multilignes, aux textes exacts : l'installation d'actionlint et de
   shellcheck, celle de Swift pour Linux, et celle de shellcheck dans le job Linux de `ios.yml` ;
+- dans les workflows android, `actions/cache` garde ce que Gradle télécharge, avec un chemin et
+  une clé fixés, et setup-gradle lui laisse alors le home Gradle (`cache-provider: external`). Un
+  bloc multiligne de plus, au texte exact, télécharge tout par `resolveDependencies` avant le
+  build : c'est le seul pas retenté, trois fois au plus. `ci_pins` lance ce texte contre un
+  `gradlew` qui échoue, et tient que les tests sur l'émulateur lancent Gradle avec `--offline` ;
 - trois sortes de commandes d'une ligne hors des étapes : `rustup target add`, avec des cibles
   des apps (`xtask/src/no_std.rs`) seulement ; l'installation du navigateur de Playwright, mot
   pour mot (`PLAYWRIGHT_INSTALL`), dans `web.yml` seulement : elle installe des paquets système,
