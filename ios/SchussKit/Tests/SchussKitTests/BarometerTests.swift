@@ -4,7 +4,7 @@ import Testing
 /// A barometer that the device has and that the app may read, after these measures in
 /// hectopascals.
 private func barometer(_ measures: [Double] = []) -> Barometer {
-    var barometer = Barometer(available: true, denied: false)
+    var barometer = Barometer(available: true, access: .authorized)
     for measure in measures { barometer.measure(hectopascals: measure) }
     return barometer
 }
@@ -42,7 +42,7 @@ struct BarometerTests {
             (110.0.nextUp, nil), (1013.25, nil), (.nan, nil), (.infinity, nil),
         ]
         for row in rows {
-            var found = Barometer(available: true, denied: false)
+            var found = Barometer(available: true, access: .authorized)
             found.measure(kilopascals: row.kilopascals)
             #expect(found.pressure == row.pressure, "\(row)")
             #expect(found == barometer(row.pressure.map { [$0] } ?? []), "\(row)")
@@ -50,51 +50,60 @@ struct BarometerTests {
     }
 
     // The order of the spec: absent, then denied, then measured with a valid measure, otherwise
-    // waiting.
-    @Test("is absent, then denied, then measured or waiting")
+    // waiting. A restricted access is a denied one; the system that has not asked yet denies
+    // nothing.
+    @Test("is absent, then denied, then measured or waiting, for each status of the access")
     func states() {
-        let rows: [(available: Bool, denied: Bool, measures: [Double], state: BarometerState)] = [
-            (false, false, [], .unavailable), (false, false, [850.4], .unavailable),
-            (false, true, [], .unavailable), (false, true, [850.4], .unavailable),
-            (true, true, [], .denied), (true, true, [850.4], .denied),
-            (true, false, [], .waiting), (true, false, [29.9], .waiting),
-            (true, false, [850.4], .measured(hectopascals: 850)),
+        let rows: [(access: MotionAccess, waiting: BarometerState, measured: BarometerState)] = [
+            (.undetermined, .waiting, .measured(hectopascals: 850)),
+            (.restricted, .denied, .denied),
+            (.denied, .denied, .denied),
+            (.authorized, .waiting, .measured(hectopascals: 850)),
         ]
+        #expect(rows.map(\.access) == MotionAccess.allCases)
         for row in rows {
-            var found = Barometer(available: row.available, denied: row.denied)
-            for measure in row.measures { found.measure(hectopascals: measure) }
-            #expect(found.state == row.state, "\(row)")
+            for (measures, state) in [
+                ([], row.waiting), ([29.9], row.waiting), ([850.4], row.measured),
+            ] as [([Double], BarometerState)] {
+                var found = Barometer(available: true, access: row.access)
+                for measure in measures { found.measure(hectopascals: measure) }
+                #expect(found.state == state, "\(row.access) after \(measures)")
+                found.available = false
+                #expect(found.state == .unavailable, "\(row.access) after \(measures)")
+            }
         }
     }
 
     // The state depends only on the sensor, the access and the last valid measure.
-    @Test("finds its last valid measure again when the access is denied then given back")
-    func accessGivenBack() {
+    @Test(
+        "finds its last valid measure again when the access is taken away then given back",
+        arguments: [MotionAccess.restricted, .denied])
+    func accessGivenBack(access: MotionAccess) {
         var found = barometer([900, 950.5])
-        found.denied = true
+        found.access = access
         #expect(found.state == .denied)
         found.measure(hectopascals: 1101)
-        found.denied = false
+        found.access = .authorized
         #expect(found.state == .measured(hectopascals: 951))
         #expect(found.pressure == 950.5)
         var waiting = barometer()
-        waiting.denied = true
+        waiting.access = access
         #expect(waiting.state == .denied)
-        waiting.denied = false
+        waiting.access = .authorized
         #expect(waiting.state == .waiting)
     }
 
     // A valid measure always counts, whatever the access when it comes.
     @Test("keeps a valid measure that comes while the access is denied, or without a barometer")
     func measuredWithoutAccess() {
-        var found = Barometer(available: false, denied: true)
+        var found = Barometer(available: false, access: .denied)
         found.measure(hectopascals: 900)
         found.measure(kilopascals: 95.0625)
         #expect(found.pressure == 950.625)
         #expect(found.state == .unavailable)
         found.available = true
         #expect(found.state == .denied)
-        found.denied = false
+        found.access = .authorized
         #expect(found.state == .measured(hectopascals: 951))
     }
 
