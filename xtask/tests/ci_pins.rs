@@ -1168,7 +1168,7 @@ fn keys(mapping: &yaml_rust2::Yaml) -> Vec<&str> {
 
 /// The iOS app takes `SchussKit` from the lane and two packages from the network, each by its
 /// address and one exact version: ios/project.yml asks for it, ios/Package.resolved holds the
-/// same version, and decision 0014 names that one alone.
+/// same version, and the table of decision 0014 names that one alone.
 #[test]
 fn the_packages_of_the_ios_app_are_exact_and_named_by_the_decision() {
     let project = &yaml_rust2::YamlLoader::load_from_str(PROJECT_YML).unwrap()[0];

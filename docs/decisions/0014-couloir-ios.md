@@ -51,7 +51,7 @@ UserDefaults), et appelle `coreVersion()`.
 **La CI macOS** (`ios.yml`, jobs `ios app` et `ios mutation`) tourne sur l'image `xcode-27`, avec
 Xcode 27.2 choisi par `xcode-select` et le simulateur iPhone 17 sous iOS 27.2. Elle fait ce que
 Linux ne peut pas : l'XCFramework, le projet, les tests unitaires, les captures en clair et en
-sombre (swift-snapshot-testing 1.19.7, quatre palettes), les tests d'interface avec l'audit
+sombre (swift-snapshot-testing, quatre palettes), les tests d'interface avec l'audit
 d'accessibilité d'XCTest, l'`.ipa` non signé, et sur une PR, Muter. Le job
 `ios app` a 30 minutes au plus, `ios mutation` en a 25. Avant ses tests, `ios app` attend que le
 simulateur soit prêt (`simulator.sh`, voir [`ios/CLAUDE.md`](../../ios/CLAUDE.md)). Les captures,
