@@ -31,33 +31,44 @@ const DEVICES: &str = "== Devices ==
 ";
 
 /// The stand-ins that bash loads before each script (`BASH_ENV`). Each writes its call, but
-/// `date`, which reads the clock. The nth launch of an app of the system takes the nth number of
-/// `launches`, and fails when a `!` follows it; the last line serves again once they are all read.
-/// A build leaves the files named in `built`, and the tests of a target fail when `red` names it.
+/// `date`, which reads the clock. Like the real ones, they talk on the standard output, the start
+/// of the simulator takes time, and `terminate` and `shutdown` fail when there is nothing to stop.
+/// The nth launch of an app of the system takes the nth number of `launches`, and fails when a `!`
+/// follows it; the last line serves again once they are all read. A build leaves the files named
+/// in `built`, and the tests of a target fail when `red` names it. `broken` names the one command
+/// that fails.
 const STAND_INS: &str = r#"
 tick() { echo $(($(cat "$STAND_IN/clock") + $1)) > "$STAND_IN/clock"; }
+works() { [ "$(cat "$STAND_IN/broken")" != "$1" ]; }
 date() { cat "$STAND_IN/clock"; }
 sleep() { echo "sleep $*" >> "$STAND_IN/calls"; tick "$1"; }
 xcrun() {
   local launch n
   echo "xcrun $*" >> "$STAND_IN/calls"
   case "$2" in
-    list) cat "$STAND_IN/devices" ;;
+    list) works list || return 72; cat "$STAND_IN/devices" ;;
+    bootstatus) echo "Monitoring boot status"; tick 90; works bootstatus || return 149 ;;
     launch)
       n=$(grep -c '^xcrun simctl launch ' "$STAND_IN/calls")
       launch=$(head -n "$n" "$STAND_IN/launches" | tail -n 1)
       tick "${launch%!}"
+      echo "com.apple.Preferences: 6931"
       [ "$launch" = "${launch%!}" ] ;;
+    terminate) echo "found nothing to terminate"; return 3 ;;
+    shutdown) echo "Unable to shutdown"; return 149 ;;
   esac
 }
 xcodebuild() {
   local name
   echo "xcodebuild $*" >> "$STAND_IN/calls"
+  echo "** $1 **"
   if [ "$1" = build-for-testing ]; then
+    works build || return 66
     mkdir -p ios/build/DerivedData/Build/Products
     for name in $(cat "$STAND_IN/built"); do : > "ios/build/DerivedData/Build/Products/$name"; done
     return
   fi
+  env | grep '^TEST_RUNNER_' | sort > "$STAND_IN/given-$(grep -c "" "$STAND_IN/calls")"
   for name in $(cat "$STAND_IN/red"); do case "$*" in *"-only-testing:$name "*) return 65 ;; esac; done
 }
 "#;
@@ -88,6 +99,7 @@ fn machine(name: &str, devices: &str, launches: &[&str]) -> PathBuf {
         ("calls", ""),
         ("built", "Schuss_iphonesimulator27.2.xctestrun"),
         ("red", ""),
+        ("broken", ""),
     ] {
         std::fs::write(dir.join(file), text).unwrap();
     }
@@ -190,32 +202,83 @@ fn without_its_simulator_it_fails_and_starts_nothing() {
     }
 }
 
-/// The tests of `target` that test.sh ran, as the first words of its command.
+/// A simulator that cannot be listed, or that does not start, is not given: the script fails with
+/// the code of simctl, and does not say that the simulator is missing.
+#[test]
+fn a_simulator_that_does_not_answer_fails() {
+    for (broken, code) in [("list", 72), ("bootstatus", 149)] {
+        let dir = machine(&format!("broken-{broken}"), DEVICES, &["1"]);
+        std::fs::write(dir.join("broken"), broken).unwrap();
+        let run = run(&dir, "simulator.sh");
+        assert_eq!(run.code, Some(code), "{broken}: {}", run.err);
+        assert_eq!(run.out, "", "{broken}");
+        assert!(
+            !run.calls.iter().any(|call| call.contains(" launch ")),
+            "{broken}: {:?}",
+            run.calls
+        );
+        assert!(!run.err.contains("no simulator"), "{broken}: {}", run.err);
+    }
+}
+
+/// The command of test.sh that runs the tests of `target`: on that very simulator, one at a time,
+/// with a result bundle where ios.yml takes it.
 fn tests_of(target: &str) -> String {
     format!(
         "xcodebuild test-without-building \
          -xctestrun ios/build/DerivedData/Build/Products/Schuss_iphonesimulator27.2.xctestrun \
-         -only-testing:{target} -destination platform=iOS Simulator,id={UDID} "
+         -only-testing:{target} -destination platform=iOS Simulator,id={UDID} \
+         -resultBundlePath ios/build/results/{target}.xcresult -parallel-testing-enabled NO"
     )
 }
 
 /// test.sh builds while no simulator runs, waits for the simulator, runs the UI tests at once,
-/// then the unit tests, both on that very simulator, and stops it.
+/// then the unit tests, and stops the simulator, even one that is already stopped. A list of tests
+/// left by an earlier build does not count. Both targets know where their screenshots go.
 #[test]
 fn the_tests_run_on_the_ready_simulator_the_ones_of_the_interface_first() {
-    let run = run(&machine("tests", DEVICES, &["1"]), "test.sh");
+    let dir = machine("tests", DEVICES, &["1"]);
+    let products = dir.join("ios/build/DerivedData/Build/Products");
+    std::fs::create_dir_all(&products).unwrap();
+    std::fs::write(products.join("earlier.xctestrun"), "").unwrap();
+    let run = run(&dir, "test.sh");
     assert_eq!(run.code, Some(0), "{}", run.err);
-    let (build, rest) = run.calls.split_first().unwrap();
-    assert!(
-        build.starts_with("xcodebuild build-for-testing "),
-        "{build}"
-    );
-    let (start, rest) = rest.split_at(started(3).len());
-    assert_eq!(start, started(3));
-    assert_eq!(rest.len(), 3, "{rest:?}");
-    assert!(rest[0].starts_with(&tests_of("SchussUITests")), "{rest:?}");
-    assert!(rest[1].starts_with(&tests_of("SchussTests")), "{rest:?}");
-    assert_eq!(rest[2], format!("xcrun simctl shutdown {UDID}"));
+    let mut expected = vec![
+        "xcodebuild build-for-testing -project ios/Schuss.xcodeproj -scheme Schuss \
+         -destination platform=iOS Simulator,name=iPhone 17,OS=27.2 \
+         -derivedDataPath ios/build/DerivedData -onlyUsePackageVersionsFromResolvedFile"
+            .to_owned(),
+    ];
+    expected.extend(started(3));
+    expected.extend([tests_of("SchussUITests"), tests_of("SchussTests")]);
+    expected.push(format!("xcrun simctl shutdown {UDID}"));
+    assert_eq!(run.calls, expected);
+    let first = expected.len() - 2;
+    for call in [first, first + 1] {
+        let given = std::fs::read_to_string(dir.join(format!("given-{call}"))).unwrap();
+        let given: Vec<&str> = given.lines().collect();
+        assert_eq!(given.len(), 2, "{given:?}");
+        for (line, name, folder) in [
+            (given[0], "SNAPSHOT_ARTIFACTS", "snapshot-failures"),
+            (given[1], "UI_SCREENSHOTS", "ui-screenshots"),
+        ] {
+            assert!(line.starts_with(&format!("TEST_RUNNER_{name}=/")), "{line}");
+            assert!(line.ends_with(&format!("/ios/build/{folder}")), "{line}");
+        }
+    }
+}
+
+/// A build that fails starts no simulator, and a simulator that does not start tests nothing: the
+/// script fails with the code of what broke.
+#[test]
+fn a_failed_build_or_start_fails_the_script_and_tests_nothing() {
+    for (broken, code, calls) in [("build", 66, 1), ("bootstatus", 149, 3)] {
+        let dir = machine(&format!("tests-broken-{broken}"), DEVICES, &["1"]);
+        std::fs::write(dir.join("broken"), broken).unwrap();
+        let run = run(&dir, "test.sh");
+        assert_eq!(run.code, Some(code), "{broken}: {}", run.err);
+        assert_eq!(run.calls.len(), calls, "{broken}: {:?}", run.calls);
+    }
 }
 
 /// A red target makes the script fail, whichever it is, and does not hide the other: both run.
@@ -227,7 +290,7 @@ fn a_red_target_fails_the_script_and_both_run() {
         let run = run(&dir, "test.sh");
         assert_eq!(run.code, Some(65), "{red}: {}", run.err);
         for target in ["SchussUITests", "SchussTests"] {
-            let ran = |call: &&String| call.starts_with(&tests_of(target));
+            let ran = |call: &&String| **call == tests_of(target);
             assert_eq!(run.calls.iter().filter(ran).count(), 1, "{red}: {target}");
         }
         let last = run.calls.last().unwrap();

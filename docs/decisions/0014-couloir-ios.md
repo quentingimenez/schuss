@@ -52,8 +52,10 @@ UserDefaults), et appelle `coreVersion()`.
 Xcode 27.2 choisi par `xcode-select` et le simulateur iPhone 17 sous iOS 27.2. Elle fait ce que
 Linux ne peut pas : l'XCFramework, le projet, les tests unitaires, les captures en clair et en
 sombre (swift-snapshot-testing 1.19.7, quatre palettes), les tests d'interface avec l'audit
-d'accessibilité d'XCTest, l'`.ipa` non signé, et sur une PR, Muter. Chaque job a 25 minutes au
-plus. Les captures, le bundle de résultats d'un échec et l'`.ipa` partent en artefacts.
+d'accessibilité d'XCTest, l'`.ipa` non signé, et sur une PR, Muter. Le job
+`ios app` a 30 minutes au plus, `ios mutation` en a 25. Avant ses tests, `ios app` attend que le
+simulateur soit prêt (`simulator.sh`, voir [`ios/CLAUDE.md`](../../ios/CLAUDE.md)). Les captures,
+les bundles de résultats d'un échec et l'`.ipa` partent en artefacts.
 
 **Les filtres de chemins** : `ios/`, `ffi/`, `core/`, `contracts/`, `design/dist/`, `strings/`
 et le workflow, comme prévu, plus `fixtures/` (un changement de fixture relance tous les

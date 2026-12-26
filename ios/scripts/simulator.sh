@@ -5,20 +5,22 @@
 # XCTest gives each step of a launch 60 seconds, and a machine of the CI that has just started its
 # simulator can freeze for longer: even an app of the system then takes minutes to launch. simctl
 # has no such limit, so Settings goes first: the machine is ready once it launched in 5 seconds at
-# most, 3 times in a row. After 480 seconds the tests start all the same, and say what they see.
+# most, 3 times in a row. A launch that ends 480 seconds or more after the simulator has started
+# is the last one: the tests start all the same, and say what they see.
 set -euo pipefail
 
 say() { echo "simulator.sh: $*" >&2; }
 
 # The line of the simulator is its name, its identifier and its state, under the line of its iOS.
 line="^ +${SIMULATOR} \(([0-9A-F-]{36})\) \("
+devices=$(xcrun simctl list devices)
 os="" udid=""
 while IFS= read -r device; do
   case "$device" in "-- "*) os=$device ;; esac
   if [ "$os" = "-- iOS ${SIMULATOR_OS} --" ] && [[ "$device" =~ $line ]]; then
     udid=${BASH_REMATCH[1]}
   fi
-done <<< "$(xcrun simctl list devices)"
+done <<< "$devices"
 if [ -z "$udid" ]; then
   say "no simulator ${SIMULATOR} with iOS ${SIMULATOR_OS}"
   exit 1

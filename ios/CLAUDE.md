@@ -124,7 +124,8 @@ Pousse la branche et ouvre une PR en brouillon : `ios.yml` tourne sur chaque pus
 
 Le job `ios app` construit l'XCFramework, génère les textes et le projet, lance les tests sur le
 simulateur, puis construit l'`.ipa`. Avant les tests, `scripts/simulator.sh` démarre le simulateur
-et attend que Réglages se lance trois fois de suite en 5 s au plus, pendant 8 minutes au plus :
+et attend que Réglages se lance trois fois de suite en 5 s au plus. Au bout de 8 minutes, il
+n'essaie plus et les tests partent quand même :
 la machine de la CI se fige pendant ce démarrage, et XCTest n'accorde que 60 s à chaque étape d'un
 lancement. Le job `ios mutation` lance Muter sur une PR.
 
