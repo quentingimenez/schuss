@@ -51,7 +51,7 @@ UserDefaults), et appelle `coreVersion()`.
 **La CI macOS** (`ios.yml`, jobs `ios app` et `ios mutation`) tourne sur l'image `xcode-27`, avec
 Xcode 27.2 choisi par `xcode-select` et le simulateur iPhone 17 sous iOS 27.2. Elle fait ce que
 Linux ne peut pas : l'XCFramework, le projet, les tests unitaires, les captures en clair et en
-sombre (swift-snapshot-testing 1.19.7, quatre palettes), les tests d'interface avec l'audit
+sombre (swift-snapshot-testing, quatre palettes), les tests d'interface avec l'audit
 d'accessibilité d'XCTest, l'`.ipa` non signé, et sur une PR, Muter. Le job
 `ios app` a 30 minutes au plus, `ios mutation` en a 25. Avant ses tests, `ios app` attend que le
 simulateur soit prêt (`simulator.sh`, voir [`ios/CLAUDE.md`](../../ios/CLAUDE.md)). Les captures,
@@ -61,7 +61,8 @@ les bundles de résultats d'un échec et l'`.ipa` partent en artefacts.
 et le workflow, comme prévu, plus `fixtures/` (un changement de fixture relance tous les
 couloirs, [agents](../agents.md)), `Cargo.toml` (la version que donne `coreVersion()`),
 `Cargo.lock` et `rust-toolchain.toml` (ce que compile le crate ffi), et `style/dist/` (le style
-généré de la carte, que lisent les tests de SchussKit). Sur `main`, tout tourne.
+généré de la carte, que l'app embarque et que lisent les tests de SchussKit). Sur `main`,
+tout tourne.
 
 **Muter ne tourne que sur la CI macOS.** Il n'a ni binaire ni essai de bout en bout sous Linux,
 et nous n'avons pas trouvé d'autre outil de mutation de Swift qui en ait. Muter 17 mute, sur une
@@ -123,6 +124,7 @@ du cœur (`[workspace.package]` de `Cargo.toml`). actionlint 1.7.12 ne connaît 
 | Simulateur | iPhone 17, iOS 27.2 | job `ios app` |
 | XcodeGen | 2.49.1 | job `ios app` |
 | swift-snapshot-testing | 1.19.7 | `ios/project.yml` |
+| MapLibre Native | 7.1.0 | `ios/project.yml` |
 | Muter | 17 | job `ios mutation` |
 | actions/upload-artifact | 7.0.2 | `ios.yml` |
 | Mode du langage | Swift 6 | SchussKit et l'app |
@@ -135,7 +137,7 @@ Linux.
 - les bibliothèques du crate ffi en release pour l'`.ipa` (la CI lie celles de debug) ;
 - les polices de l'identité (Archivo, Schuss Mono) dans l'app : le shell prend celles du système ;
 - l'écran des licences (UniFFI, MPL-2.0, [décision 0009](0009-couloir-ffi.md)) ;
-- la carte (MapLibre Native), le choix du thème dans l'app, le suivi (sans HealthKit :
+- le choix du thème dans l'app, le suivi (sans HealthKit :
   [décision 0021](0021-healthkit-hors-du-jalon-0.md)) ;
 - l'`.ipa` publié dans les releases et la source SideStore ([architecture](../architecture.md)) ;
 - les essais sur l'iPhone de l'utilisateur, critère de sortie du jalon 0.

@@ -15,10 +15,14 @@ wrapper est vérifié par sa somme, et chaque dépendance est verrouillée (`*.l
     apparence ;
   - la carte : `styleFile()` et `styleToLoad()` (le style de `style/dist/` de l'apparence, avec
     les glyphes de l'app, ou rien quand il ne se lit pas), `MapState` (la carte charge, est
-    prête ou a échoué) et `MapFrames` ([l'image perdue](#limage-perdue-et-mapframes)) ;
+    prête ou a échoué), `MapFrames` ([l'image perdue](#limage-perdue-et-mapframes)) et
+    `freesMapMemory()` (à quels niveaux d'alerte du système la carte libère sa mémoire) ;
   - l'enregistrement ([spec](../docs/specs/enregistrement.md)) : convertir une position, la
-    filtrer, l'écrire, relire et résumer un enregistrement, et l'état du baromètre. Rien dans
-    `app/` ne l'appelle encore (#32).
+    filtrer, l'écrire, relire et résumer un enregistrement, et l'état du baromètre.
+    `RecordingSession` fait chaque appel d'un enregistrement sur un seul fil à elle, et publie
+    des copies de son état. Le `publish` que l'app lui donne ne doit attendre personne, ni
+    appeler `close`, ni lever : rien d'autre que cette règle ne l'empêche. Rien dans
+    `app/` n'appelle encore l'enregistrement ni le baromètre (#32).
 - `strings/` : le générateur des ressources, en Kotlin sans Android. À chaque build, il fait
   `values/strings.xml` depuis `strings/fr.json`, et la couleur de la fenêtre
   (`values/colors.xml` et `values-night/colors.xml`, le fond de Givre) depuis
@@ -36,8 +40,8 @@ wrapper est vérifié par sa somme, et chaque dépendance est verrouillée (`*.l
 ## Ce qu'il lit sans y toucher
 
 `strings/fr.json`, `design/dist/SchussTokens.kt`, `style/dist/`, `ffi/bindings/kotlin/`, le Rust
-de `ffi/` et de `core/` qu'il compile, `contracts/`, et `docs/specs/`. Un changement de ces
-fichiers se demande dans le rapport de fin.
+de `ffi/` et de `core/` qu'il compile, la version du cœur dans le `Cargo.toml` de la racine,
+`contracts/`, et `docs/specs/`. Un changement de ces fichiers se demande dans le rapport de fin.
 
 ## Les règles du couloir
 

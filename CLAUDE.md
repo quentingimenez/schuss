@@ -38,28 +38,32 @@ Vague 1, mergé :
 - la coquille web montre la carte (#31) ;
 - les deux apps ont la logique de l'enregistrement d'une trace, sans l'app autour : convertir une
   position, la filtrer, l'écrire dans les fichiers d'un enregistrement, les relire, les résumer,
-  et dire l'état du baromètre. Elle est dans `ios/SchussKit` (#90, #91, #93, #94, #96, #97, #117)
-  et dans `android/core` (#92, #95, #98, #101, #104, #120), testée sous Linux et sur la JVM,
-  jamais sur un téléphone ;
+  et dire l'état du baromètre. Une session (`RecordingSession`) démarre et arrête
+  l'enregistreur, et donne à l'écran une copie de son état. Tout est dans `ios/SchussKit` (#90,
+  #91, #93, #94, #96, #97, #117, #149) et dans `android/core` (#92, #95, #98, #101, #104, #120,
+  #150, #151), testé sous Linux et sur la JVM, jamais sur un téléphone ;
 - l'app iPhone dessine la carte de MapLibre dans sa coquille, dans le style de la palette ; un
   test tient que MapLibre ne demande rien au réseau en dessinant les quatre styles (#68, #82,
   #85, #105, #106, #107). Vu sur le simulateur de la CI seulement ;
 - l'app Android dessine la carte de MapLibre dans sa coquille, sans accès au réseau, avec les
   états de la carte et son crédit ; il ne reste sur la carte que ce que l'app dessine (#71,
   #75, #76, #89). `android/core` choisit le style et l'état, et décide quand redemander une
-  image à une carte restée couverte (#121). Vu sur les émulateurs de la CI seulement.
+  image à une carte restée couverte (#121) et quand libérer la mémoire de la carte (#135). Vu
+  sur les émulateurs de la CI seulement ;
+- une session cloud a son script d'installation, ses contrôles et son guide (#152, #153, #154),
+  jamais essayés dans une vraie session cloud.
 
 Reste à faire dans le jalon 0, par ses tickets :
-- sur Android (#32) : la fin de la carte (#135 la mémoire, #139 le contrat de la vue), puis le
-  service d'enregistrement et le baromètre ;
-- sur iOS (#33) : brancher l'enregistreur dans l'app, les permissions, le suivi en arrière-plan,
+- sur Android (#32) : brancher la session dans l'app, par le service de premier plan, avec les
+  permissions, l'écran et le baromètre ;
+- sur iOS (#33) : brancher la session dans l'app, les permissions, le suivi en arrière-plan,
   la protection des fichiers (#138), le baromètre, et les licences des bibliothèques (#103) ;
-- les suites des relectures : #136 et #144 (iOS), #140 (Android), et la preuve du schéma de
-  l'appareil dans la CI (#137) ;
+- les suites des relectures : #144 (iOS), #140 (Android), et la preuve du schéma de l'appareil
+  dans la CI (#137). De #136 (iOS), il reste à voir le lancement de l'app tenir sur la CI, depuis
+  #160 ;
 - la CI : durcir les jobs android (#40), la porte qui peut passer avant un workflow en file
   (#122), les filtres de chemins liés aux builds (#115), l'audit des paquets Swift (#102), le
   rapport de Muter (#81), l'alerte de la nuit (#80) ;
-- les guides des couloirs et les épingles à mettre à jour (#141) ;
 - hors des apps : la mutation du design (#79), le diff de la mutation du web (#78), la note du
   crédit dans le style (#72) ;
 - la vague 2, l'intégration ([feuille de route](docs/roadmap.md)).
@@ -98,8 +102,9 @@ change quand un couloir Rust ajoute une dépendance
 | core | `core/` | `contracts/`, `fixtures/`, `docs/specs/`, `strings/` |
 | ffi | `ffi/`, `wasm/` | `contracts/schuss.udl`, `fixtures/`, `core/` |
 | pipeline | `pipeline/` | `contracts/bundle.schema.json`, `contracts/README.md`, `fixtures/`, `core/` |
-| ios, android, web | `ios/`, `android/`, `web/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/` |
-| design | `design/`, `style/` | `docs/identite.md` |
+| ios, android | `ios/`, `android/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/`, `ffi/`, `core/`, `Cargo.toml` (la version du cœur) |
+| web | `web/` | contrats, `docs/specs/`, `strings/`, `design/dist/`, `style/` |
+| design | `design/`, `style/` | `docs/identite.md`, `contracts/bundle.schema.json`, `contracts/README.md`, `fixtures/pralouvet-1850/` |
 | backend (J5) | `backend/` | `contracts/api.openapi.yaml` |
 | orchestrateur | `contracts/`, `fixtures/`, `strings/`, `docs/`, `.github/`, `xtask/`, `.devcontainer/`, `scripts/`, les fichiers de la racine, les `CLAUDE.md` | tout |
 

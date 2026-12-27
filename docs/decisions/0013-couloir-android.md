@@ -40,7 +40,7 @@ retire une version encore utile, les lockfiles écrits de nouveau reprennent la 
 l'outil, et `android-audit` échoue ; si on en garde une inutile, `checkPatchedVersions` échoue.
 
 **Quatre modules.**
-- `core` : la logique, un module JVM sans Android. Pour l'instant, `appearance()`, le choix de la
+- `core` : la logique, un module JVM sans Android. À l'ouverture, `appearance()`, le choix de la
   palette, comme `theme.ts` sur le web ([décision 0011](0011-couloir-web.md)) : Givre par
   défaut, dans le schéma du système ; une préférence enregistrée l'emporte champ par champ ; une
   valeur inconnue est ignorée. Le stockage viendra avec les réglages.
@@ -152,6 +152,7 @@ exact, et le script de l'émulateur tel quel, sans `|| true` qui cacherait l'éc
 | cmdline-tools | 22.0 (la dernière dont `sdkmanager` ne télécharge rien dans le home) |
 | cargo-ndk | 4.1.2 |
 | JNA | 5.19.1 |
+| MapLibre Native Android (`android-sdk-opengl`) | 13.8.1 |
 | kotlinx-serialization-json | 1.13.0 |
 | ktlint-gradle, ktlint | 15.0.1, 1.8.0 |
 | Paparazzi | 2.0.0-alpha05.1 (la seule version qui prend en charge AGP 9) |
@@ -163,8 +164,8 @@ exact, et le script de l'émulateur tel quel, sans `|| true` qui cacherait l'éc
 
 ## Pas encore
 
-- la carte, avec MapLibre Native Android : vague 1 ;
 - le suivi (service de premier plan, baromètre) et Health Connect : avec leurs fonctionnalités ;
 - les réglages et le stockage de la préférence d'apparence : vague 2 ;
-- l'icône et les polices : quand le couloir design les livre ;
+- l'icône, que le couloir design a livrée (`design/dist/icons/android/`), et les polices, dont
+  Schuss Mono reste à construire (#46) ;
 - le build release signé et l'APK des releases GitHub.
